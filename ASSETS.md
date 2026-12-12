@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M2)
+## Shipped content (M0–M3)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -17,6 +17,10 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Villus Forest hall (M2): floor, folded wall ring with two mouths, dome, shelves, ramps, corridor and basin tunnels, inlet orifice, branching capillary arch with nodules, vein glow mask | `src/data/villus.ts`, `src/render/VillusScene.ts` | Original, procedural geometry (lathe/tube/sphere/rounded boxes) + hash noise | Project's own |
 | Giant villus forest (two-LOD instanced gradient capsules, shared sway/droop shader), light shafts, basin gate ring and membrane, villus motes | `src/render/VillusScene.ts`, `src/render/GeometryKit.ts gradientCapsule`, `src/render/Materials.ts villusSwayMaterial` | Original, procedural | Project's own |
 | Stage 2 machine models: adjustable splitter, merger, absorption node, water recycler, generalist / fibre / protein breeding colonies, tissue seep; guild-shaped bacteria | `src/render/MachineModels.ts`, `src/render/MachineViews.ts` | Original, procedural composites | Project's own |
+| Fermentation Basin hall (M3): floor, haustra wall ring with west mouth and south gate, dome, shelves, ramps, crypt folds, south tease tunnel, domed fermentation chamber (plinth, honey ribs, crown chimney, translucent dome with glowing liquid), bubble-pool rims, inlet orifice, vein glow mask | `src/data/basin.ts`, `src/render/BasinScene.ts` | Original, procedural geometry (lathe/torus/sphere/rounded boxes) + hash noise | Project's own |
+| Basin crypt columns (two-LOD instanced gradient capsules sharing the villus sway program), honey light shafts + teal bubble-pool glow (one additive mesh), rising bubbles and motes (Points), south gate ring and membrane | `src/render/BasinScene.ts` | Original, procedural | Project's own |
+| Stage 3 machine models: fermenter (bell chamber with liquid, SCFA spout, gas chimney), enzyme gland (violet vesicle pods), gas vent (fluted chimney), routing valve (sphincter) with a live per-instance aperture ring (valves and vents), SCFA uptake socket | `src/render/MachineModels.ts`, `src/render/MachineViews.ts` | Original, procedural composites | Project's own |
+| Peristaltic tissue squeeze (vertex shader branch of the shared tissue material) | `src/render/Materials.ts` | Original | Project's own |
 | Regional map (inline SVG) and neural log panels | `src/ui/RegionMap.ts`, `src/ui/NeuralLog.ts` | Original | Project's own |
 | Pre-story silhouettes (host, treatment, fading microbe lights, engineer) | `src/ui/Screens.ts` (inline SVG) | Original | Project's own |
 | Resource glyphs (Unicode symbols ⬢ ▲ ● ≋ 💧 ❖ …) | `src/data/resources.ts` | System fonts, no font files | n/a |

@@ -176,3 +176,28 @@ What M2 added to keep the frame cheap:
   at the menu and in play.
 - **Triangle trims after measuring:** colony bacteria (112 → 60 triangles; count per colony scaled
   by tier) and port buds/collars (−35 %) — ~13–15 % fewer triangles in the populated scene.
+
+## 7. M3 measurements (2026-12-12)
+
+Three regions populated: 120 structures (niche 41, villus 37, basin 42), 81 links, after the
+Stage 1–3 reference campaign (`measure-perf.mjs … --stress=75 --campaign3 --view=basin|basin-gate`,
+SwiftShader, 1280×720, DPR 1, adaptive off). Full table in `STATUS.md`.
+
+| Viewpoint | Draw calls | Triangles (Low / Medium) | Programs | Machines instanced |
+|---|---|---|---|---|
+| Basin factory (niche + villus culled) | 56 | 147k / 152k | 23 | 42 of 120 |
+| Villus looking into the basin (both drawn) | 67 | 274k / 295k | 23 | 79 of 120 |
+
+Headless tick p95 with 121 structures: 0.735 ms (budget 8 ms).
+
+What M3 added to keep the frame cheap:
+- Machine instances, ports, bacteria, icons, shadows and link packets are region-culled with the
+  same visible-region set as the scenery (the M2 gap). The set changes only at portal crossings, so
+  instance buffers are rebuilt at simulation rate, never per frame.
+- Portals count only within 40 m: a distant corridor is a fogged slit, not worth its region
+  (−11 draws, −100k triangles from the basin’s east pad).
+- The basin reuses existing programs (tissue, sway, additive, points, transparent standard) and adds
+  only the aperture batch + basin column batches, all compiled in the boot warm-up (21 → 23 programs,
+  constant during play — asserted by e2e).
+- The peristaltic squeeze is a uniform-gated vertex branch in the shared tissue program; bubbles are a
+  CPU loop over ≤ 360 points scaled by tier.

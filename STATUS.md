@@ -1,9 +1,9 @@
 # STATUS
 
-Current milestone: **M2 Network and expansion** (branch `claude/m2-network-expansion`, built on M1).
+Current milestone: **M3 Biological industry** (branch `claude/m3-biological-industry`, built on M2).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU). M1 and M0 sections further down are kept as history.
+no GPU). M2, M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -12,12 +12,161 @@ no GPU). M1 and M0 sections further down are kept as history.
 | M0 Foundation | **Implemented and tested** (open items listed below) |
 | M1 First playable | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M2 Network and expansion | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M3 Biological industry | Not started |
+| M3 Biological industry | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M4 Recovery and immunity | Not started |
 | M5 Automation | Not started |
 | M6 Full campaign | Not started |
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
+
+## M3 acceptance (spec §17: “Stage 3 completes; blocking/unblocking vent changes pressure and UI correctly; actual SCFA counted”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| Stage 3 completes from gameplay predicates | Headless `ReferenceRun.test.ts` Stage 3 (real commands only, §18.2 step 3): gates at t = 182.75 / 404.25 / **722 s (12.0 sim min)**; stage → 4, +3 AP, +30 stipend, `basin-south` gate opens; no rejected command; every invariant every tick. e2e `Stage 3 completes from gameplay predicates…` repeats it in the browser (gates [1, 2, 3], HUD “Stage 3 complete ✓”) | Pass |
+| Actual SCFA counted | Gate metric `scfaProduced` = ledger-produced SCFA minus the baseline recorded when Stage 3 began (`Progression.scfaProducedSinceStage3`); `Stage3.test.ts` proves 50 pre-Stage-3 SCFA do not count, 34.9 does not open the hold and 35 does | Pass |
+| Pressure < 60 held 90 s with 1 s grace | `Stage3.test.ts` gate test: hold reaches 60 s, G = 60 (not < 60) breaks it after the grace, then 90 s at 59.9 completes the gate once (AP/stipend idempotent) | Pass |
+| Blocking / unblocking the vent changes pressure and UI status | `Stage3.test.ts` “blocking and unblocking the vent…”: clear outlet → vent status `working`, sentence “Venting … outlet clear”, passive relief 0.15 counted, G < 5; seal (`SetMachineConfig open:false`) → vent `blocked:gas`, “Outlet sealed …”, no relief, fermenter `blocked:gas` and leaking, G rises by > 30, diagnostics names “outlet sealed” and recommends “Open the sealed Gas Vent”, director line `ventSealed`; unseal → backlog really vented (> 3 gas), G falls by > 30. e2e repeats it with the real inspector checkbox (`#insp-vent-open`), HUD Tab overlay and pressure | Pass |
+| Gas conservation incl. leakage and venting | `Stage3.test.ts`: stock(gas) = produced − `leak:gas` − `vent:gas` every tick for 120 s with one vented and one leaking fermenter; `checkInvariants` (all resources) every tick of the reference run, the 2 Stage 3 fuzz seeds and the event tests | Pass |
+| Blocked fermenter pauses | Full SCFA output → batch stops entirely (no gas produced, no leak); full gas buffer → leaks exactly 0.15/s and runs at the leak’s pace (activity 0.15/0.18) | Pass |
+| Valve modes | Rate cap (flow ≤ cap), manual close (“Paused by valve — closed by hand”, pinches both ways) and reopen, threshold `above` with 1-unit hysteresis, `below`, high priority served first on a shared source, settings validation | Pass |
+| Blueprint atomicity and stable IDs | Save copies settings but no stored resources; a failed stamp names the exact item (“Item 3 (Breeding Colony · Fibre guild): …”) and leaves the world byte-identical (no ID consumed); “not enough Biomass for the whole blueprint” likewise; two identical worlds stamp identical IDs; 90° rotation keeps the grid; CancelStamp and Undo refund exactly; 8-machine limit, sockets rejected | Pass |
+| Peristaltic throttle restore and all event modifiers restore | Per Stage 3 event: modifiers in force only while active (`quietFood/quietWater/pathogenGrowth/pressure/linkThrottle`), a link in the marked band carries 1/s (×0.5) during the pulse and 2/s after, `throttledLinks` empty and quiet supply back to 0.9/0.55 afterwards; Quiet sleep supply ×0.35 measured on the ledger | Pass |
+| Playwright e2e reaching the basin and building a fermenter chain | e2e `fermentation basin: walk in…`: sprint from the villus through the east ring into the basin (real controller + collision); grow a fermenter (hotbar slot 1 + click) and a gas vent over a bubble pool (slot 2, snaps to the pocket) with the real build tool; link fermenter Gas out → vent with the real link tool; feed the rest through the real command path (bridge, e2e build only); vent and fermenter working, gas flowing; inspector seal/unseal; Tab overlay; Alt flow labels; map pockets + bottlenecks; no new shader programs, no console errors | Pass |
+
+## M3 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **14 files, 161 tests passed** (M2 127 + M3: `Stage3.test.ts` 29 — data, basin layout legality, vent placement, fermenter atomics, blocked fermenter pauses, gas conservation incl. leakage + venting, vent block/unblock pressure + UI, enzyme digester, valve rate cap / close / threshold / priority / validation, 4 event modifier-restore tests + quiet-sleep supply + scheduler full anti-repeat window + authored Fibre-rich timing, Stage 3 gate + basin unlock, blueprints ×4 incl. copy settings, diagnostics, fuzz ×2 seeds; `NicheWorld` +3 basin collision; `ReferenceRun` +1 Stage 3; `TickPerf` +1 M3) |
+| `npm run test:reference` | Stage 1 gate t = 182.75 s, Stage 2 t = 404.25 s (both unchanged), **Stage 3 t = 722 s (12.0 sim min)**; every invariant every tick; no rejected command |
+| `npm run test:e2e` | **14 passed** (2.9 min): 2 M3 (walk into the basin + grow fermenter and vent with the real tools + link gas + inspector seal/unseal + Tab + Alt + map, no new programs; Stage 3 from gameplay predicates) + 2 M2 (objective-title assertion updated: after Stage 2 the panel shows the Stage 3 gate) + 4 M1 + 6 M0 smoke |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 13.67 kB (3.89 kB gzip), JS **872.61 kB (237.15 kB gzip)**; `grep runReferenceCampaign dist/assets/*.js` → 0 matches (test bridge only in `dist-e2e`) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **233.7 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19, no login/deploy) | `ok: true`, **0 findings**, 3 files / 886,928 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration) |
+
+## M3 performance (three regions populated: 120 structures, 81 links)
+
+`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10 --stress=75 --campaign3 --view=<v>`
+against the e2e build: the Stage 1–3 reference campaign (real commands), then Stage 1–3 structures
+grown through real commands on the pads of all three regions (gas vents on every bubble pool) and
+chained by water links: **120 structures (niche 41, villus 37, basin 42), 81 links**. 1280×720,
+DPR 1, adaptive off. SwiftShader on 4 Xeon cores — frame intervals measure a CPU rasteriser, not a GPU.
+
+| Viewpoint | Tier | Draw calls | Triangles | Programs | Machines drawn | CPU p95 (frame fn incl. submit) | Tick p95 (browser) | Median frame* | p95 frame* | Heap |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Basin factory (niche + villus culled) | Low | **56** | 147,108 | 23 | 42 / 120 | 14.1 ms | 1.9 ms | 233 ms* | 1083 ms* | 42.6 MB |
+| Basin factory (niche + villus culled) | Medium | **56** | 152,160 | 23 | 42 / 120 | 10.0 ms | 1.2 ms | 400 ms* | 1000 ms* | 42.6 MB |
+| Villus looking down the corridor into the basin (both drawn) | Low | **67** | 273,818 | 23 | 79 / 120 | 12.1 ms | 1.3 ms | 250 ms* | 1083 ms* | 42.6 MB |
+| Villus looking down the corridor into the basin (both drawn) | Medium | **67** | 294,808 | 23 | 79 / 120 | 11.2 ms | 1.5 ms | 183 ms* | 1117 ms* | 45.2 MB |
+
+Headless tick cost (Vitest `TickPerf.test.ts`, M3 case: Stage 1–3 reference campaign + Stage 1–3
+structures in all three regions = **121 structures (niche 33, villus 43, basin 45), 80 links**,
+1,200 ticks after warm-up): **p50 0.536 ms, p95 0.735 ms, p99 0.811 ms** (budget < 8 ms p95).
+M2 case 81 structures p95 0.424 ms; M1 case 54 structures p95 0.267 ms (same run).
+
+How M3 keeps the frame bounded:
+- **Machine instances are now region-culled** (closes the M2 gap): `MachineViews.sync` skips machines
+  in regions that are not drawn (bodies, sacs, ports, bacteria, icons, shadows), `MembraneViews`
+  skips their packets; the visible set changes only when the camera crosses a portal. From the basin
+  factory 42 of 120 machines are instanced.
+- Region culling generalised to three regions with two portals, plus a **40 m portal range**: from the
+  basin’s east pad the villus corridor was in the frustum 52 m away behind the chamber and cost
+  ~100k triangles and 11 draws for a fogged slit; with the range rule the villus is culled there
+  (first measurement 67 draws / 246k tris → 56 / 147k).
+- The basin is ~10 draws: one merged tissue mesh, pads, the chamber dome (one transparent draw),
+  gate ring + membrane, one additive mesh for shafts + pool glows, two crypt-column LOD batches
+  (sharing the villus sway program), bubbles and motes as one Points draw each. New Stage 3 machine
+  models add one InstancedMesh each only when present, plus one aperture batch for valves/vents.
+- **No new shader programs during play:** 23 programs (was 21) — the basin column batches, the
+  aperture batch and the tissue pulse branch are compiled in the boot warm-up; e2e asserts the
+  program count at play start equals the count after the whole basin test.
+- Bubbles are CPU-looped (≤ 360 points, scaled by tier); the peristaltic squeeze is a uniform-driven
+  vertex branch (no geometry rebuild).
+**Not measured:** real integrated-GPU frame rate (no GPU reachable from the container); the frame
+columns above are software-rasteriser time and say nothing about GPU cost.
+
+## Stage 3 tuning log (spec §18.2)
+
+Reference run (`src/testing/referenceStage3.ts`, real commands, relative to the Stage 2 gate): walk
+into the basin (~60 s), collector → digester, water distributors, fermenter (after reading the
+catalogue), fibre/water in, SCFA → SCFA socket, sugar/amino → uptake sockets, waste → drain, lipid →
+absorption node; the gas buffer fills, the director warns, and ~40 s later (a first-time player finds
+that vents only grow over bubble pools) a vent is grown and linked — max basin pressure 46.5, 7.0 gas
+leaked, 25+ vented. Then villus maintenance, a basin fibre colony (fibre splitter 55/45, SCFA merger),
+an enzyme gland closing the enzyme loop into the digester and a waste merger.
+
+1. **Pressure coefficients ×30** (`balance.ts pressureLeak 10.5, pressureVent 19.5`, spec 0.35/0.65,
+   ratio kept): at the spec values the largest possible leak (0.15 gas/s from one blocked fermenter)
+   settles G at 2.1, so pressure could never matter. Scaled, one leaking fermenter settles at ≈ 63
+   (just above the gate’s 60) and two push towards 100. Decay 0.025 and passive relief 0.15 unchanged.
+2. **SCFA healing counts up to 2× its reference** (`barrierScfaMax 2`; spec `min(1, s/0.20)`): at the
+   spec cap the basin’s best Stage 3 healing (+0.20/s) is outpaced by its pathogen drag once P > 67,
+   so it would spiral down until Stage 4 tools (spec §7.3 forbids that circular dependency). With 2×,
+   the reference basin reaches B 90 and its three residual patches decay to P 0 (~15 min after the gate).
+3. **Basin quiet composition authored 32/20/16/32** sugar/amino/lipid/fibre (spec §7.3 allows authored
+   per-site composition): with 50 % fibre Stage 3 finished at 11.3 sim min, below the 12–22 band.
+4. **Authored first Stage 3 event = Fibre-rich meal, 150 s after the basin opens** (§11 “Fibre meal,
+   fermenter tutorial”); mild by design (+0.1 pressure/s alone settles at G 4), judged on pressure and
+   fed colonies only (it spills at small collectors anyway). Pizza night spill limit 0.5.
+5. Quiet supply per site 0.9 food / 0.55 water from Stage 3 exactly as §7.3. This 50 % jump jams the
+   M2 villus digester on fibre and amino (Tab diagnostics names it); the reference player answers with
+   a villus fibre colony (fed from the full fibre vacuole, seep water, SCFA to the new villus SCFA
+   socket) and an amino splitter overflowing into an absorption node. Afterwards all three guilds stay
+   viable and Quiet sleep / Peristaltic pulse / Water break are buffered.
+
+Result: Stage 3 gate at **722 s = 12.0 sim minutes** into the campaign (target 12–22). Unchanged from
+the spec: every Stage 3 recipe and cost (fermenter 15, gland 10, vent 6, valve 5, digester enzyme
+0.08 → 1.8/s), leak cap 0.15, vent 1/s, SCFA 35, pressure 60, 90 s hold, +3 AP/+30 stipend, all event
+rates/durations/compositions from §8.2.
+
+## M3 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 4, 12.1 | Fermentation basin: plum/teal/honey palette, central domed fermentation chamber, bubble pools, ≥ 3 landmarks, 2 build shelves (+2 floor pads), gate sightline from the west mouth, its own collector site | `src/data/basin.ts`, `src/render/BasinScene.ts`, `src/world/WorldLayout.basinSolids` | `Stage3.test.ts` layout legality; `NicheWorld.test.ts` corridor walk, both ramps, chamber + wall solid, sealed/open south gate; screenshots `m3-basin-arrival.png`, `m3-basin-factory.png` | Done |
+| 7.3 | Quiet supply 0.9/0.55 per site from Stage 3; basin site authored composition; allocated once | `balance.ts HOST.quietByStage/siteMix`, `HostDirector` | `Stage3.test.ts` quiet supply after events; reference run | Done |
+| 7.3 | Fixed sockets: basin uptake ×2, SCFA uptake, waste drain; SCFA uptake in niche + villus from Stage 3; valid gas-vent pockets | `basin.ts sockets/pockets`, `world.ts STAGE_SOCKETS/GAS_POCKETS`, `Entities.addStageSockets`, `Placement` (`pocket` placement), `BuildTool` snap | `Stage3.test.ts` vent placement + socket presence + unlock test | Done |
+| 9.1 | Basin residual patches (P 30 = 3 patches) with growth/decay only; event growth multiplier | `regions.ts`, `Environment.ts` | Diagnostics P causes; long run P → 0 after healing | Done (spread/defence/immunity are M4) |
+| 6.2 | Fermenter (fibre .6 + water .12 → SCFA .36 + gas .18 + waste .18); blocked fermenter pauses; gas buffer leakage ≤ 0.15/s | `machines.ts fermenter`, `Recipes.leakGas` | Fermenter tests above | Done |
+| 6.2 | Enzyme gland (amino .25 + sugar .10 → enzyme .20 + waste .15) | `machines.ts enzymeGland` | Data test; reference run enzyme loop | Done |
+| 6.2, 7.2 | Gas vent: real gas draw ≤ 1/s at a valid pocket, vented gas tracked (`vent:gas`), passive relief 0.15/s while its outlet is clear, sealable outlet | `machines.ts gasVent`, `Recipes` `vent` recipe, `Environment` | Vent block/unblock test; gas conservation test | Done |
+| 6.2 | Routing valve: rate cap 0–2, priority, manual open/close, threshold mode | `machines.ts routingValve`, `Network.evaluateValves` + priority tiers, `Commands.validateConfig`, inspector controls | Valve tests; fuzz | Done |
+| 6.2 | Digester optional enzyme input (1.8/s, 0.08 enzyme/s, water per unit of food) | `machines.ts digester`, `Recipes` `separate` | Enzyme digester test | Done |
+| 7.2 | Pressure G dynamics (leak, vent, decay, host modifier, passive relief) and SCFA incorporation | `Environment.ts`, `balance.ts ENVIRONMENT` (tuning above) | Vent test, diagnostics G causes, reference run | Done (tuned, documented) |
+| 7.1 | Merger stored round-robin pointer | `MachineState.rr`, `Network` target arbitration | `Stage2.test.ts` merger test: pointers alternate, equal totals, pointer survives JSON round trip | Done (M2 gap closed) |
+| 8.2 | Pizza night, Fibre-rich meal, Quiet sleep, Peristaltic pulse (marked band ×0.5, visual-only tissue squeeze) in the seeded scheduler; full two-event anti-repeat window; authored Stage 3 first event | `data/events.ts`, `sim/EventModifiers.ts`, `HostDirector` (band target, generalised authored timing), `Materials.PERISTALSIS` | Event tests above; anti-repeat test | Done |
+| 8.3 | Director lines for Stage 3 (“The new community can break down fibre…” + beacon on the nearest free bubble pool), fermenter leaking, pressure high, vent sealed, event forecasts, Stage 3 complete; first blocked digester highlights its actual blocked port | `data/dialogue.ts`, `Progression.ts`, `Gameplay.guidedBeacon` | Reference run director log (`basinArrival`, `fermenterLeaking`, `stage3Complete`); vent test (`ventSealed`) | Done |
+| 7.2, 13.2 | Diagnostics overlay (Tab): per-region H/N/B/P/G/R with exact causes and numbers, trend arrows, problems in spec priority order, one recommendation; stays in-world | `sim/Diagnostics.ts`, `Hud.setDiagnostics`, `Gameplay` | Diagnostics test; e2e Tab; `docs/screenshots/m3-diagnostics.png` | Done |
+| 10 | Alt shows flows on nearby links (≤ 12 labels, real flow, ×0.5 marker during a pulse) | `MembraneViews.nearbyLinks`, `GameApp.updateFlowLabels`, `Hud.setFlowLabels` | e2e Alt labels | Done |
+| 10 | Diagnostics map: top five bottlenecks by time blocked, click to waypoint | `MachineState.blockedTime`, `Diagnostics.topBottlenecks`, `RegionMap`, `Gameplay.setWaypoint` | Diagnostics test; e2e map list | Done |
+| 10 | Blueprint stamp (≤ 8 machines / 12 links, settings only, total cost, atomic validation naming the invalid item, refund on cancel, names local to the save, Stage 3) | `Commands` Save/Rename/Delete/Apply/CancelStamp + `planBlueprint`, `Gameplay` blueprint tool (V), `ToolViews` ghosts/marks, catalogue list, inspector cancel | Blueprint tests | Done |
+| 10 | Middle click copies kind, rotation and settings | `Gameplay` (button 1), `PlaceMachine.settings` validated like `SetMachineConfig` | Copy-settings test | Done |
+| 11 | Stage 3 gate: 35 SCFA produced in Stage 3+, basin pressure < 60 held 90 s; +3 AP, +30 stipend; opens the south gate (distal tease) | `objectives.ts`, `Progression.ts` | Gate test; reference run; e2e | Done |
+| 12.2 | Stage 3 machine visuals and state animation: fermenter bell (liquid + chimney), enzyme gland pods, fluted vent chimney, sphincter valve whose aperture follows actual openness (closed/sealed pinch shut and turn red) | `MachineModels.ts`, `MachineViews.ts` aperture batch | Screenshots | Done |
+| 13.1 | HUD bar value labels no longer overlap the bar ends (own grid column); pressure row G; limit bars for “< 60” | `Hud.ts`, `styles.css` | Screenshots `m3-*.png` vs `m2-villus-factory.png` | Done (M2 defect fixed) |
+| 15.4 | Region culling of machine instances; ≤ 67 draw calls with 120 structures; no new programs during play | `GameApp.cullRegions`, `MachineViews/MembraneViews.setVisibleRegions` | Perf table; e2e program count | Done |
+| 18.2 | Reference run through Stage 3 with real commands, tuned to 12–22 sim min | `src/testing/referenceStage3.ts`, `ReferenceRun.test.ts` | 722 s | Done |
+| 18.3 | Playwright e2e reaching the basin and building a fermenter chain; bridge only in build:e2e | `e2e/m3.spec.ts`, `TestBridge.runReferenceCampaign3/command/grantBiomass` | e2e results; production bundle grep | Done |
+
+## Known gaps / not done in M3
+
+- Real-hardware fps (integrated-GPU laptop) still not measured; SwiftShader only.
+- Blueprints: no waypoint editing for links (links stamp with their saved waypoints); rotation is in
+  90° steps (45° offsets would leave the 0.5 m grid). Undo/cancel works only while no material has
+  moved through any stamped structure (then demolish refunds per structure).
+- Basin pathogens grow/decay only (spec §9.1 subset); spread, defensive colonies, mucus and immune
+  orders are M4. With no SCFA healing the basin’s P climbs slowly (> 70 damages machines after many
+  minutes); diagnostics say so and recommend SCFA.
+- Peristaltic band choice is deterministic (the accessible band with most links), not seeded.
+- The pulse visual is a vertex squeeze of the tissue; machines and membranes do not deform.
+- Pressure dynamics are tuned (×30 coefficients, see tuning log); M4 should revisit with the distal
+  colon’s own fermentation.
+- Merged membrane tubes are still one mesh for all regions (packets are culled, tube vertices not).
+- HUD timers still use the frame-clamped real clock on a software rasteriser (see M2 note).
+- Production JS grew to 873 kB (237 kB gzip); no code splitting yet.
+- The basin’s south gate opens onto a short sealed tunnel: the distal colon is M4.
 
 ## M2 acceptance (spec §17: “Two distinct guilds viable for 60 s; resource ledger passes; all required outputs have legal sinks”)
 

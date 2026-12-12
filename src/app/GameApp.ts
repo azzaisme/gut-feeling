@@ -66,6 +66,7 @@ const _fogTarget = new Color();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
 const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
 const PORTAL_VB = new Sphere(new Vector3(BASIN.boundaryX, 3.2, 0), 5.5);
+const PORTAL_RANGE = 40;
 const _frustum = new Frustum();
 const _proj = new Matrix4();
 
@@ -753,8 +754,10 @@ export class GameApp {
     const here = regionAtPoint(p.x, p.z);
     _proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_proj);
-    const nv = _frustum.intersectsSphere(PORTAL_NV);
-    const vb = _frustum.intersectsSphere(PORTAL_VB);
+    // A portal counts only within PORTAL_RANGE: beyond it the corridor is a fogged slit and the
+    // region behind it is not worth its vertices (performance beats visuals, docs/DECISIONS.md).
+    const nv = p.distanceTo(PORTAL_NV.center) < PORTAL_RANGE && _frustum.intersectsSphere(PORTAL_NV);
+    const vb = p.distanceTo(PORTAL_VB.center) < PORTAL_RANGE && _frustum.intersectsSphere(PORTAL_VB);
     const niche = here === 'niche' || (here === 'villus' && nv);
     const villus = here === 'villus' || (here === 'niche' && nv) || (here === 'basin' && vb);
     const basin = here === 'basin' || (here === 'villus' && vb);
