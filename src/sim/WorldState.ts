@@ -1,9 +1,9 @@
 import { hashSeed, type RngState } from './Random';
-import { REGION_IDS, type EntityId, type FoodLedger, type LinkState, type MachineSettings, type MachineState, type PathogenPatch, type RegionId, type RegionState, type Vec3 } from './types';
+import { REGION_IDS, type EntityId, type FoodLedger, type ImmuneOrder, type LinkState, type MachineSettings, type MachineState, type PathogenPatch, type RegionId, type RegionState, type Vec3 } from './types';
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 4;
+export const WORLD_STATE_VERSION = 5;
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -118,6 +118,41 @@ export interface ProgressState {
   regionUnlockedAt: Record<string, number>;
   /** Total SCFA produced (ledger) when Stage 3 began: the Stage 3 gate counts production since. */
   scfaBaseline: number | null;
+  /** Fast-travel nodes discovered on foot (spec §5), in discovery order. */
+  discoveredNodes: string[];
+  /** Last safe landing node the player stood at or travelled to (acid exposure returns here). */
+  lastSafeNode: string;
+}
+
+/** Pathogen dynamics bookkeeping (spec §9.1), per region. */
+export interface PathogenState {
+  /** Seconds regional P has been above the spread threshold. */
+  highFor: Record<RegionId, number>;
+  /** Spread cooldown left, seconds. */
+  cooldown: Record<RegionId, number>;
+  /** Mucus incorporated at the region's repair socket not yet spent on coats. */
+  coatBudget: Record<RegionId, number>;
+  /** Next stable patch id suffix. */
+  nextPatch: number;
+  /** Spread events so far (diagnostics, log). */
+  spreads: { time: number; from: string; to: string; region: RegionId }[];
+}
+
+/** Emergency director-assisted dispatch offer (spec §9.2 safety net). */
+export interface EmergencyOffer {
+  region: RegionId;
+  patch: string;
+  offeredAt: number;
+}
+
+export interface ImmuneState {
+  orders: ImmuneOrder[];
+  /** Seconds each region's P has been above the emergency threshold. */
+  emergencyHigh: Record<RegionId, number>;
+  offer: EmergencyOffer | null;
+  lastOfferAt: number | null;
+  /** Completed orders (for the log and results). */
+  completed: number;
 }
 
 /** One machine of a saved blueprint, relative to the anchor (first machine). */
@@ -159,6 +194,9 @@ export interface Stats {
   structuresGrown: number;
   linksGrown: number;
   materialDelivered: number;
+  /** Pathogen patches cleared to zero (spec §11.2 results “pathogens suppressed”). */
+  pathogensSuppressed: number;
+  ordersDispatched: number;
 }
 
 /**
@@ -179,6 +217,8 @@ export interface WorldState {
   machines: Record<EntityId, MachineState>;
   links: Record<EntityId, LinkState>;
   patches: PathogenPatch[];
+  pathogen: PathogenState;
+  immune: ImmuneState;
   ledger: Ledger;
   host: HostState;
   opening: OpeningState;
@@ -188,6 +228,8 @@ export interface WorldState {
   stats: Stats;
   blueprints: Blueprint[];
 }
+
+export type { ImmuneOrder };
 
 export function emptyFood(): FoodLedger {
   return { sugar: 0, amino: 0, lipid: 0, fibre: 0 };
@@ -230,6 +272,7 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
   for (const id of REGION_IDS) regions[id] = initialRegion(id);
   const sugarDelivered = {} as Record<RegionId, number>;
   for (const id of REGION_IDS) sugarDelivered[id] = 0;
+  const perRegion = () => ({ niche: 0, villus: 0, basin: 0, distal: 0 }) as Record<RegionId, number>;
   return {
     version: WORLD_STATE_VERSION,
     seed,
@@ -244,6 +287,8 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     machines: {},
     links: {},
     patches: [],
+    pathogen: { highFor: perRegion(), cooldown: perRegion(), coatBudget: perRegion(), nextPatch: 1, spreads: [] },
+    immune: { orders: [], emergencyHigh: perRegion(), offer: null, lastOfferAt: null, completed: 0 },
     ledger: {
       sources: {},
       sinks: {},
@@ -260,9 +305,9 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     host: { event: null, quiet: false, succeeded: [], results: [], spilling: false, scheduler: { nextAt: null, history: [], authoredDone: [] } },
     opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
     director: { shown: {}, since: {}, messages: [], seq: 0 },
-    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null },
+    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null, discoveredNodes: ['node-niche'], lastSafeNode: 'node-niche' },
     undo: null,
-    stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0 },
+    stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0, pathogensSuppressed: 0, ordersDispatched: 0 },
     blueprints: [],
   };
 }

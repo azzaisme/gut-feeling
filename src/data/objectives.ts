@@ -17,16 +17,20 @@ export type GateCondition =
   /** SCFA actually produced (ledger) since Stage 3 began — fermenters and fibre colonies (spec §11). */
   | { readonly metric: 'scfaProduced'; readonly gte: number; readonly label: string }
   /** A region's pressure G must stay strictly below `lt` (spec §11 Stage 3: pressure < 60). */
-  | { readonly metric: 'pressure'; readonly region: RegionId; readonly lt: number; readonly label: string };
+  | { readonly metric: 'pressure'; readonly region: RegionId; readonly lt: number; readonly label: string }
+  /** A region's barrier integrity B (spec §11 Stage 4: both colon regions B ≥ 65). */
+  | { readonly metric: 'barrier'; readonly region: RegionId; readonly gte: number; readonly label: string }
+  /** A region's pathogen load P must be at most `lte` (spec §11 Stage 4: P ≤ 25). */
+  | { readonly metric: 'pathogen'; readonly region: RegionId; readonly lte: number; readonly label: string };
 
 /** Target text for a condition: "35" for at-least goals, "< 60" for limits. */
 export function conditionTarget(c: GateCondition): string {
-  return 'lt' in c ? `< ${c.lt}` : String(c.gte);
+  return 'lt' in c ? `< ${c.lt}` : 'lte' in c ? `≤ ${c.lte}` : String(c.gte);
 }
 
 /** Whether a gate condition holds for a measured value. */
 export function conditionHolds(c: GateCondition, value: number): boolean {
-  return 'lt' in c ? value < c.lt : value >= c.gte - 1e-9;
+  return 'lt' in c ? value < c.lt : 'lte' in c ? value <= c.lte + 1e-9 : value >= c.gte - 1e-9;
 }
 
 export interface StageGateDef {
@@ -74,14 +78,29 @@ export const STAGE_GATES: readonly StageGateDef[] = [
     reward: { ap: 3, stipend: 30 },
     payoff: 'The basin turns from stagnant tissue to a bubbling teal and amber ecosystem; the south gate opens.',
   },
+  {
+    stage: 4,
+    title: 'Stage 4 — Intestinal engineering',
+    summary: 'Heal the colon: in both the fermentation basin and the distal colon, barrier ≥ 65 and pathogen load ≤ 25, held together for 90 s.',
+    conditions: [
+      { metric: 'barrier', region: 'basin', gte: 65, label: 'Basin barrier' },
+      { metric: 'pathogen', region: 'basin', lte: 25, label: 'Basin pathogens' },
+      { metric: 'barrier', region: 'distal', gte: 65, label: 'Distal barrier' },
+      { metric: 'pathogen', region: 'distal', lte: 25, label: 'Distal pathogens' },
+    ],
+    holdSeconds: 90,
+    reward: { ap: 3, stipend: 30 },
+    payoff: 'Damaged tissue closes, surviving flora return and immune cells patrol peacefully; the Waste Outlet’s neural console wakes (Stage 5 forming).',
+  },
 ];
 
 /** Sealed gates opened by each stage gate (gates never relock). */
 export const GATE_OPENS: Readonly<Record<number, { readonly gate: string; readonly unlocks: RegionId | null }>> = {
   1: { gate: 'niche-outlet', unlocks: 'villus' },
   2: { gate: 'villus-east', unlocks: 'basin' },
-  // The distal colon arrives in M4: the basin's south ring opens onto a short tunnel with a soft membrane.
-  3: { gate: 'basin-south', unlocks: null },
+  3: { gate: 'basin-south', unlocks: 'distal' },
+  // Stage 5 readiness tease: the neural console in the Waste Outlet lights up (Stage 5 is M5).
+  4: { gate: 'outlet-console', unlocks: null },
 };
 
 /** Guided opening steps (spec §2 step 4–5). Each completes from observed network state. */
@@ -103,6 +122,12 @@ export type GuideStepId =
   | 'ventGas'
   | 'scfaUptake'
   | 'stage3'
+  | 'reachDistal'
+  | 'distalCollector'
+  | 'markPatch'
+  | 'mucusGland'
+  | 'defensiveColony'
+  | 'stage4'
   | 'expand';
 
 export interface GuideStepDef {
@@ -129,5 +154,11 @@ export const GUIDE_STEPS: readonly GuideStepDef[] = [
   { id: 'ventGas', text: 'Give the fermenter’s gas a vent over a bubble pool', hint: 'Gas vents grow only over the bubble pools around the chamber. A full gas buffer leaks into the basin as pressure.' },
   { id: 'scfaUptake', text: 'Route SCFA to the SCFA uptake socket and waste to a drain', hint: 'SCFA heals the barrier. Waste → the basin waste drain (or a recycler).' },
   { id: 'stage3', text: 'Produce 35 SCFA and hold basin pressure below 60 for 90 s', hint: 'Keep the vents clear. Tab shows exactly what raises or relieves the pressure.' },
-  { id: 'expand', text: 'Keep all three regions thriving', hint: 'The south gate is open but the distal colon is still forming. Buffer events with vacuoles meanwhile.' },
+  { id: 'reachDistal', text: 'Walk through the south ring into the distal colon', hint: 'South from the basin’s domed chamber. The distal colon is the most damaged region yet.' },
+  { id: 'distalCollector', text: 'Grow a collector on the distal inflow socket', hint: 'Under the rose beam by the north mouth. Every site now gets 1.2 food and 0.75 water per second.' },
+  { id: 'markPatch', text: 'Mark a pathogen patch for immune support', hint: 'Press E on the precharged demo beacon (west pad) and pick a ✹ patch — or select it on the map (M). Recharge it with Enzyme + Sugar.' },
+  { id: 'mucusGland', text: 'Grow a mucus gland and feed the mucus repair socket', hint: 'Lipid + SCFA + Water → Mucus. The socket under the healing arch spreads a protective film and coats patches.' },
+  { id: 'defensiveColony', text: 'Grow a fed defensive colony within 10 m of a patch', hint: 'Sugar + Mucus + Water. While fed it crowds out every patch within 10 m of its root — the long-term answer.' },
+  { id: 'stage4', text: 'Both colon regions: barrier ≥ 65 and pathogens ≤ 25 for 90 s', hint: 'Mucus and SCFA heal the barrier; defensive colonies, coats and immune orders shrink patches. Tab shows every cause.' },
+  { id: 'expand', text: 'Keep all four regions thriving', hint: 'Stage 5 (symbiosis: regulators, reserve vaults, mixers) is forming in a later build. Keep the colon healed meanwhile.' },
 ];

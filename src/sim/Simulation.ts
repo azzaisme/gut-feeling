@@ -5,6 +5,8 @@ import { COMMAND_HANDLERS, type GameCommand } from './Commands';
 import { CommandQueue, type EnqueueResult } from './CommandQueue';
 import { runEnvironment, runIntegrity } from './Environment';
 import { runHost } from './HostDirector';
+import { runImmunity } from './Immunity';
+import { runPathogens } from './Pathogens';
 import { runTransfers } from './Network';
 import { runProgression } from './Progression';
 import { Random } from './Random';
@@ -137,6 +139,10 @@ export class Simulation {
       case 'ecology': {
         const rr = this.recipeResult ?? { colonies: [], absorbed: new Map(), gas: new Map() };
         runColonies(s, rr.colonies);
+        // Patches (growth, suppression, coats, spread) and immune orders, then the regional state
+        // whose P is the sum of the updated patches (spec §7.1 step 5, committed together).
+        runPathogens(s, rr);
+        runImmunity(s);
         runEnvironment(s, rr);
         this.recipeResult = null;
         return;

@@ -24,7 +24,9 @@ export type EventSuccess =
   /** Every accessible region with colonies ends with a fed colony and pressure below `maxPressure`. */
   | { readonly kind: 'pressureHeld'; readonly maxPressure: number; readonly spillLimit: number }
   /** Every accessible region with colonies ends with a fed colony (reserves bridged the event). */
-  | { readonly kind: 'coloniesFed' };
+  | { readonly kind: 'coloniesFed' }
+  /** The Residual bloom's nest is gone or down to `fraction` of its seeded strength at the result. */
+  | { readonly kind: 'bloomContained'; readonly fraction: number };
 
 /** Modifiers applied while the event is active (neutral values when omitted). */
 export interface EventModifiers {
@@ -37,6 +39,8 @@ export interface EventModifiers {
   readonly pressure?: number;
   /** Link rate multiplier inside the marked peristaltic band (Peristaltic pulse ×.5). */
   readonly linkThrottle?: number;
+  /** Hydration modifier, H per second, in every accessible region (Dry afternoon −0.15). */
+  readonly hydration?: number;
 }
 
 export interface HostEventDef {
@@ -61,6 +65,8 @@ export interface HostEventDef {
   /** Neural log tip shown with a failed result. */
   readonly tip: string;
   readonly modifiers?: EventModifiers;
+  /** Residual bloom: seed one visible nest of this strength in the weakest open colon region (spec §8.2). */
+  readonly bloom?: { readonly strength: number };
 }
 
 export const EVENTS: Readonly<Record<string, HostEventDef>> = {
@@ -197,6 +203,46 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
     success: { kind: 'coloniesFed' },
     tip: 'Keep small buffers near colonies, or route a second link around the marked band.',
     modifiers: { linkThrottle: 0.5 },
+  },
+  // ---- Stage 4 (spec §8.2) ----
+  residualBloom: {
+    id: 'residualBloom',
+    name: 'Residual bloom',
+    stage: 4,
+    major: true,
+    forecastSeconds: 30,
+    activeSeconds: 60,
+    recoverySeconds: 30,
+    scope: 'allSites',
+    foodRate: 0,
+    waterRate: 0,
+    composition: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
+    weight: 2,
+    forecastText: 'Residual bloom forming',
+    description: 'A residual pocket wakes: one visible pathogen nest (strength 20) appears on a weak patch of colon tissue and grows faster (×1.25) for 60 s. Mark it for immune support, coat it with mucus or crowd it out with a defensive colony.',
+    success: { kind: 'bloomContained', fraction: 0.5 },
+    tip: 'Charge an immune beacon before the bloom, and keep a fed defensive colony within 10 m of weak tissue.',
+    modifiers: { pathogenGrowth: 1.25 },
+    bloom: { strength: 20 },
+  },
+  dryAfternoon: {
+    id: 'dryAfternoon',
+    name: 'Dry afternoon',
+    stage: 4,
+    major: true,
+    forecastSeconds: 30,
+    activeSeconds: 90,
+    recoverySeconds: 30,
+    scope: 'allSites',
+    foodRate: 0,
+    waterRate: 0,
+    composition: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
+    weight: 2,
+    forecastText: 'A dry afternoon is coming',
+    description: 'The host forgets to drink: quiet water supply ×0.35 and hydration −0.15/s in every region for 90 s. Stored water and recyclers keep the colonies going.',
+    success: { kind: 'hydrated', hydration: 50 },
+    tip: 'Fill water vacuoles before the forecast ends and recycle waste into water.',
+    modifiers: { quietWater: 0.35, hydration: -0.15 },
   },
 };
 

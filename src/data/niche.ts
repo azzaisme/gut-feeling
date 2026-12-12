@@ -36,11 +36,11 @@ export interface RampSpec {
 
 export interface FixedSocket {
   readonly id: string;
-  readonly defId: 'uptakeSocket' | 'fibreOverflow' | 'wasteDrain' | 'waterSeep' | 'scfaSocket';
+  readonly defId: 'uptakeSocket' | 'fibreOverflow' | 'wasteDrain' | 'waterSeep' | 'scfaSocket' | 'mucusSocket';
   readonly position: Vec3;
   readonly yaw: number;
   /** Preconfigured resource, if any. */
-  readonly resource?: 'sugar' | 'amino' | 'lipid' | 'waste' | 'residualWaste' | 'scfa';
+  readonly resource?: 'sugar' | 'amino' | 'lipid' | 'waste' | 'residualWaste' | 'scfa' | 'mucus';
   readonly label: string;
 }
 

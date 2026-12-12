@@ -43,6 +43,8 @@ export function recipeText(def: MachineDef, recipe: RecipeDef): string {
       return `Absorbs ${Object.entries(recipe.rates).map(([r, v]) => `${RESOURCES[r as ResourceId].label} ${v}/s`).join(', ')}`;
     case 'vent':
       return `Vents ${RESOURCES.gas.icon} Gas up to ${recipe.rate}/s into its bubble pool (safe, tracked); relieves ${ENVIRONMENT.pressurePassiveRelief} pressure/s while its outlet is clear`;
+    case 'charge':
+      return `While charging: ${recipe.inputs.map((i) => `${res(def.pools.find((p) => p.id === i.pool)?.resource ?? 'config')} ${i.rate}/s`).join(' + ')} → +${recipe.chargeRate} charge/s (full at ${recipe.maxCharge}); an order costs 100 charge`;
   }
 }
 

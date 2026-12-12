@@ -3,9 +3,9 @@ import { COLONY, ECONOMY, INTEGRITY, SUITABILITY } from '../data/balance';
 import { LINK_RULES, machineDef } from '../data/machines';
 import { NICHE } from '../data/niche';
 import { REGIONS } from '../data/regions';
-import { REGION_SOCKETS, STAGE_SOCKETS } from '../data/world';
+import { REGION_PREBUILT, REGION_SOCKETS, STAGE_SOCKETS } from '../data/world';
 import { linkRoute, routeLength } from './Placement';
-import type { EntityId, LinkState, MachineSettings, MachineState, RegionId, ResourceId, Vec3 } from './types';
+import type { EntityId, LinkState, MachineSettings, MachineState, PathogenPatch, RegionId, ResourceId, Vec3 } from './types';
 import { createWorldState, type WorldState } from './WorldState';
 
 export function makeMachine(id: EntityId, defId: string, region: RegionId, position: Vec3, yaw: number, opts: { paidCost: number; gifted: boolean; fixed: boolean; mature: boolean; resource?: ResourceId | null }): MachineState {
@@ -35,6 +35,7 @@ export function makeMachine(id: EntityId, defId: string, region: RegionId, posit
     passing: true,
     stamp: null,
   };
+  if (def.beacon) m.beacon = { charge: 0, cooldown: 0 };
   if (def.colony) {
     m.colony = { guild: def.colony.guild, vitality: COLONY.startVitality, population: COLONY.startPopulation, dormant: false, feed: 0, harvested: 0, suitability: suitabilityOf(def.colony.guild, region) };
   }
@@ -66,6 +67,19 @@ export function unlockRegion(s: WorldState, region: RegionId): void {
   }
   // Stage sockets of stages already begun (spec §7.3 "one SCFA uptake socket from Stage 3").
   for (let st = 1; st <= s.stage; st++) addStageSockets(s, st);
+  // Gifted structures (zero refund), e.g. the precharged Stage 4 demo beacon (spec §11).
+  for (const g of REGION_PREBUILT[region] ?? []) {
+    if (s.machines[g.id]) continue;
+    const m = makeMachine(g.id, g.defId, region, g.position, g.yaw, { paidCost: 0, gifted: true, fixed: false, mature: true });
+    m.awake = true;
+    if (m.beacon && g.charge !== undefined) m.beacon.charge = g.charge;
+    s.machines[g.id] = m;
+  }
+}
+
+/** A pathogen patch on an authored anchor (spec §9.1). */
+export function makePatch(id: string, region: RegionId, anchor: string, kind: PathogenPatch['kind'], position: Vec3, strength: number, nest = false): PathogenPatch {
+  return { id, region, kind, position: [position[0], position[1], position[2]], strength, anchor, coated: 0, nest, rates: { growth: 0, defence: 0, coat: 0, immune: 0, decay: 0 } };
 }
 
 /** Create the fixed sockets a stage adds to every already-open region (idempotent). */
@@ -108,7 +122,7 @@ export function createNewGame(seed = 'gut-feeling'): WorldState {
     s.links[l.id] = makeLink(s, l.id, l.source, l.sourcePort, l.target, l.targetPort, 'water', [], 0, true);
   }
   for (const r of Object.values(REGIONS)) {
-    for (const p of r.patches) s.patches.push({ id: p.id, region: r.id, kind: p.kind, position: [...p.position] as Vec3, strength: p.strength });
+    for (const p of r.patches) s.patches.push(makePatch(p.id, r.id, p.id, p.kind, p.position, p.strength));
   }
   return s;
 }

@@ -6,7 +6,7 @@
 import { ECONOMY } from '../data/balance';
 import { LINK_RULES, MACHINES, linkCost, type MachineDef } from '../data/machines';
 import type { BuildPad } from '../data/niche';
-import { ALL_PADS, GAS_POCKETS, INFLOW_SITES, regionAtPoint } from '../data/world';
+import { ALL_PADS, GAS_POCKETS, INFLOW_SITES, OUTLET_SOCKETS, regionAtPoint } from '../data/world';
 import { RESOURCES } from '../data/resources';
 import { getDef, portDef, portResource, portWorld } from './Pools';
 import type { MachineState, RegionId, ResourceId, Vec3 } from './types';
@@ -107,6 +107,11 @@ export function validatePlacement(state: WorldState, defId: string, position: Ve
     if (!pocket) return { ok: false, reason: 'Wrong surface: gas vents grow only over a bubble pool (gas pocket)' };
     if (Math.abs(pocket.position[0] - x) > 1e-6 || Math.abs(pocket.position[2] - z) > 1e-6) return { ok: false, reason: 'Centre the vent on the bubble pool' };
     surfaceY = pocket.position[1];
+  } else if (def.placement === 'outlet') {
+    const sock = OUTLET_SOCKETS.find((p) => Math.hypot(p.position[0] - x, p.position[2] - z) <= p.radius);
+    if (!sock) return { ok: false, reason: 'Wrong surface: relief outlets grow only on an approved outlet channel (Waste Outlet, distal floor channel, basin east channel)' };
+    if (Math.abs(sock.position[0] - x) > 1e-6 || Math.abs(sock.position[2] - z) > 1e-6) return { ok: false, reason: 'Centre the outlet on the channel' };
+    surfaceY = sock.position[1];
   } else {
     const corners = footprintCorners(def, x, z, yaw);
     const pad = padAt(x, z, y);

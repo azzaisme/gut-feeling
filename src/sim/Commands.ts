@@ -12,6 +12,8 @@ import { recordSink, refundBiomass, spendBiomass, unrecordSink, unrefundBiomass 
 import type { HandlerResult } from './Simulation';
 import type { FoodLedger, LinkState, MachineSettings, MachineState, ResourceId, ValveMode, ValvePriority, Vec3 } from './types';
 import { allocateId, type Blueprint, type WorldState } from './WorldState';
+import { acceptEmergency, sendOrder } from './Immunity';
+import { TRAVEL_NODES } from '../data/world';
 
 /** Configuration fields a player can set (all optional; validated per machine definition). */
 export interface ConfigPatch {
@@ -38,7 +40,11 @@ export type GameCommand =
   | { type: 'RenameBlueprint'; id: string; name: string }
   | { type: 'DeleteBlueprint'; id: string }
   | { type: 'ApplyBlueprint'; blueprintId: string; position: Vec3; rotation: number }
-  | { type: 'CancelStamp'; stamp: string };
+  | { type: 'CancelStamp'; stamp: string }
+  | { type: 'SendImmuneOrder'; beacon: string; patch: string }
+  | { type: 'AcceptEmergencyDispatch' }
+  | { type: 'DiscoverNode'; node: string }
+  | { type: 'FastTravel'; node: string };
 
 /** Blueprint limits (spec §10: a local cluster of up to 8 machines and 12 links). */
 export const BLUEPRINT_LIMITS = { machines: 8, links: 12, nameLength: 32, saved: 12 } as const;
@@ -85,7 +91,46 @@ function discardContents(state: WorldState, m: MachineState): { pool: string; qt
   return out;
 }
 
+/** Validate a fast-travel request (spec §5): discovered on foot, region open. */
+export function travelProblem(state: Readonly<WorldState>, nodeId: string): string | null {
+  const n = TRAVEL_NODES.find((x) => x.id === nodeId);
+  if (!n) return 'Unknown landing node';
+  if (!state.regions[n.region].unlocked) return 'Locked: no travel into a sealed region';
+  if (!state.progress.discoveredNodes.includes(n.id)) return 'Undiscovered: reach this node on foot first';
+  return null;
+}
+
 export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameCommand) => HandlerResult> = {
+  SendImmuneOrder(state, c) {
+    if (c.type !== 'SendImmuneOrder') return 'bad command';
+    const r = sendOrder(state, c.beacon, c.patch);
+    return typeof r === 'string' ? r : { entity: r.id };
+  },
+
+  AcceptEmergencyDispatch(state, c) {
+    if (c.type !== 'AcceptEmergencyDispatch') return 'bad command';
+    const r = acceptEmergency(state);
+    return typeof r === 'string' ? r : { entity: r.id };
+  },
+
+  DiscoverNode(state, c) {
+    if (c.type !== 'DiscoverNode') return 'bad command';
+    const n = TRAVEL_NODES.find((x) => x.id === c.node);
+    if (!n) return 'Unknown landing node';
+    if (!state.regions[n.region].unlocked) return 'Locked region';
+    if (!state.progress.discoveredNodes.includes(n.id)) state.progress.discoveredNodes.push(n.id);
+    state.progress.lastSafeNode = n.id;
+    return { entity: n.id };
+  },
+
+  FastTravel(state, c) {
+    if (c.type !== 'FastTravel') return 'bad command';
+    const why = travelProblem(state, c.node);
+    if (why) return why;
+    state.progress.lastSafeNode = c.node;
+    return { entity: c.node };
+  },
+
   PlaceMachine(state, c) {
     if (c.type !== 'PlaceMachine') return 'bad command';
     const v = validatePlacement(state, c.defId, c.position, c.yaw);

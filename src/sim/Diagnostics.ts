@@ -12,6 +12,7 @@ import { REGIONS } from '../data/regions';
 import { RESOURCES } from '../data/resources';
 import { activeModifiers } from './EventModifiers';
 import { operationalMultiplier } from './Recipes';
+import { integrityStress } from './Environment';
 import type { MachineState, RegionId, ResourceId } from './types';
 import type { WorldState } from './WorldState';
 
@@ -151,7 +152,8 @@ export function regionIssues(state: Readonly<WorldState>, region: RegionId): Iss
       else out.push({ priority: 5, kind: 'event', machineId: m.id, text: `${name(m)}: running at ${Math.round(m.activity * 100)}% — its ${resLabel(m.status.resource)} supply is short`, action: `More ${resLabel(m.status.resource)} reaches ${name(m)} with a bigger share at its splitter, or a stored buffer before meals.` });
     }
     if (operationalMultiplier(m) === 0 || m.integrity < 60) {
-      out.push({ priority: 3, kind: 'damaged', machineId: m.id, text: `${name(m)}: integrity ${Math.round(m.integrity)}%`, action: `Repair ${name(m)} (inspector) and fix what damages it (pressure > 75 or pathogens > 70).` });
+      const st = integrityStress(state, m);
+      out.push({ priority: 3, kind: 'damaged', machineId: m.id, text: `${name(m)}: integrity ${Math.round(m.integrity)}%${operationalMultiplier(m) === 0 ? ' — dormant' : ''}${st ? ` (${st.cause}: −${st.rate}/s)` : ''}`, action: `Repair ${name(m)} (inspector, 2 Biomass for +30) and fix what damages it (pressure > 75, pathogens > 70 or an acid flood).` });
     }
   }
   const ev = state.host.event;
@@ -216,6 +218,15 @@ export function diagnoseRegion(state: Readonly<WorldState>, region: RegionId): R
         `Growth up to ${signed(growth)}/s per patch at barrier ${Math.round(r.barrier)}${mods.pathogenGrowth !== 1 ? ` (event ×${mods.pathogenGrowth})` : ''}; they decay once barrier > ${PATHOGENS.passiveDecayBarrier}.`,
       ]
     : ['No residual patches.'];
+  const defended = patches.filter((p) => p.rates.defence > 0);
+  if (defended.length) pCauses.push(`Defensive colonies suppress ${defended.length} patch${defended.length > 1 ? 'es' : ''} (${defended.map((p) => signed(-p.rates.defence)).join(', ')}/s; cap ${PATHOGENS.defenceCap}/s each).`);
+  else if (patches.length && state.stage >= 4) pCauses.push(`No fed defensive colony within ${PATHOGENS.defenceRadius} m of a patch.`);
+  const coated = patches.filter((p) => p.coated > 0);
+  if (coated.length) pCauses.push(`Mucus coats ${coated.length} patch${coated.length > 1 ? 'es' : ''} (${signed(-PATHOGENS.coatRate)}/s each, ${Math.ceil(Math.max(...coated.map((p) => p.coated)))} s left).`);
+  const orders = state.immune.orders.filter((o) => o.region === region);
+  for (const o of orders) pCauses.push(`Immune order ${o.phase === 'travel' ? `arriving in ${Math.max(0, o.eta - o.t).toFixed(1)} s` : o.phase === 'suppress' ? `suppressing (−${o.removed.toFixed(0)} so far)` : 'retracting'}${o.emergency ? ' (director-assisted emergency dispatch)' : ''}.`);
+  const ps = state.pathogen;
+  if (r.pathogen > PATHOGENS.spreadP) pCauses.push(`P above ${PATHOGENS.spreadP} for ${Math.round(ps.highFor[region])} s: spreads to new tissue at ${PATHOGENS.spreadHold} s${ps.cooldown[region] > 0 ? ` (cooldown ${Math.ceil(ps.cooldown[region])} s)` : ''}.`);
   metrics.push({ key: 'P', label: 'Pathogens', value: r.pathogen, trend: trend(r.pathogen, r.prev.pathogen, 0.1), causes: pCauses });
   const leakT = E.pressureLeak * d.leak;
   const ventT = E.pressureVent * d.vent;
@@ -244,7 +255,7 @@ export function diagnoseRegion(state: Readonly<WorldState>, region: RegionId): R
   const top = issues[0];
   if (top && top.priority <= 4) recommendation = top.action;
   else if (r.pressure >= 50) recommendation = 'Pressure is high: vent more gas (another vent over a bubble pool) or slow the fermenters with a valve.';
-  else if (r.pathogen > 25 && r.barrier < PATHOGENS.passiveDecayBarrier) recommendation = `Heal the barrier above ${PATHOGENS.passiveDecayBarrier} so the residual patches decay: send SCFA to the SCFA uptake socket.`;
+  else if (r.pathogen > 25 && r.barrier < PATHOGENS.passiveDecayBarrier) recommendation = state.stage >= 4 ? `Heal the barrier above ${PATHOGENS.passiveDecayBarrier} (mucus to the mucus repair socket, SCFA to the SCFA socket) and crowd patches out with a fed defensive colony; a charged beacon can send immune support.` : `Heal the barrier above ${PATHOGENS.passiveDecayBarrier} so the residual patches decay: send SCFA to the SCFA uptake socket.`;
   else if (colonies.length && d.W < 0.8) recommendation = 'Colonies are thirsty: link more water or keep a water vacuole beside them.';
   else if (colonies.length === 0) recommendation = `Grow a colony here: ${REGIONS[region].name} recovery stays capped at ${E.desertedCap} without one.`;
   else if (top) recommendation = top.action;

@@ -109,6 +109,8 @@ export interface MachineState {
   /** Blueprint stamp that grew this machine (for cancel-with-refund), or null. */
   stamp: string | null;
   colony?: ColonyState;
+  /** Immune beacon state (spec §9.2): charge 0–100 and seconds of cooldown left. */
+  beacon?: { charge: number; cooldown: number };
 }
 
 export interface LinkState {
@@ -135,6 +137,38 @@ export interface PathogenPatch {
   kind: 'opportunist' | 'filament' | 'biofilm';
   position: Vec3;
   strength: number;
+  /** Authored anchor the patch lives on (spec §9.1); at most one patch per anchor. */
+  anchor: string;
+  /** Seconds of mucus coating left (spec §9.1: −0.12/s for 30 s). */
+  coated: number;
+  /** Seeded by a Residual bloom (the event's visible nest). */
+  nest: boolean;
+  /**
+   * Derived each tick for UI/diagnostics (never inputs): growth and the defensive, mucus and immune
+   * suppression actually applied this tick, per second.
+   */
+  rates: { growth: number; defence: number; coat: number; immune: number; decay: number };
+}
+
+/** A targeted immune support order (spec §9.2), persisted while its cells are out. */
+export interface ImmuneOrder {
+  id: string;
+  /** Dispatching beacon, or null for the director-assisted emergency dispatch. */
+  beacon: string | null;
+  patch: string;
+  region: RegionId;
+  /** Walkable spline from the nearest immune entry to the patch (world points). */
+  path: Vec3[];
+  phase: 'travel' | 'suppress' | 'retract';
+  /** Seconds spent in the current phase. */
+  t: number;
+  /** Travel time (3–6 s). */
+  eta: number;
+  /** Strength still to remove (2/s for up to 15 s, or the emergency's flat 15). */
+  remaining: number;
+  /** Strength actually removed so far. */
+  removed: number;
+  emergency: boolean;
 }
 
 /** Fixed-length per-tick sample windows for the rolling averages of spec §7.2 (persisted). */

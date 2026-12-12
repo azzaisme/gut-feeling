@@ -10,7 +10,7 @@ import { MACHINES } from '../data/machines';
 import { RESOURCES } from '../data/resources';
 import { conditionValue, currentGuideStep, gateFor, globalHealth, guideStepDef } from '../sim/Progression';
 import { REGIONS } from '../data/regions';
-import { STAGE_GATES } from '../data/objectives';
+import { STAGE_GATES, conditionHolds } from '../data/objectives';
 import type { RegionId } from '../sim/types';
 import { trendArrow, type RegionDiagnostics } from '../sim/Diagnostics';
 import type { DirectorMessage, WorldState } from '../sim/WorldState';
@@ -88,7 +88,7 @@ export class Hud {
     this.objStep = el('div', { class: 'obj-step', id: 'hud-objective' });
     this.objHint = el('div', { class: 'obj-hint' });
     const objBarsEl = el('div', { class: 'obj-bars' });
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       const b = bar();
       const label = el('span', { class: 'obj-label' });
       const text = el('span', { class: 'obj-val' });
@@ -291,14 +291,17 @@ export class Hud {
     // Objective: stage gate progress + current guided step.
     const gate = gateFor(s.stage);
     const step = guideStepDef(currentGuideStep(s as WorldState));
-    const rows: { label: string; value: number; max: number; digits: number; limit: boolean }[] = [];
+    const rows: { label: string; value: number; max: number; digits: number; limit: boolean; ok: boolean; op: string }[] = [];
     if (gate) {
       setText(this.objTitle, gate.title);
       for (const c of gate.conditions) {
-        const limit = 'lt' in c;
-        rows.push({ label: c.label, value: conditionValue(s as WorldState, c), max: limit ? c.lt : c.gte, digits: c.metric === 'sugarDelivered' ? 1 : 0, limit });
+        const limit = 'lt' in c || 'lte' in c;
+        const value = conditionValue(s as WorldState, c);
+        const max = 'lt' in c ? c.lt : 'lte' in c ? c.lte : c.gte;
+        const ok = conditionHolds(c, value);
+        rows.push({ label: c.label, value, max, digits: c.metric === 'sugarDelivered' ? 1 : 0, limit, ok, op: 'lt' in c ? (ok ? '<' : '≥') : ok ? '≤' : '>' });
       }
-      if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0, limit: false });
+      if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0, limit: false, ok: false, op: '' });
     } else {
       const last = STAGE_GATES[STAGE_GATES.length - 1];
       setText(this.objTitle, `${last ? `Stage ${last.stage}` : 'Stage'} complete ✓`);
@@ -308,10 +311,10 @@ export class Hud {
       setText(row.label, r ? r.label : '');
       // Limits (e.g. pressure < 60) show the live value against the ceiling; the bar turns warm
       // when the limit is broken (text says so too — never colour alone).
-      setText(row.text, r ? (r.limit ? `${r.value.toFixed(0)} ${r.value < r.max ? '<' : '≥'} ${r.max}` : `${Math.min(r.value, r.max).toFixed(r.digits)} / ${r.max}`) : '');
+      setText(row.text, r ? (r.limit ? `${r.value.toFixed(0)} ${r.op} ${r.max}` : `${Math.min(r.value, r.max).toFixed(r.digits)} / ${r.max}`) : '');
       const w = `${r ? Math.round(Math.min(1, r.value / r.max) * 100) : 0}%`;
       if (row.fill.style.width !== w) row.fill.style.width = w;
-      const cls = `bar-fill${r?.limit ? (r.value < r.max ? ' limit-ok' : ' limit-bad') : ''}`;
+      const cls = `bar-fill${r?.limit ? (r.ok ? ' limit-ok' : ' limit-bad') : ''}`;
       if (row.fill.className !== cls) row.fill.className = cls;
       const hide = !r;
       const parent = row.label.parentElement;
@@ -325,7 +328,7 @@ export class Hud {
     if (ev) {
       const def = EVENTS[ev.id];
       const name = def?.name ?? ev.id;
-      const what = def && def.foodRate > 0 ? 'food arriving' : 'water arriving';
+      const what = def && def.foodRate > 0 ? 'food arriving' : def && def.waterRate > 0 ? 'water arriving' : 'in effect';
       const text = ev.phase === 'forecast' ? `${def?.forecastText ?? name} in ${fmtTime(ev.remaining)}` : ev.phase === 'active' ? `${name}: ${what} · ${fmtTime(ev.remaining)} left` : `${name}: settling · ${fmtTime(ev.remaining)}`;
       setText(this.forecastText, text);
       this.forecast.hidden = false;

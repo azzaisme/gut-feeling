@@ -1,9 +1,13 @@
 /**
- * Regional state H/N/B/P/G/R (spec §7.2), pathogen patches (§9.1 subset) and machine integrity.
+ * Regional state H/N/B/P/G/R (spec §7.2) and machine integrity (incl. acid floods). Patch dynamics
+ * live in sim/Pathogens.ts and run first; P here is the capped sum of the updated patch strengths.
  * Inputs are the actual feed delivered and the actual tissue sink amounts of this tick, kept in
  * persisted rolling windows. All regional updates are computed first and committed together.
  */
-import { ECONOMY, ENVIRONMENT, INTEGRITY, PATHOGENS, SIM } from '../data/balance';
+import { ECONOMY, ENVIRONMENT, INTEGRITY, SIM } from '../data/balance';
+import { EVENTS } from '../data/events';
+import { ACID_ZONES, inAcidZone, type AcidZone } from '../data/world';
+import { regionalP } from './Pathogens';
 import { isFedViable } from './Colonies';
 import { activeModifiers } from './EventModifiers';
 import type { ColonyFeed, RecipeTickResult } from './Recipes';
@@ -18,7 +22,7 @@ function sum(a: readonly number[]): number {
 
 const clamp = (v: number, lo = 0, hi = 100) => (v < lo ? lo : v > hi ? hi : v);
 
-export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eventHydrationModifier = 0): void {
+export function runEnvironment(state: WorldState, recipes: RecipeTickResult): void {
   const dt = SIM.dt;
   const E = ENVIRONMENT;
   const mods = activeModifiers(state);
@@ -69,7 +73,8 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eve
     const relief = (gas?.clearVents ?? 0) > 0 ? E.pressurePassiveRelief : 0;
     r.derived = { F, W, a, s, m, V, leak, vent, relief, host: mods.pressure };
 
-    const H = r.hydration + ((E.hydrationBase + E.hydrationScale * W - r.hydration) * dt) / E.hydrationTau + eventHydrationModifier * dt;
+    // Event hydration modifier (spec §8.2 Dry afternoon −0.15/s) on top of the W target.
+    const H = r.hydration + ((E.hydrationBase + E.hydrationScale * W - r.hydration) * dt) / E.hydrationTau + mods.hydration * dt;
     const N = r.nutrients + ((E.nutrientBase + E.nutrientScale * F + Math.min(E.nutrientAbsorbCap, E.nutrientAbsorbCap * a) - r.nutrients) * dt) / E.nutrientTau;
     let dB = E.barrierBase + E.barrierMucus * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(E.barrierScfaMax, s / E.barrierScfaRef) - E.barrierPathogen * r.pathogen - E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
     if (F > E.starterBonusFeed && r.pathogen < E.starterBonusPathogen) dB += E.starterBonus;
@@ -77,18 +82,7 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eve
     let B = r.barrier + dB * dt;
     if (dB > 0 && B > bCap) B = Math.max(r.barrier, bCap);
     const G = r.pressure + (E.pressureLeak * leak - E.pressureVent * vent - E.pressureDecay * r.pressure + mods.pressure - relief) * dt;
-    // Pathogen patches (spec §9.1 subset): growth vs barrier, passive and early decay.
-    const starterViable = feeds.some((f) => f.machine.colony && f.machine.colony.guild === 'generalist' && !f.machine.colony.dormant && f.f > 0);
-    let patchSum = 0;
-    for (const p of state.patches) {
-      if (p.region !== id) continue;
-      let d = PATHOGENS.growth * (1 - r.barrier / PATHOGENS.barrierRef) * mods.pathogenGrowth * (1 - p.strength / PATHOGENS.strengthRef);
-      if (r.barrier > PATHOGENS.passiveDecayBarrier) d -= PATHOGENS.passiveDecay;
-      if (r.pathogen < PATHOGENS.earlyDecayBelowP && starterViable) d -= PATHOGENS.earlyDecay;
-      p.strength = clamp(p.strength + d * dt);
-      patchSum += p.strength;
-    }
-    const P = Math.min(100, patchSum / PATHOGENS.pDivisor);
+    const P = regionalP(state, id);
     const hasFedViable = viable.length > 0;
     let R = E.recovery.h * H + E.recovery.n * N + E.recovery.b * B + E.recovery.p * (100 - P) + E.recovery.g * (100 - G) + E.recovery.v * V;
     if (!hasFedViable) R = Math.min(R, E.desertedCap);
@@ -110,18 +104,44 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eve
     r.pathogen = n.pathogen;
     r.recovery = n.recovery;
   }
-  state.patches = state.patches.filter((p) => p.strength > 0);
 }
 
-/** Integrity damage/recovery from the previous tick's regional conditions (spec §7.2). */
+/** Whether an acid zone is flooded now: during the active phase of a meal after the opening (spec §4, §7.2). */
+export function acidFlooded(state: Readonly<WorldState>, zone: AcidZone): boolean {
+  const ev = state.host.event;
+  if (!ev || ev.phase !== 'active' || ev.id === 'firstMeal') return false;
+  if ((EVENTS[ev.id]?.foodRate ?? 0) <= 0) return false;
+  return state.regions[zone.region].unlocked;
+}
+
+/** The flooded acid zone at a point, if any. */
+export function floodedAcidAt(state: Readonly<WorldState>, x: number, z: number): AcidZone | null {
+  for (const a of ACID_ZONES) if (inAcidZone(a, x, z) && acidFlooded(state, a)) return a;
+  return null;
+}
+
+/** Why a machine is losing integrity right now, or null (spec §7.2: G > 75, P > 70, acid flood). */
+export function integrityStress(state: Readonly<WorldState>, m: { region: RegionState['id']; position: readonly number[] }): { rate: number; cause: string } | null {
+  const r = state.regions[m.region];
+  const acid = floodedAcidAt(state, m.position[0] ?? 0, m.position[2] ?? 0);
+  if (acid) return { rate: INTEGRITY.damageAcid, cause: `acid flood (${acid.label})` };
+  if (r.pressure > INTEGRITY.stressPressure) return { rate: INTEGRITY.damageHighStress, cause: `pressure ${Math.round(r.pressure)} > ${INTEGRITY.stressPressure}` };
+  if (r.pathogen > INTEGRITY.stressPathogen) return { rate: INTEGRITY.damageHighStress, cause: `pathogens ${Math.round(r.pathogen)} > ${INTEGRITY.stressPathogen}` };
+  return null;
+}
+
+/**
+ * Integrity damage/recovery from the previous tick's conditions (spec §7.2): −0.10/s while G > 75
+ * or P > 70, −0.25/s in a flooded acid zone; +0.12/s under safe conditions if fed (a machine that
+ * is starved recovers nothing, but idleness alone never damages it). Below 20 a machine is dormant.
+ */
 export function runIntegrity(state: WorldState): void {
   const dt = SIM.dt;
   for (const m of Object.values(state.machines)) {
     if (m.fixed || m.maturation < 1) continue;
-    const r = state.regions[m.region];
-    const stressed = r.pressure > INTEGRITY.stressPressure || r.pathogen > INTEGRITY.stressPathogen;
-    if (stressed) m.integrity = Math.max(0, m.integrity - INTEGRITY.damageHighStress * dt);
-    else if (m.integrity < 100) m.integrity = Math.min(100, m.integrity + INTEGRITY.recover * dt);
+    const stress = integrityStress(state, m);
+    if (stress) m.integrity = Math.max(0, m.integrity - stress.rate * dt);
+    else if (m.integrity < 100 && m.status.code !== 'waiting') m.integrity = Math.min(100, m.integrity + INTEGRITY.recover * dt);
   }
 }
 

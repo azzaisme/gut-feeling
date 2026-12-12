@@ -11,6 +11,9 @@ import { addStageSockets, unlockRegion } from './Entities';
 import { intakeSites } from './HostDirector';
 import { earnBiomass } from './ResourceLedger';
 import { getDef } from './Pools';
+import { defenceActive } from './Pathogens';
+import { integrityStress, acidFlooded } from './Environment';
+import { ACID_ZONES } from '../data/world';
 import { REGION_IDS, type MachineState } from './types';
 import type { WorldState } from './WorldState';
 
@@ -33,6 +36,10 @@ export function conditionValue(state: WorldState, c: GateCondition): number {
       return scfaProducedSinceStage3(state);
     case 'pressure':
       return state.regions[c.region].pressure;
+    case 'barrier':
+      return state.regions[c.region].barrier;
+    case 'pathogen':
+      return state.regions[c.region].pathogen;
   }
 }
 
@@ -90,7 +97,8 @@ function digesterOutputsClear(state: WorldState): boolean {
 
 /** Current guided step, derived from observed state (never stored, never forgeable). */
 export function currentGuideStep(state: WorldState): GuideStepId {
-  if (state.progress.gatesCompleted.includes(3)) return 'expand';
+  if (state.progress.gatesCompleted.includes(4)) return 'expand';
+  if (state.progress.gatesCompleted.includes(3)) return stage4Step(state);
   if (state.progress.gatesCompleted.includes(2)) return stage3Step(state);
   if (state.progress.gatesCompleted.includes(1)) return stage2Step(state);
   if (!hasLinkInto(state, 'sugar', isColony)) return 'connectSugar';
@@ -127,6 +135,18 @@ function stage3Step(state: WorldState): GuideStepId {
   if (!fermenters.every((f) => linkedOut(state, f.id, 'gasOut'))) return 'ventGas';
   if (!fermenters.every((f) => linkedOut(state, f.id, 'scfaOut') && linkedOut(state, f.id, 'wasteOut'))) return 'scfaUptake';
   return 'stage3';
+}
+
+function stage4Step(state: WorldState): GuideStepId {
+  const distal = Object.values(state.machines).filter((m) => m.region === 'distal');
+  if (intakeSites(state, 'distal').length === 0 && !distal.some((m) => m.defId === 'collector')) {
+    return distal.some((m) => !m.fixed && !m.gifted) || state.time - (state.progress.regionUnlockedAt.distal ?? state.time) > 45 ? 'distalCollector' : 'reachDistal';
+  }
+  if (state.stats.ordersDispatched === 0) return 'markPatch';
+  const machines = Object.values(state.machines);
+  if (!machines.some((m) => m.defId === 'mucusGland' && linkedOut(state, m.id, 'mucusOut'))) return 'mucusGland';
+  if (!machines.some((m) => defenceActive(m))) return 'defensiveColony';
+  return 'stage4';
 }
 
 function hasLinkFrom(state: WorldState, id: string, port: string, _dir: 'in'): boolean {
@@ -183,6 +203,20 @@ export function runProgression(state: WorldState): void {
   when(state, 'fermenterLeaking', machines.some((m) => m.defId === 'fermenter' && m.status.code === 'blocked' && m.status.resource === 'gas'));
   when(state, 'pressureHigh', REGION_IDS.some((id) => state.regions[id].unlocked && state.regions[id].pressure > 50));
   when(state, 'ventSealed', machines.some((m) => m.defId === 'gasVent' && !m.settings.open && (m.buffers.gas ?? 0) > 0.5));
+  // Distal colon, pathogens and immunity (spec §8.3 Stage 4 line, §9).
+  const dAt = state.progress.regionUnlockedAt.distal;
+  if (dAt !== undefined && state.time - dAt >= 6) say(state, 'distalArrival');
+  if (machines.some((m) => m.beacon && !m.gifted && m.beacon.charge >= 100 - 1e-9)) say(state, 'beaconReady');
+  if (state.immune.orders.some((o) => o.phase === 'travel' && o.t <= SIM.dt + 1e-9)) say(state, 'orderDispatched');
+  if (state.immune.completed > 0) say(state, 'orderDone');
+  const lastSpread = state.pathogen.spreads[state.pathogen.spreads.length - 1];
+  if (lastSpread && Math.abs(lastSpread.time - state.time) < 1e-9) say(state, 'patchSpread');
+  if (state.immune.offer && Math.abs(state.immune.offer.offeredAt - state.time) < 1e-9) say(state, 'emergencyOffer');
+  when(state, 'integrityLow', machines.some((m) => !m.fixed && m.maturation >= 1 && m.integrity < 50 && integrityStress(state, m) !== null));
+  if (ACID_ZONES.some((z) => acidFlooded(state, z))) say(state, 'acidFlood');
+  if (REGION_IDS.some((id) => state.regions[id].unlocked && state.regions[id].derived.m > 0)) say(state, 'mucusFilm');
+  if (state.patches.some((p) => p.rates.defence > 0)) say(state, 'defenceHolding');
+  if (state.progress.discoveredNodes.includes('node-outlet')) say(state, 'outletReached');
   // Event forecasts and results (spec §8.2 HUD + director).
   if (ev && ev.id !== 'firstMeal' && ev.phase === 'forecast') {
     const specific = `${ev.id}Forecast`;
@@ -240,6 +274,7 @@ function completeGate(state: WorldState, gate: StageGateDef): void {
   if (gate.stage === 1) say(state, 'stage1Complete');
   if (gate.stage === 2) say(state, 'stage2Complete');
   if (gate.stage === 3) say(state, 'stage3Complete');
+  if (gate.stage === 4) say(state, 'stage4Complete');
 }
 
 /** Global health (spec §7.2): mean recovery over accessible regions. */

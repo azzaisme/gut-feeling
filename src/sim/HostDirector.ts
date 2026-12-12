@@ -14,6 +14,7 @@ import { ECONOMY, HOST, SCHEDULER, SIM } from '../data/balance';
 import { EVENTS, OPENING, type HostEventDef } from '../data/events';
 import { INFLOW_SITES, PERISTALTIC_BANDS } from '../data/world';
 import { activeModifiers } from './EventModifiers';
+import { seedPatch } from './Pathogens';
 import { REGIONS } from '../data/regions';
 import { earnBiomass, recordSink, recordSource } from './ResourceLedger';
 import { foodFromMix, getDef, put, room } from './Pools';
@@ -180,8 +181,16 @@ function hasColonyIn(state: WorldState, region: RegionId): boolean {
 }
 
 /** Evaluate an event's result predicate (spec §8.2): which regions struggled. */
-export function evaluateEvent(state: WorldState, def: HostEventDef, spilledFood: number, deliveredFood: number): { ok: boolean; struggled: RegionId[]; detail: string } {
+export function evaluateEvent(state: WorldState, def: HostEventDef, spilledFood: number, deliveredFood: number, target: string | null = null): { ok: boolean; struggled: RegionId[]; detail: string } {
   const s = def.success;
+  if (s.kind === 'bloomContained') {
+    const nest = target ? state.patches.find((p) => p.id === target) : undefined;
+    const seeded = def.bloom?.strength ?? 20;
+    if (!target) return { ok: true, struggled: [], detail: 'the bloom found no weak tissue to settle on' };
+    if (!nest) return { ok: true, struggled: [], detail: 'the nest was cleared' };
+    const ok = nest.strength <= s.fraction * seeded + 1e-9;
+    return { ok, struggled: ok ? [] : [nest.region], detail: ok ? `the nest shrank to ${Math.round(nest.strength)}` : `the nest in the ${REGIONS[nest.region].name} is still at ${Math.round(nest.strength)}` };
+  }
   if (s.kind === 'colonyFed') {
     const ok = Object.values(state.machines).some((m) => m.region === 'niche' && m.colony && !m.colony.dormant && m.colony.feed >= 0.5);
     return { ok, struggled: ok ? [] : ['niche'], detail: ok ? 'the colony stayed fed' : 'no colony was fed at the end' };
@@ -259,13 +268,14 @@ function runEvent(state: WorldState): void {
   if (ev.phase === 'forecast') {
     ev.phase = 'active';
     ev.remaining = def.activeSeconds;
+    if (def.bloom) ev.target = seedBloom(state, def.bloom.strength);
   } else if (ev.phase === 'active') {
     ev.phase = 'recovery';
     ev.remaining = def.recoverySeconds;
     // Quiet baseline supply continues after the opening meal (spec §6.2).
     state.host.quiet = true;
   } else {
-    const res = evaluateEvent(state, def, ev.spilledFood, ev.deliveredFood);
+    const res = evaluateEvent(state, def, ev.spilledFood, ev.deliveredFood, ev.target);
     const first = res.ok && !state.host.succeeded.includes(ev.id);
     let reward: 'ap' | 'biomass' | 'none' = 'none';
     if (first) {
@@ -288,6 +298,22 @@ function runEvent(state: WorldState): void {
     if (state.host.results.length > 40) state.host.results.splice(0, state.host.results.length - 40);
     state.host.event = null;
   }
+}
+
+/**
+ * Residual bloom (spec §8.2): one visible nest on a valid weak colon patch — the open colon region
+ * (basin or distal) with the lowest barrier, on its first free non-gate anchor. Returns the patch id.
+ */
+export function seedBloom(state: WorldState, strength: number): string | null {
+  const colon = (['distal', 'basin'] as RegionId[]).filter((r) => state.regions[r].unlocked).sort((a, b) => state.regions[a].barrier - state.regions[b].barrier);
+  for (const r of colon) {
+    for (const a of REGIONS[r].anchors) {
+      if (a.gate) continue;
+      const p = seedPatch(state, a.id, strength, true);
+      if (p) return p.id;
+    }
+  }
+  return null;
 }
 
 /** Weighted seeded choice among eligible events with the anti-repeat window (spec §8.2). */

@@ -1,7 +1,7 @@
 /**
  * Machine, fitting and tissue-socket definitions (spec §6.2, §7.3, §18.2). All rates are units per
  * second at 100 % operational health; capacities are units. Ports, pools and recipes are explicit
- * data — nothing is inferred from meshes. Stages 1–3 are defined (M3).
+ * data — nothing is inferred from meshes. Stages 1–4 are defined (M4).
  */
 import type { ResourceId, Vec3 } from '../sim/types';
 
@@ -64,9 +64,15 @@ export type RecipeDef =
    * (mature, not sealed, not dormant) and releases it into its safe pocket. Vented gas is an
    * explicit, tracked sink (`vent:gas`).
    */
-  | { readonly kind: 'vent'; readonly id: string; readonly pool: string; readonly rate: number };
+  | { readonly kind: 'vent'; readonly id: string; readonly pool: string; readonly rate: number }
+  /**
+   * Immune beacon charging (spec §9.2): while below full charge, consume real inputs at their rates
+   * and gain `chargeRate` charge per second at one atomic batch fraction; a full beacon stops
+   * consuming. Charge is machine state (`beacon.charge`), never a resource.
+   */
+  | { readonly kind: 'charge'; readonly id: string; readonly inputs: readonly RecipeIO[]; readonly chargeRate: number; readonly maxCharge: number };
 
-export type SinkKind = 'uptake' | 'absorption' | 'overflow' | 'drain';
+export type SinkKind = 'uptake' | 'absorption' | 'overflow' | 'drain' | 'relief';
 
 /**
  * Hook for the Stage 5 mixed-nutrient alternate feed (spec §6.2): when a colony definition names a
@@ -100,7 +106,7 @@ export interface MachineDef {
   /** Storage with a player-set reserve threshold (units kept back from outgoing links). */
   readonly reserve?: { readonly pool: string; readonly max: number };
   /** Where it can be grown: build pads, only on a host inflow socket, or only on a gas pocket. */
-  readonly placement: 'pad' | 'inflow' | 'pocket' | 'fixed';
+  readonly placement: 'pad' | 'inflow' | 'pocket' | 'outlet' | 'fixed';
   /** Player can build it from the catalogue. Fixed tissue sockets are not buildable. */
   readonly buildable: boolean;
   readonly colony?: { readonly guild: GuildId; readonly mixedPool?: string };
@@ -129,6 +135,8 @@ export interface MachineDef {
   readonly valve?: { readonly maxRate: number; readonly thresholdMax: number };
   /** Gas vent: can be sealed in the inspector (outlet blocked) — spec §7.2 "outlet clear". */
   readonly sealable?: boolean;
+  /** Immune beacon: holds charge and dispatches targeted immune support orders (spec §9.2). */
+  readonly beacon?: boolean;
 }
 
 export type GuildId = 'generalist' | 'fibre' | 'protein' | 'defensive';
@@ -137,7 +145,7 @@ const STAGE1_BUFFER = 12;
 const BUFFER = 12;
 
 /** Resources a utility fitting (relay, distributor, splitter, merger, vacuole) can carry. */
-const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa', 'enzyme', 'gas'];
+const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa', 'enzyme', 'gas', 'mucus'];
 
 export const MACHINES: Readonly<Record<string, MachineDef>> = {
   collector: {
@@ -556,7 +564,122 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     buildable: true,
     valve: { maxRate: 2, thresholdMax: 100 },
   },
+  // ---- Stage 4 (spec §6.2, §9, §12.2): mucus repair, defence, immunity, relief ----
+  mucusGland: {
+    id: 'mucusGland',
+    name: 'Mucus Gland',
+    stage: 4,
+    cost: 14,
+    maturationSeconds: 4,
+    footprint: [2.5, 2.5],
+    height: 2.2,
+    category: 'Defence',
+    modelKey: 'mucusGland',
+    description: 'A pearl-white gland with a slow translucent extrusion. Lipid 0.20 + SCFA 0.20 + Water 0.15/s → Mucus 0.40 + Waste 0.15/s. Mucus at a mucus repair socket spreads a protective film: it heals the barrier and coats nearby pathogen patches; defensive colonies eat it too.',
+    pools: [
+      { id: 'lipid', resource: 'lipid', capacity: BUFFER },
+      { id: 'scfa', resource: 'scfa', capacity: BUFFER },
+      { id: 'water', resource: 'water', capacity: BUFFER },
+      { id: 'mucus', resource: 'mucus', capacity: BUFFER },
+      { id: 'waste', resource: 'waste', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'lipidIn', label: 'Lipid in', direction: 'in', resource: 'lipid', pool: 'lipid', maxRate: 2, localPosition: [-1.2, 0.35, -0.7] },
+      { id: 'scfaIn', label: 'SCFA in', direction: 'in', resource: 'scfa', pool: 'scfa', maxRate: 2, localPosition: [0, 0.35, -1.25] },
+      { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.2, 0.35, -0.7] },
+      { id: 'mucusOut', label: 'Mucus out', direction: 'out', resource: 'mucus', pool: 'mucus', maxRate: 2, localPosition: [-0.6, 0.45, 1.2] },
+      { id: 'wasteOut', label: 'Waste out', direction: 'out', resource: 'waste', pool: 'waste', maxRate: 2, localPosition: [0.8, 0.3, 1.1] },
+    ],
+    recipes: [{ kind: 'convert', id: 'secreteMucus', inputs: [{ pool: 'lipid', rate: 0.2 }, { pool: 'scfa', rate: 0.2 }, { pool: 'water', rate: 0.15 }], outputs: [{ pool: 'mucus', rate: 0.4 }, { pool: 'waste', rate: 0.15 }] }],
+    placement: 'pad',
+    buildable: true,
+  },
+  defensiveColony: {
+    id: 'defensiveColony',
+    name: 'Defensive Colony',
+    stage: 4,
+    cost: 16,
+    maturationSeconds: 4,
+    footprint: [2.5, 2.5],
+    height: 1.2,
+    category: 'Defence',
+    modelKey: 'defensiveColony',
+    description: 'Dense, low shield-shaped buds that crowd pathogens out — not a turret. Sugar 0.20 + Mucus 0.10 + Water 0.10/s. While fed it suppresses pathogen patches within 10 m of its root (−0.28 strength/s each; at most −0.56/s on one patch from all colonies). Produces no harvest Biomass and is not one of the three diversity guilds.',
+    pools: [
+      { id: 'sugar', resource: 'sugar', capacity: BUFFER },
+      { id: 'mucus', resource: 'mucus', capacity: BUFFER },
+      { id: 'water', resource: 'water', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [-1.25, 0.25, -0.4] },
+      { id: 'mucusIn', label: 'Mucus in', direction: 'in', resource: 'mucus', pool: 'mucus', maxRate: 2, localPosition: [0, 0.25, -1.25] },
+      { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.25, 0.25, -0.4] },
+    ],
+    recipes: [{ kind: 'colony', id: 'defensive', inputs: [{ pool: 'sugar', rate: 0.2 }, { pool: 'mucus', rate: 0.1 }, { pool: 'water', rate: 0.1 }], biomass: 0 }],
+    placement: 'pad',
+    buildable: true,
+    colony: { guild: 'defensive' },
+  },
+  immuneBeacon: {
+    id: 'immuneBeacon',
+    name: 'Immune Beacon',
+    stage: 4,
+    cost: 10,
+    maturationSeconds: 3,
+    footprint: [2, 2],
+    height: 3.4,
+    category: 'Defence',
+    modelKey: 'immuneBeacon',
+    description: 'A tall neural receptor with three charge lobes. While charging it consumes Enzyme 0.12 + Sugar 0.15/s (+5 charge/s, 20 s to full); a full beacon stops eating. Press E on it (or pick a ✹ patch on the map) to send an immune support order: 100 charge, 3 white blood cells, −2 strength/s for up to 15 s. Cooldown 45 s; one order per region, two at once.',
+    pools: [
+      { id: 'enzyme', resource: 'enzyme', capacity: BUFFER },
+      { id: 'sugar', resource: 'sugar', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'enzymeIn', label: 'Enzyme in', direction: 'in', resource: 'enzyme', pool: 'enzyme', maxRate: 2, localPosition: [-0.85, 0.35, -0.6] },
+      { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [0.85, 0.35, -0.6] },
+    ],
+    recipes: [{ kind: 'charge', id: 'charge', inputs: [{ pool: 'enzyme', rate: 0.12 }, { pool: 'sugar', rate: 0.15 }], chargeRate: 5, maxCharge: 100 }],
+    placement: 'pad',
+    buildable: true,
+    beacon: true,
+  },
+  reliefOutlet: {
+    id: 'reliefOutlet',
+    name: 'Relief Outlet',
+    stage: 4,
+    cost: 8,
+    maturationSeconds: 2.5,
+    footprint: [1.8, 1.8],
+    height: 0.9,
+    category: 'Processing',
+    modelKey: 'reliefOutlet',
+    description: 'A low gilled drain that grows only on an approved outlet channel (the Waste Outlet, the distal floor channel, the basin’s east channel). Sinks waste or residual waste at 1.5/s — it cannot drain nutrients. Use it when the small tissue drains saturate.',
+    pools: [{ id: 'in', resource: 'config', capacity: 6 }],
+    ports: [{ id: 'in', label: 'Waste in', direction: 'in', resource: 'config', pool: 'in', maxRate: 2, localPosition: [0, 0.35, -1.0] }],
+    recipes: [{ kind: 'sink', id: 'relief', pool: 'in', rates: { waste: 1.5, residualWaste: 1.5 }, sinkKind: 'relief' }],
+    configurable: ['waste', 'residualWaste'],
+    placement: 'outlet',
+    buildable: true,
+  },
   // ---- Fixed tissue sockets (spec §7.3, §18.2): free, not buildable, not demolishable ----
+  mucusSocket: {
+    id: 'mucusSocket',
+    name: 'Mucus Repair Socket',
+    stage: 4,
+    cost: 0,
+    maturationSeconds: 0,
+    footprint: [1.6, 1.6],
+    height: 0.5,
+    category: 'Tissue',
+    modelKey: 'mucusSocket',
+    description: 'Damaged tissue that takes up mucus (0.30/s) and spreads it as a pearly film: it heals the barrier strongly (spec term m) and every 2 mucus coats a pathogen patch in this region for 30 s (−0.12 strength/s).',
+    pools: [{ id: 'in', resource: 'mucus', capacity: 4 }],
+    ports: [{ id: 'in', label: 'Mucus in', direction: 'in', resource: 'mucus', pool: 'in', maxRate: 2, localPosition: [0, 0.3, -0.8] }],
+    recipes: [{ kind: 'sink', id: 'film', pool: 'in', rates: { mucus: 0.3 }, sinkKind: 'uptake' }],
+    placement: 'fixed',
+    buildable: false,
+  },
   uptakeSocket: {
     id: 'uptakeSocket',
     name: 'Nutrient Uptake Socket',
@@ -665,6 +788,7 @@ export const STAGE1_HOTBAR: readonly string[] = ['relay', 'distributor', 'vacuol
 export const STAGE_HOTBAR_ADDITIONS: Readonly<Record<number, readonly string[]>> = {
   2: ['proteinColony', 'waterRecycler', 'splitter', 'merger', 'absorptionNode', 'fibreColony', 'generalistColony'],
   3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland'],
+  4: ['mucusGland', 'defensiveColony', 'immuneBeacon', 'reliefOutlet'],
 };
 
 /**
@@ -674,6 +798,7 @@ export const STAGE_HOTBAR_ADDITIONS: Readonly<Record<number, readonly string[]>>
  */
 export const STAGE_HOTBAR_LAYOUT: Readonly<Record<number, readonly string[]>> = {
   3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland', 'digester', 'collector', 'vacuole', 'splitter'],
+  4: ['mucusGland', 'defensiveColony', 'immuneBeacon', 'reliefOutlet', 'fermenter', 'digester', 'collector', 'splitter'],
 };
 
 /** Why a locked catalogue entry is locked (spec §13.1 "locked icons explain stage"). */
@@ -681,7 +806,7 @@ export const STAGE_UNLOCK_REASON: Readonly<Record<number, string>> = {
   1: 'Available from the start',
   2: 'Unlocks with the villus forest — complete Stage 1 (deliver 25 Sugar, colony vitality 60)',
   3: 'Unlocks with the fermentation basin — complete Stage 2 (two guilds viable for 60 s)',
-  4: 'Unlocks at Stage 4 (distal colon) — complete Stage 3; the distal colon arrives in a later build',
+  4: 'Unlocks with the distal colon — complete Stage 3 (35 SCFA, basin pressure below 60 for 90 s)',
   5: 'Unlocks at Stage 5 — not in this build yet',
   6: 'Unlocks at Stage 6 — not in this build yet',
 };

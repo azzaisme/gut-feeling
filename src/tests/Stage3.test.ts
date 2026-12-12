@@ -9,7 +9,7 @@ import { RESOURCES } from '../data/resources';
 import { GAS_POCKETS, PERISTALTIC_BANDS, regionAtPoint } from '../data/world';
 import { BLUEPRINT_LIMITS, planBlueprint } from '../sim/Commands';
 import { diagnoseRegion, topBottlenecks } from '../sim/Diagnostics';
-import { createNewGame, makeLink, makeMachine, unlockRegion } from '../sim/Entities';
+import { createNewGame, makeLink, makeMachine, makePatch, unlockRegion } from '../sim/Entities';
 import { NEUTRAL_MODIFIERS, activeModifiers } from '../sim/EventModifiers';
 import { pickEvent, quietSupply, runHost, scheduleEvent } from '../sim/HostDirector';
 import { runTransfers, throttledLinks } from '../sim/Network';
@@ -748,7 +748,7 @@ describe('blueprints (spec §10): ≤ 8 machines / 12 links, atomic validation, 
 describe('diagnostics (spec §7.2, §10, §13.2)', () => {
   it('ranks bottlenecks by time blocked and names exact causes with one recommendation', () => {
     const s = bare();
-    for (const p of REGIONS.basin.patches) s.patches.push({ id: p.id, region: 'basin', kind: p.kind, position: [...p.position] as Vec3, strength: p.strength });
+    for (const p of REGIONS.basin.patches) s.patches.push(makePatch(p.id, 'basin', p.id, p.kind, p.position, p.strength));
     const f = add(s, 'f', 'fermenter', [138, 0, 3.5]);
     gift(s, f, 'fibre', 'fibre', 12);
     gift(s, f, 'water', 'water', 12);

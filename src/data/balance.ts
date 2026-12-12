@@ -34,6 +34,8 @@ export const ECONOMY = {
   clearance: 0.25,
   repairCost: 2,
   repairAmount: 30,
+  /** Fast-travel nodes are discovered on foot within this radius (spec §5). */
+  nodeRadius: 4,
 } as const;
 
 /** Colony growth (spec §6.3). */
@@ -130,17 +132,66 @@ export const ENVIRONMENT = {
   desertedCap: 55,
 } as const;
 
-/** Pathogen patch model subset used in M1 (spec §9.1). Full model arrives with Stage 4. */
+/** Pathogen patch model (spec §9.1). */
 export const PATHOGENS = {
   growth: 0.12,
   barrierRef: 110,
   strengthRef: 110,
+  /** Extra growth while a waste/residual buffer within `wasteRadius` is over 90 % full. */
+  wasteBonus: 0.04,
+  wasteFull: 0.9,
+  wasteRadius: 10,
   passiveDecay: 0.06,
   passiveDecayBarrier: 65,
   earlyDecay: 0.1,
   earlyDecayBelowP: 15,
   /** Regional P = capped sum of patch strengths / 2. */
   pDivisor: 2,
+  maxStrength: 100,
+  maxPerRegion: 8,
+  /** A fed defensive colony within `defenceRadius` of its root subtracts this per second, capped. */
+  defenceRadius: 10,
+  defencePerColony: 0.28,
+  defenceCap: 0.56,
+  /** Mucus-coated patch: −0.12/s for 30 s. Each coat uses `coatMucus` units incorporated at the region's mucus repair socket. */
+  coatRate: 0.12,
+  coatSeconds: 30,
+  coatMucus: 2,
+  /** Spread (spec §9.1): P > 50 for 30 s seeds a patch of 8 at a nearby susceptible anchor, taking 8 from the source; 60 s cooldown per region. */
+  spreadP: 50,
+  spreadHold: 30,
+  spreadStrength: 8,
+  spreadCooldown: 60,
+  /** Shared-gate spread only while both regions' barriers are below this. */
+  gateBarrier: 50,
+} as const;
+
+/** Immune support orders (spec §9.2). */
+export const IMMUNITY = {
+  /** While charging, a beacon consumes real enzyme and sugar per second and gains charge. */
+  enzymeRate: 0.12,
+  sugarRate: 0.15,
+  chargeRate: 5,
+  maxCharge: 100,
+  orderCost: 100,
+  cooldown: 45,
+  globalCap: 2,
+  cells: 3,
+  /** White blood cell travel speed along the walkable spline (m/s); ETA is clamped to 3–6 s. */
+  cellSpeed: 7,
+  etaMin: 3,
+  etaMax: 6,
+  /** Suppression: strength −2/s total for up to 15 s, then the cells retract. */
+  suppressRate: 2,
+  suppressSeconds: 15,
+  retractSeconds: 3,
+  /** Emergency director-assisted dispatch: P > 75 for 20 s with no working beacon; once per 180 s; free, −15 on one patch. */
+  emergencyP: 75,
+  emergencyHold: 20,
+  emergencyEvery: 180,
+  emergencyStrength: 15,
+  /** An unanswered emergency offer lapses after this long (never fires on its own). */
+  emergencyOfferSeconds: 45,
 } as const;
 
 /** Host supply (spec §6.2, §7.3). Quiet supply per collector site. */
@@ -201,12 +252,12 @@ export const SCHEDULER = {
    * opens (Stage 2: Breakfast 75 s after the villus opens; Stage 3: the Fibre-rich meal 150 s after
    * the basin opens, enough to walk in and grow a fermenter before the pressure lesson).
    */
-  firstGapAfterUnlock: { 2: 75, 3: 150 } as Readonly<Record<number, number>>,
+  firstGapAfterUnlock: { 2: 75, 3: 150, 4: 120 } as Readonly<Record<number, number>>,
   /** Quiet gap between one event's result and the next forecast (seeded uniform). */
   gapMin: 70,
   gapMax: 130,
   /** An event type may not repeat within this many previous events (relaxed if nothing else fits). */
   antiRepeat: 2,
   /** Authored first event of a stage, before weighted seeded selection takes over. */
-  authoredFirst: { 2: 'breakfast', 3: 'fibreRich' } as Readonly<Record<number, string>>,
+  authoredFirst: { 2: 'breakfast', 3: 'fibreRich', 4: 'residualBloom' } as Readonly<Record<number, string>>,
 } as const;

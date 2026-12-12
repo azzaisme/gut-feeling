@@ -17,7 +17,7 @@ function bump(rec: Record<string, number>, key: string, v: number): void {
 
 export type SourceKind = 'host' | 'gift';
 /** `vent` = gas released safely through a vent; `leak` = gas leaked from a full buffer as pressure. */
-export type SinkKindAll = 'uptake' | 'absorption' | 'overflow' | 'drain' | 'spill' | 'dismantle' | 'vent' | 'leak';
+export type SinkKindAll = 'uptake' | 'absorption' | 'overflow' | 'drain' | 'relief' | 'spill' | 'dismantle' | 'vent' | 'leak';
 
 export function recordSource(s: WorldState, kind: SourceKind, r: ResourceId, qty: number, comp: FoodLedger | null): void {
   bump(s.ledger.sources, `${kind}:${r}`, qty);
@@ -143,7 +143,21 @@ export function checkInvariants(s: WorldState, tol = 1e-6): ConservationReport {
         if (!Number.isFinite(v) || v < 0 || v > 100) errors.push(`${m.id}.colony.${k} out of range ${v}`);
       }
     }
+    if (m.beacon) {
+      if (!Number.isFinite(m.beacon.charge) || m.beacon.charge < 0 || m.beacon.charge > 100 + tol) errors.push(`${m.id}.beacon.charge out of range ${m.beacon.charge}`);
+      if (!Number.isFinite(m.beacon.cooldown) || m.beacon.cooldown < 0) errors.push(`${m.id}.beacon.cooldown invalid ${m.beacon.cooldown}`);
+    }
   }
+  // Pathogen patches (spec §9.1): finite strength 0–100, at most 8 per region, one per anchor.
+  const perRegion: Record<string, number> = {};
+  const anchors = new Set<string>();
+  for (const p of s.patches) {
+    if (!Number.isFinite(p.strength) || p.strength < 0 || p.strength > 100 + tol) errors.push(`patch ${p.id} strength out of range ${p.strength}`);
+    perRegion[p.region] = (perRegion[p.region] ?? 0) + 1;
+    if (anchors.has(p.anchor)) errors.push(`two patches on anchor ${p.anchor}`);
+    anchors.add(p.anchor);
+  }
+  for (const [r, n] of Object.entries(perRegion)) if (n > 8) errors.push(`${n} patches in ${r} (cap 8)`);
   for (const c of FOOD_COMPONENTS) {
     const exp = L.foodIn[c] - L.foodOut[c] - L.foodDigested[c];
     if (Math.abs(held[c] - exp) > 1e-5 * Math.max(1, Math.abs(exp))) errors.push(`food component ${c}: held ${held[c]} ≠ ${exp}`);

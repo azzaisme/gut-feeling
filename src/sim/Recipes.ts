@@ -163,6 +163,9 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
         if (r === 'scfa') {
           // SCFA incorporation heals the barrier (spec §7.2 term s); it is not nutrient absorption.
           b.heal += q;
+        } else if (r === 'mucus') {
+          // Mucus delivery at the repair socket (spec §7.2 term m; §9.1 coats in sim/Pathogens.ts).
+          b.mucus += q;
         } else {
           b.absorb += q;
           if (r === 'sugar') {
@@ -191,6 +194,38 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
         gasBucket(result, m.region).vent += q;
         setStatus(m, 'working', null, null);
       } else setStatus(m, 'waiting', 'gas', recipe.pool);
+      return;
+    }
+    case 'charge': {
+      // Immune beacon (spec §9.2): consume real enzyme + sugar while below full charge.
+      const bs = m.beacon;
+      if (!bs) return;
+      const roomCharge = Math.max(0, recipe.maxCharge - bs.charge);
+      let f = Math.min(op, roomCharge / (recipe.chargeRate * dt));
+      let limit: { res: ResourceId | null; pool: string } | null = null;
+      for (const io of recipe.inputs) {
+        const ratio = amount(m, io.pool) / (io.rate * dt);
+        if (ratio < f) {
+          f = ratio;
+          limit = { res: poolResource(m, poolDef(def, io.pool)), pool: io.pool };
+        }
+      }
+      f = Math.max(0, Math.min(1, f));
+      if (f > 0) {
+        for (const io of recipe.inputs) {
+          const q = io.rate * dt * f;
+          take(m, io.pool, q);
+          const r = poolResource(m, poolDef(def, io.pool));
+          if (r) recordConsumed(state, r, q);
+        }
+        bs.charge = Math.min(recipe.maxCharge, bs.charge + recipe.chargeRate * dt * f);
+      }
+      m.activity = op > 0 ? f / op : 0;
+      if (op === 0) setStatus(m, 'damaged', null, null);
+      else if (roomCharge <= 1e-9) setStatus(m, 'idle', null, null);
+      else if (f > 1e-9 && (!limit || f >= op - 1e-9)) setStatus(m, 'working', null, null);
+      else if (f > 1e-9) setStatus(m, 'working', limit?.res ?? null, limit?.pool ?? null);
+      else setStatus(m, 'waiting', limit?.res ?? null, limit?.pool ?? null);
       return;
     }
     case 'convert': {
