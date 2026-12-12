@@ -8,6 +8,7 @@ import { LINK_RULES, MACHINES, linkCost, type MachineDef } from '../data/machine
 import type { BuildPad } from '../data/niche';
 import { ALL_PADS, GAS_POCKETS, INFLOW_SITES, OUTLET_SOCKETS, regionAtPoint } from '../data/world';
 import { RESOURCES } from '../data/resources';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
 import { getDef, portDef, portResource, portWorld } from './Pools';
 import type { MachineState, RegionId, ResourceId, Vec3 } from './types';
 import type { WorldState } from './WorldState';
@@ -165,7 +166,12 @@ function resName(r: ResourceId): string {
 }
 
 /** Validate a ConnectPorts request (typed ports, one edge per port, length cap, cost). */
-export function validateLink(state: WorldState, sourceId: string, sourcePort: string, targetId: string, targetPort: string, waypoints: readonly Vec3[] = []): Validation<LinkInfo> {
+/** Link length cap now (18 m; +5 m with Elastic membranes, spec §6.4). */
+export function maxLinkLength(state: Readonly<WorldState>): number {
+  return LINK_RULES.maxLength + (state.adaptations.includes('elasticMembranes') ? ADAPTATION_EFFECTS.elasticMembranes : 0);
+}
+
+export function validateLink(state: WorldState, sourceId: string, sourcePort: string, targetId: string, targetPort: string, waypoints: readonly Vec3[] = [], reinforced = false): Validation<LinkInfo> {
   const src = state.machines[sourceId];
   const dst = state.machines[targetId];
   if (!src || !dst) return { ok: false, reason: 'That structure no longer exists' };
@@ -179,6 +185,7 @@ export function validateLink(state: WorldState, sourceId: string, sourcePort: st
   if (dp.direction !== 'in') return { ok: false, reason: 'Incompatible port: that is an output' };
   if (src.region !== dst.region) return { ok: false, reason: 'Blocked route: each region grows its own network — link structures in the same region' };
   if (waypoints.length > 4) return { ok: false, reason: 'Too many waypoints' };
+  if (reinforced && state.stage < LINK_RULES.reinforcedStage) return { ok: false, reason: `Locked: reinforced membranes unlock at Stage ${LINK_RULES.reinforcedStage}` };
   for (const l of Object.values(state.links)) {
     if (l.source === src.id && l.sourcePort === sourcePort) return { ok: false, reason: `Output already connected (${sp.label})` };
     if (l.target === dst.id && l.targetPort === targetPort) return { ok: false, reason: `Input already connected (${dp.label})` };
@@ -207,8 +214,9 @@ export function validateLink(state: WorldState, sourceId: string, sourcePort: st
   }
   const route = linkRoute(src, sourcePort, dst, targetPort, waypoints);
   const length = routeLength(route);
-  if (length > LINK_RULES.maxLength + 1e-9) return { ok: false, reason: `Too long: ${length.toFixed(1)} m > ${LINK_RULES.maxLength} m — add a relay` };
-  const cost = linkCost(length);
+  const maxLen = maxLinkLength(state);
+  if (length > maxLen + 1e-9) return { ok: false, reason: `Too long: ${length.toFixed(1)} m > ${maxLen} m — add a relay` };
+  const cost = linkCost(length, reinforced);
   if (state.biomass + 1e-9 < cost) return { ok: false, reason: `Not enough Biomass (${cost} needed)` };
   return { ok: true, resource, length, cost, configures };
 }

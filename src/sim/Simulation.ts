@@ -8,6 +8,9 @@ import { runHost } from './HostDirector';
 import { runImmunity } from './Immunity';
 import { runPathogens } from './Pathogens';
 import { runTransfers } from './Network';
+import { runAutomation } from './Automation';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
+import { hasAdaptation } from './Adaptations';
 import { runProgression } from './Progression';
 import { Random } from './Random';
 import { runRecipes, type RecipeTickResult } from './Recipes';
@@ -122,15 +125,18 @@ export class Simulation {
         return;
       case 'maturation':
         // Step 2: maturation and operational multipliers from last tick's regional conditions.
+        const germ = hasAdaptation(s, 'rapidGermination') ? ADAPTATION_EFFECTS.rapidGermination : 1;
         for (const m of Object.values(s.machines)) {
           if (m.maturation < 1) {
-            const secs = machineDef(m.defId).maturationSeconds;
+            const secs = machineDef(m.defId).maturationSeconds * germ;
             m.maturation = secs <= 0 ? 1 : Math.min(1, m.maturation + Simulation.DT / secs);
           }
         }
         runIntegrity(s);
         return;
       case 'transfers':
+        // Regulator control signals (spec §10) decide valve states before the transfer snapshot.
+        runAutomation(s);
         runTransfers(s);
         return;
       case 'recipes':

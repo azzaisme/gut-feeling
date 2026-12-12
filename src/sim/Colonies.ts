@@ -5,6 +5,7 @@
  */
 import { COLONY, SIM } from '../data/balance';
 import { earnBiomass } from './ResourceLedger';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
 import type { ColonyFeed } from './Recipes';
 import type { ColonyState, RegionId } from './types';
 import type { WorldState } from './WorldState';
@@ -66,13 +67,15 @@ export function runColonies(state: WorldState, feeds: readonly ColonyFeed[]): Co
     if (c && isViable(c)) viable.set(f.machine.region, (viable.get(f.machine.region) ?? 0) + 1);
   }
   let harvested = 0;
+  // Hardy symbionts (spec §6.4): starvation and thirst vitality loss −25 %.
+  const hardy = state.adaptations.includes('hardySymbionts') ? ADAPTATION_EFFECTS.hardySymbionts : 1;
   for (const feed of feeds) {
     const c = feed.machine.colony;
     if (!c) continue;
     const { f, fs, fw } = feed;
     // Vitality: growth proportional to feed; starvation proportional to the missing share,
     // water absence hurting faster than missing food.
-    const loss = Math.max(COLONY.thirstLoss * (1 - fw), COLONY.starveLoss * (1 - fs));
+    const loss = Math.max(COLONY.thirstLoss * (1 - fw), COLONY.starveLoss * (1 - fs)) * hardy;
     // Local suitability (0.75–1.0) scales growth and yield, never starvation (spec §6.3).
     const suit = c.suitability ?? 1;
     const gain = COLONY.vitalityGain * suit * (c.dormant ? COLONY.dormantGainFactor : 1);

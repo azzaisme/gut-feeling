@@ -62,5 +62,13 @@ export const DIRECTOR_LINES: Readonly<Record<string, DirectorLineDef>> = {
   outletReached: line('outletReached', 'The Point of No Return. Waste leaves the body here for good — relief outlets can grow on its channels.'),
   residualBloomForecast: line('residualBloomForecast', 'Something is stirring in the colon. A residual bloom is coming — charge a beacon.', 0, false, 60),
   dryAfternoonForecast: line('dryAfternoonForecast', 'A dry afternoon ahead. Fill the water stores now.', 0, false, 60),
+  stage5Arrival: line('stage5Arrival', 'You don’t need to be everywhere at once. Teach the valves when to open.'),
+  regulatorTutorial: line('regulatorTutorial', 'A regulator needs a rule. Pick a preset in its inspector — “Fill reserve first” is a good start — then point it at a buffer and a valve.'),
+  regulatorWorking: line('regulatorWorking', 'The valve is listening. It will open and close on its own now — you can always override it by hand.'),
+  valveOverride: line('valveOverride', 'You took a regulated valve into your own hands. It stays yours until you press Resume in its inspector.', 3, false, 90),
+  mixedFirst: line('mixedFirst', 'Mixed nutrient — every community can live on it when its own food runs short. Store some.'),
+  stressSignalForecast: line('stressSignalForecast', 'Stress is building in the host. Everything will eat more for a minute — let the regulators open the reserves.', 0, false, 60),
+  mixedDinnerForecast: line('mixedDinnerForecast', 'A big mixed dinner is coming. Every channel at once — vaults and mixers will earn their keep.', 0, false, 60),
+  stage5Complete: line('stage5Complete', 'Feel that? Every region answering every other. The console at the outlet is awake — a full day is coming, when you are ready.'),
   stage4Complete: line('stage4Complete', 'The colon is closing over. The immune cells are patrolling, not fighting. Something larger is forming at the outlet — symbiosis comes next.'),
 };

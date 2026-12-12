@@ -36,6 +36,7 @@ export function makeMachine(id: EntityId, defId: string, region: RegionId, posit
     stamp: null,
   };
   if (def.beacon) m.beacon = { charge: 0, cooldown: 0 };
+  if (def.regulator) m.regulator = { rules: [], nextRule: 1, tier: 'normal', tierReason: 'normal operation' };
   if (def.colony) {
     m.colony = { guild: def.colony.guild, vitality: COLONY.startVitality, population: COLONY.startPopulation, dormant: false, feed: 0, harvested: 0, suitability: suitabilityOf(def.colony.guild, region) };
   }
@@ -44,7 +45,7 @@ export function makeMachine(id: EntityId, defId: string, region: RegionId, posit
 
 /** Default per-machine settings (discriminated by the machine's definition when applied). */
 export function defaultSettings(resource: ResourceId | null = null): MachineSettings {
-  return { resource, reserve: 0, ratio: 0.5, overflow: true, open: true, rateCap: 2, priority: 'normal', mode: 'manual', threshold: 6 };
+  return { resource, reserve: 0, ratio: 0.5, overflow: true, open: true, rateCap: 2, priority: 'normal', mode: 'manual', threshold: 6, fillBelow: 0 };
 }
 
 /** Local suitability (0.75–1.0) of a guild in a region (spec §6.3), shown before building. */
@@ -90,12 +91,12 @@ export function addStageSockets(s: WorldState, stage: number): void {
   }
 }
 
-export function makeLink(state: WorldState, id: EntityId, source: EntityId, sourcePort: string, target: EntityId, targetPort: string, resource: ResourceId, waypoints: Vec3[], paidCost: number, gifted: boolean): LinkState {
+export function makeLink(state: WorldState, id: EntityId, source: EntityId, sourcePort: string, target: EntityId, targetPort: string, resource: ResourceId, waypoints: Vec3[], paidCost: number, gifted: boolean, reinforced = false): LinkState {
   const src = state.machines[source];
   const dst = state.machines[target];
   if (!src || !dst) throw new Error(`link ${id}: missing endpoint`);
   const length = routeLength(linkRoute(src, sourcePort, dst, targetPort, waypoints));
-  return { id, source, sourcePort, target, targetPort, resource, waypoints, length, maxRate: LINK_RULES.rate, paidCost, gifted, flow: 0, carried: 0 };
+  return { id, source, sourcePort, target, targetPort, resource, waypoints, length, maxRate: reinforced ? LINK_RULES.reinforcedRate : LINK_RULES.rate, paidCost, gifted, reinforced, flow: 0, carried: 0 };
 }
 
 /** New Game: Safe Niche with fixed sockets, the gifted starter network and starting currency. */

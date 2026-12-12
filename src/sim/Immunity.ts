@@ -10,6 +10,7 @@
  * 180 s. It never fires on its own; the player accepts it. Pure TypeScript, deterministic.
  */
 import { IMMUNITY, SIM } from '../data/balance';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
 import { REGIONS } from '../data/regions';
 import { getDef } from './Pools';
 import { operationalMultiplier } from './Recipes';
@@ -138,7 +139,8 @@ export function sendOrder(state: WorldState, beaconId: string, patchId: string):
   const p = state.patches.find((x) => x.id === patchId)!;
   b.beacon!.charge -= IMMUNITY.orderCost;
   if (b.beacon!.charge < 1e-9) b.beacon!.charge = 0;
-  b.beacon!.cooldown = IMMUNITY.cooldown;
+  // Immune memory (spec §6.4): cooldown −20 %.
+  b.beacon!.cooldown = IMMUNITY.cooldown * (state.adaptations.includes('immuneMemory') ? ADAPTATION_EFFECTS.immuneMemory : 1);
   return createOrder(state, beaconId, p, false);
 }
 

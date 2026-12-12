@@ -8,11 +8,12 @@ import { ECONOMY, ENVIRONMENT, INTEGRITY, SIM } from '../data/balance';
 import { EVENTS } from '../data/events';
 import { ACID_ZONES, inAcidZone, type AcidZone } from '../data/world';
 import { regionalP } from './Pathogens';
-import { isFedViable } from './Colonies';
+import { DIVERSITY_GUILDS, isFedViable } from './Colonies';
 import { activeModifiers } from './EventModifiers';
 import type { ColonyFeed, RecipeTickResult } from './Recipes';
 import { REGION_IDS, type RegionId, type RegionState } from './types';
 import type { WorldState } from './WorldState';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
 
 function sum(a: readonly number[]): number {
   let t = 0;
@@ -26,6 +27,8 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult): vo
   const dt = SIM.dt;
   const E = ENVIRONMENT;
   const mods = activeModifiers(state);
+  // Biofilm matrix (spec §6.4): mucus barrier repair +25 %.
+  const mucusK = state.adaptations.includes('biofilmMatrix') ? ADAPTATION_EFFECTS.biofilmMatrix : 1;
   const feedsByRegion = new Map<RegionId, ColonyFeed[]>();
   for (const f of recipes.colonies) {
     const list = feedsByRegion.get(f.machine.region);
@@ -76,14 +79,21 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult): vo
     // Event hydration modifier (spec §8.2 Dry afternoon −0.15/s) on top of the W target.
     const H = r.hydration + ((E.hydrationBase + E.hydrationScale * W - r.hydration) * dt) / E.hydrationTau + mods.hydration * dt;
     const N = r.nutrients + ((E.nutrientBase + E.nutrientScale * F + Math.min(E.nutrientAbsorbCap, E.nutrientAbsorbCap * a) - r.nutrients) * dt) / E.nutrientTau;
-    let dB = E.barrierBase + E.barrierMucus * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(E.barrierScfaMax, s / E.barrierScfaRef) - E.barrierPathogen * r.pathogen - E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
-    if (F > E.starterBonusFeed && r.pathogen < E.starterBonusPathogen) dB += E.starterBonus;
+    let heal = E.barrierBase + E.barrierMucus * mucusK * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(E.barrierScfaMax, s / E.barrierScfaRef);
+    if (F > E.starterBonusFeed && r.pathogen < E.starterBonusPathogen) heal += E.starterBonus;
+    const drag = E.barrierPathogen * r.pathogen + E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
+    const dB = heal - drag;
     const bCap = m > 0 ? 100 : E.barrierNaturalCap;
     let B = r.barrier + dB * dt;
     if (dB > 0 && B > bCap) B = Math.max(r.barrier, bCap);
+    // Scar floor (tuning M5): drag alone never pulls the barrier below it (healing still raises it).
+    if (dB < 0 && B < E.barrierScarFloor) B = Math.min(r.barrier, E.barrierScarFloor);
     const G = r.pressure + (E.pressureLeak * leak - E.pressureVent * vent - E.pressureDecay * r.pressure + mods.pressure - relief) * dt;
     const P = regionalP(state, id);
-    const hasFedViable = viable.length > 0;
+    // A deserted region cannot look recovered (spec §7.2). Tuning (M5, spec §4 Stage 5 "diverse
+    // colonies", §6.3 "defensive guild is not one of the three diversity guilds"): only a beneficial
+    // community lifts the cap — a lone defensive colony guards tissue but is not a living ecosystem.
+    const hasFedViable = viable.some((f) => DIVERSITY_GUILDS.includes(f.machine.colony!.guild));
     let R = E.recovery.h * H + E.recovery.n * N + E.recovery.b * B + E.recovery.p * (100 - P) + E.recovery.g * (100 - G) + E.recovery.v * V;
     if (!hasFedViable) R = Math.min(R, E.desertedCap);
     next[id] = { hydration: clamp(H), nutrients: clamp(N), barrier: clamp(B), pressure: clamp(G), pathogen: clamp(P), recovery: clamp(R), recoveryTrend: r.recoveryTrend, prev: r.prev };
@@ -137,10 +147,12 @@ export function integrityStress(state: Readonly<WorldState>, m: { region: Region
  */
 export function runIntegrity(state: WorldState): void {
   const dt = SIM.dt;
+  // Thick cuticle (spec §6.4): 30 % less environmental damage.
+  const cuticle = state.adaptations.includes('thickCuticle') ? ADAPTATION_EFFECTS.thickCuticle : 1;
   for (const m of Object.values(state.machines)) {
     if (m.fixed || m.maturation < 1) continue;
     const stress = integrityStress(state, m);
-    if (stress) m.integrity = Math.max(0, m.integrity - stress.rate * dt);
+    if (stress) m.integrity = Math.max(0, m.integrity - stress.rate * cuticle * dt);
     else if (m.integrity < 100 && m.status.code !== 'waiting') m.integrity = Math.min(100, m.integrity + INTEGRITY.recover * dt);
   }
 }

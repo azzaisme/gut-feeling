@@ -40,7 +40,42 @@ export function conditionValue(state: WorldState, c: GateCondition): number {
       return state.regions[c.region].barrier;
     case 'pathogen':
       return state.regions[c.region].pathogen;
+    case 'recoveryMin': {
+      let min = Infinity;
+      for (const id of REGION_IDS) {
+        const r = state.regions[id];
+        if (!r.unlocked) return 0;
+        min = Math.min(min, r.recovery);
+      }
+      return min;
+    }
+    case 'stored':
+      return storedIn(state, c.resource);
   }
+}
+
+/**
+ * Units of a resource held in actual operational storage buffers (spec §7.3): grown vacuoles and
+ * reserve vaults in open regions — not link packets, machine port buffers or currency.
+ */
+export function storedIn(state: Readonly<WorldState>, resource: string): number {
+  let t = 0;
+  for (const m of Object.values(state.machines)) {
+    const def = getDef(m);
+    if (!def.storage || m.maturation < 1 || !state.regions[m.region].unlocked) continue;
+    if (m.settings.resource !== resource) continue;
+    for (const p of def.pools) t += m.buffers[p.id] ?? 0;
+  }
+  return t;
+}
+
+/** Final-test readiness checklist (spec §8.3, §11.1): the Stage 5 conditions, live. */
+export function finaleReadiness(state: WorldState): { label: string; value: number; target: string; ok: boolean }[] {
+  const gate = gateFor(5)!;
+  return gate.conditions.map((c) => {
+    const v = conditionValue(state, c);
+    return { label: c.label, value: v, target: 'lt' in c ? `< ${c.lt}` : 'lte' in c ? `≤ ${c.lte}` : `≥ ${c.gte}`, ok: conditionHolds(c, v) };
+  });
 }
 
 /** SCFA actually produced (ledger, all regions) since Stage 3 began (spec §11: "in Stage 3 or later"). */
@@ -97,7 +132,8 @@ function digesterOutputsClear(state: WorldState): boolean {
 
 /** Current guided step, derived from observed state (never stored, never forgeable). */
 export function currentGuideStep(state: WorldState): GuideStepId {
-  if (state.progress.gatesCompleted.includes(4)) return 'expand';
+  if (state.progress.gatesCompleted.includes(5)) return 'ready';
+  if (state.progress.gatesCompleted.includes(4)) return stage5Step(state);
   if (state.progress.gatesCompleted.includes(3)) return stage4Step(state);
   if (state.progress.gatesCompleted.includes(2)) return stage3Step(state);
   if (state.progress.gatesCompleted.includes(1)) return stage2Step(state);
@@ -147,6 +183,15 @@ function stage4Step(state: WorldState): GuideStepId {
   if (!machines.some((m) => m.defId === 'mucusGland' && linkedOut(state, m.id, 'mucusOut'))) return 'mucusGland';
   if (!machines.some((m) => defenceActive(m))) return 'defensiveColony';
   return 'stage4';
+}
+
+function stage5Step(state: WorldState): GuideStepId {
+  const machines = Object.values(state.machines);
+  if (!machines.some((m) => m.defId === 'reserveVault')) return 'vault';
+  if (!machines.some((m) => m.defId === 'nutrientMixer')) return 'mixer';
+  if (!hasLinkInto(state, 'mixed', (m) => !!getDef(m).storage)) return 'mixedFeed';
+  if (!machines.some((m) => m.regulator && m.regulator.rules.length > 0)) return 'regulator';
+  return 'stage5';
 }
 
 function hasLinkFrom(state: WorldState, id: string, port: string, _dir: 'in'): boolean {
@@ -217,6 +262,13 @@ export function runProgression(state: WorldState): void {
   if (REGION_IDS.some((id) => state.regions[id].unlocked && state.regions[id].derived.m > 0)) say(state, 'mucusFilm');
   if (state.patches.some((p) => p.rates.defence > 0)) say(state, 'defenceHolding');
   if (state.progress.discoveredNodes.includes('node-outlet')) say(state, 'outletReached');
+  // Stage 5 (spec §8.3): the line, and the regulator preset tutorial offered in the inspector.
+  const g4 = state.progress.gateTimes['gate-4'];
+  if (g4 !== undefined && state.time - g4 >= 8) say(state, 'stage5Arrival');
+  if (machines.some((m) => m.regulator && m.maturation >= 1 && m.regulator.rules.length === 0)) say(state, 'regulatorTutorial');
+  if (machines.some((m) => m.control && !m.control.override)) say(state, 'regulatorWorking');
+  when(state, 'valveOverride', machines.some((m) => m.control?.override));
+  if (machines.some((m) => m.defId === 'nutrientMixer' && (m.buffers.mixed ?? 0) > 0.5)) say(state, 'mixedFirst');
   // Event forecasts and results (spec §8.2 HUD + director).
   if (ev && ev.id !== 'firstMeal' && ev.phase === 'forecast') {
     const specific = `${ev.id}Forecast`;
@@ -275,6 +327,7 @@ function completeGate(state: WorldState, gate: StageGateDef): void {
   if (gate.stage === 2) say(state, 'stage2Complete');
   if (gate.stage === 3) say(state, 'stage3Complete');
   if (gate.stage === 4) say(state, 'stage4Complete');
+  if (gate.stage === 5) say(state, 'stage5Complete');
 }
 
 /** Global health (spec §7.2): mean recovery over accessible regions. */

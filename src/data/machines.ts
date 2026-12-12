@@ -1,7 +1,7 @@
 /**
  * Machine, fitting and tissue-socket definitions (spec §6.2, §7.3, §18.2). All rates are units per
  * second at 100 % operational health; capacities are units. Ports, pools and recipes are explicit
- * data — nothing is inferred from meshes. Stages 1–4 are defined (M4).
+ * data — nothing is inferred from meshes. Stages 1–6 are defined (M5).
  */
 import type { ResourceId, Vec3 } from '../sim/types';
 
@@ -32,7 +32,14 @@ export interface RecipeIO {
 
 export type RecipeDef =
   /** Atomic conversion: inputs → outputs at one fractional batch size. */
-  | { readonly kind: 'convert'; readonly id: string; readonly inputs: readonly RecipeIO[]; readonly outputs: readonly RecipeIO[] }
+  | {
+      readonly kind: 'convert';
+      readonly id: string;
+      readonly inputs: readonly RecipeIO[];
+      readonly outputs: readonly RecipeIO[];
+      /** Outputs used instead while an adaptation is owned (Balanced fermentation, spec §6.4). */
+      readonly adapted?: { readonly adaptation: string; readonly outputs: readonly RecipeIO[] };
+    }
   /**
    * Digestion: consume `rate` food/s (+ side inputs) and emit each component of the actual food
    * composition into the pool named after it. Total output equals food consumed.
@@ -75,10 +82,10 @@ export type RecipeDef =
 export type SinkKind = 'uptake' | 'absorption' | 'overflow' | 'drain' | 'relief';
 
 /**
- * Hook for the Stage 5 mixed-nutrient alternate feed (spec §6.2): when a colony definition names a
- * `mixedPool`, the colony may run the alternate recipe (0.45 mixed + 0.08 water/s) as a mutually
- * exclusive batch instead of its primary feed. No Stage 1–2 colony has one yet; the selection code
- * in sim/Recipes.ts (`colonyRecipeChoice`) already routes it.
+ * Mixed-nutrient alternate feed (spec §6.2): every beneficial guild names a `mixedPool` (its
+ * "Mixed nutrient in" port), and runs the alternate recipe (0.45 mixed + 0.08 water/s) as a mutually
+ * exclusive batch instead of its primary feed whenever the primary feed is short and a whole mixed
+ * batch is available (sim/Recipes.ts `colonyRecipeChoice`). The defensive guild keeps its own recipe.
  */
 export const MIXED_FEED = { rate: 0.45, water: 0.08 } as const;
 
@@ -137,6 +144,17 @@ export interface MachineDef {
   readonly sealable?: boolean;
   /** Immune beacon: holds charge and dispatches targeted immune support orders (spec §9.2). */
   readonly beacon?: boolean;
+  /** Storage whose capacity the Deep vacuoles adaptation enlarges (vacuole, reserve vault). */
+  readonly storage?: boolean;
+  /**
+   * Priority fill threshold support (spec §6.2 reserve vault): `always` for the vault; vacuoles
+   * only with the Symbiotic reserve adaptation (spec §6.4).
+   */
+  readonly fill?: 'always' | 'adaptation';
+  /** Output port that may draw the reserve held back from ordinary outputs (vault emergency out). */
+  readonly reserveOut?: string;
+  /** Regulator (spec §10): control links to valves only, never resources. */
+  readonly regulator?: { readonly maxValves: number; readonly maxRules: number; readonly adaptive: boolean };
 }
 
 export type GuildId = 'generalist' | 'fibre' | 'protein' | 'defensive';
@@ -145,7 +163,11 @@ const STAGE1_BUFFER = 12;
 const BUFFER = 12;
 
 /** Resources a utility fitting (relay, distributor, splitter, merger, vacuole) can carry. */
-const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa', 'enzyme', 'gas', 'mucus'];
+const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa', 'enzyme', 'gas', 'mucus', 'mixed'];
+
+/** Mixed-nutrient alternate feed input (spec §6.2): every beneficial guild accepts it. */
+const MIXED_POOL = { id: 'mixed', resource: 'mixed', capacity: BUFFER } as const;
+const mixedPort = (x: number, z: number): PortDef => ({ id: 'mixedIn', label: 'Mixed nutrient in (alternate feed)', direction: 'in', resource: 'mixed', pool: 'mixed', maxRate: 2, localPosition: [x, 0.25, z] });
 
 export const MACHINES: Readonly<Record<string, MachineDef>> = {
   collector: {
@@ -226,6 +248,8 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     reserve: { pool: 'store', max: 40 },
     placement: 'pad',
     buildable: true,
+    storage: true,
+    fill: 'adaptation',
   },
   starterColony: {
     id: 'starterColony',
@@ -239,17 +263,19 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     modelKey: 'starterColony',
     description: 'A drought-tolerant generalist colony. Sugar 0.25 + Water 0.12/s → Biomass 0.12/s once vitality ≥ 45. Grows while fed, starves without.',
     pools: [
+      MIXED_POOL,
       { id: 'sugar', resource: 'sugar', capacity: STAGE1_BUFFER },
       { id: 'water', resource: 'water', capacity: STAGE1_BUFFER },
     ],
     ports: [
+      mixedPort(0, 1.25),
       { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [-1.25, 0.25, 0] },
       { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.25, 0.25, 0] },
     ],
     recipes: [{ kind: 'colony', id: 'generalist', inputs: [{ pool: 'sugar', rate: 0.25 }, { pool: 'water', rate: 0.12 }], biomass: 0.12 }],
     placement: 'pad',
     buildable: true,
-    colony: { guild: 'generalist' },
+    colony: { guild: 'generalist', mixedPool: 'mixed' },
   },
   relay: {
     id: 'relay',
@@ -398,17 +424,19 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     family: 'Breeding Colony',
     description: 'Rounded buds of the robust generalist guild. Sugar 0.25 + Water 0.12/s → Biomass 0.12/s once vitality ≥ 45. Copes with meal variability; best in the safe niche.',
     pools: [
+      MIXED_POOL,
       { id: 'sugar', resource: 'sugar', capacity: BUFFER },
       { id: 'water', resource: 'water', capacity: BUFFER },
     ],
     ports: [
+      mixedPort(0, 1.25),
       { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [-1.25, 0.25, 0] },
       { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.25, 0.25, 0] },
     ],
     recipes: [{ kind: 'colony', id: 'generalist', inputs: [{ pool: 'sugar', rate: 0.25 }, { pool: 'water', rate: 0.12 }], biomass: 0.12 }],
     placement: 'pad',
     buildable: true,
-    colony: { guild: 'generalist' },
+    colony: { guild: 'generalist', mixedPool: 'mixed' },
   },
   fibreColony: {
     id: 'fibreColony',
@@ -423,11 +451,13 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     family: 'Breeding Colony',
     description: 'A swaying filament forest that breaks down fibre. Fibre 0.24 + Water 0.12/s → Biomass 0.10 + SCFA 0.10/s (SCFA heals the barrier at an uptake socket). Thrives in the colon; slower here.',
     pools: [
+      MIXED_POOL,
       { id: 'fibre', resource: 'fibre', capacity: BUFFER },
       { id: 'water', resource: 'water', capacity: BUFFER },
       { id: 'scfa', resource: 'scfa', capacity: BUFFER },
     ],
     ports: [
+      mixedPort(-1.25, 0.6),
       { id: 'fibreIn', label: 'Fibre in', direction: 'in', resource: 'fibre', pool: 'fibre', maxRate: 2, localPosition: [-1.25, 0.25, -0.4] },
       { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.25, 0.25, -0.4] },
       { id: 'scfaOut', label: 'SCFA out', direction: 'out', resource: 'scfa', pool: 'scfa', maxRate: 2, localPosition: [0, 0.3, 1.25] },
@@ -435,7 +465,7 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     recipes: [{ kind: 'colony', id: 'fibre', inputs: [{ pool: 'fibre', rate: 0.24 }, { pool: 'water', rate: 0.12 }], outputs: [{ pool: 'scfa', rate: 0.1 }], biomass: 0.1 }],
     placement: 'pad',
     buildable: true,
-    colony: { guild: 'fibre' },
+    colony: { guild: 'fibre', mixedPool: 'mixed' },
   },
   proteinColony: {
     id: 'proteinColony',
@@ -450,12 +480,14 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     family: 'Breeding Colony',
     description: 'Stacked capsule cells that thrive on villus shelves. Amino 0.22 + Sugar 0.08 + Water 0.12/s → Biomass 0.12 + Waste 0.10/s. Route the waste to a recycler or drain, or the colony stops.',
     pools: [
+      MIXED_POOL,
       { id: 'amino', resource: 'amino', capacity: BUFFER },
       { id: 'sugar', resource: 'sugar', capacity: BUFFER },
       { id: 'water', resource: 'water', capacity: BUFFER },
       { id: 'waste', resource: 'waste', capacity: BUFFER },
     ],
     ports: [
+      mixedPort(0, -1.25),
       { id: 'aminoIn', label: 'Amino in', direction: 'in', resource: 'amino', pool: 'amino', maxRate: 2, localPosition: [-1.25, 0.25, -0.5] },
       { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [-1.25, 0.25, 0.5] },
       { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.25, 0.25, -0.5] },
@@ -464,7 +496,7 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     recipes: [{ kind: 'colony', id: 'protein', inputs: [{ pool: 'amino', rate: 0.22 }, { pool: 'sugar', rate: 0.08 }, { pool: 'water', rate: 0.12 }], outputs: [{ pool: 'waste', rate: 0.1 }], biomass: 0.12 }],
     placement: 'pad',
     buildable: true,
-    colony: { guild: 'protein' },
+    colony: { guild: 'protein', mixedPool: 'mixed' },
   },
   // ---- Stage 3 (spec §6.2, §7.2, §12.2): fermentation, enzymes, pressure relief, flow control ----
   fermenter: {
@@ -492,7 +524,7 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
       { id: 'gasOut', label: 'Gas out', direction: 'out', resource: 'gas', pool: 'gas', maxRate: 2, localPosition: [0, 2.75, 0.55] },
       { id: 'wasteOut', label: 'Waste out', direction: 'out', resource: 'waste', pool: 'waste', maxRate: 2, localPosition: [1.6, 0.4, 0.6] },
     ],
-    recipes: [{ kind: 'convert', id: 'ferment', inputs: [{ pool: 'fibre', rate: 0.6 }, { pool: 'water', rate: 0.12 }], outputs: [{ pool: 'scfa', rate: 0.36 }, { pool: 'gas', rate: 0.18 }, { pool: 'waste', rate: 0.18 }] }],
+    recipes: [{ kind: 'convert', id: 'ferment', inputs: [{ pool: 'fibre', rate: 0.6 }, { pool: 'water', rate: 0.12 }], outputs: [{ pool: 'scfa', rate: 0.36 }, { pool: 'gas', rate: 0.18 }, { pool: 'waste', rate: 0.18 }], adapted: { adaptation: 'balancedFermentation', outputs: [{ pool: 'scfa', rate: 0.4 }, { pool: 'gas', rate: 0.14 }, { pool: 'waste', rate: 0.18 }] } }],
     placement: 'pad',
     buildable: true,
     gasLeak: { pool: 'gas', rate: 0.15 },
@@ -662,6 +694,100 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     placement: 'outlet',
     buildable: true,
   },
+  // ---- Stage 5 (spec §6.2, §10, §12.2): storage, mixing, automation ----
+  reserveVault: {
+    id: 'reserveVault',
+    name: 'Reserve Vault',
+    stage: 5,
+    cost: 15,
+    maturationSeconds: 4,
+    footprint: [3, 3],
+    height: 2.6,
+    category: 'Storage',
+    modelKey: 'reserveVault',
+    description: 'A large multi-lobed bladder for one resource (set by its first link), 100 capacity. Out keeps an emergency reserve back; Emergency out can draw it (route it through a valve a regulator opens). While it holds less than its priority threshold, its input is fed before anything else on the same source. Reinforced links move 3/s through its ports.',
+    pools: [{ id: 'store', resource: 'config', capacity: 100 }],
+    ports: [
+      { id: 'in', label: 'In', direction: 'in', resource: 'config', pool: 'store', maxRate: 3, localPosition: [0, 0.5, -1.55] },
+      { id: 'out', label: 'Out (keeps the reserve)', direction: 'out', resource: 'config', pool: 'store', maxRate: 3, localPosition: [-0.9, 0.5, 1.55] },
+      { id: 'reserveOut', label: 'Emergency out (draws the reserve)', direction: 'out', resource: 'config', pool: 'store', maxRate: 3, localPosition: [0.9, 0.5, 1.55] },
+    ],
+    recipes: [],
+    configurable: TRANSPORTABLE,
+    reserve: { pool: 'store', max: 100 },
+    placement: 'pad',
+    buildable: true,
+    storage: true,
+    fill: 'always',
+    reserveOut: 'reserveOut',
+  },
+  nutrientMixer: {
+    id: 'nutrientMixer',
+    name: 'Nutrient Mixer',
+    stage: 5,
+    cost: 14,
+    maturationSeconds: 4,
+    footprint: [3, 3],
+    height: 2.3,
+    category: 'Processing',
+    modelKey: 'nutrientMixer',
+    description: 'Rotating interleaved lobes that blend Sugar 0.25 + Amino 0.15 + Fibre 0.15 + Water 0.15/s → Mixed Nutrient 0.60 + Waste 0.10/s. Every beneficial guild accepts mixed nutrient (0.45/s + water 0.08/s) instead of its own feed when that runs short.',
+    pools: [
+      { id: 'sugar', resource: 'sugar', capacity: BUFFER },
+      { id: 'amino', resource: 'amino', capacity: BUFFER },
+      { id: 'fibre', resource: 'fibre', capacity: BUFFER },
+      { id: 'water', resource: 'water', capacity: BUFFER },
+      { id: 'mixed', resource: 'mixed', capacity: BUFFER },
+      { id: 'waste', resource: 'waste', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [-1.5, 0.4, -0.6] },
+      { id: 'aminoIn', label: 'Amino in', direction: 'in', resource: 'amino', pool: 'amino', maxRate: 2, localPosition: [-0.5, 0.4, -1.5] },
+      { id: 'fibreIn', label: 'Fibre in', direction: 'in', resource: 'fibre', pool: 'fibre', maxRate: 2, localPosition: [0.5, 0.4, -1.5] },
+      { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.5, 0.4, -0.6] },
+      { id: 'mixedOut', label: 'Mixed nutrient out', direction: 'out', resource: 'mixed', pool: 'mixed', maxRate: 2, localPosition: [-0.6, 0.5, 1.5] },
+      { id: 'wasteOut', label: 'Waste out', direction: 'out', resource: 'waste', pool: 'waste', maxRate: 2, localPosition: [1.0, 0.35, 1.3] },
+    ],
+    recipes: [{ kind: 'convert', id: 'mix', inputs: [{ pool: 'sugar', rate: 0.25 }, { pool: 'amino', rate: 0.15 }, { pool: 'fibre', rate: 0.15 }, { pool: 'water', rate: 0.15 }], outputs: [{ pool: 'mixed', rate: 0.6 }, { pool: 'waste', rate: 0.1 }] }],
+    placement: 'pad',
+    buildable: true,
+  },
+  regulator: {
+    id: 'regulator',
+    name: 'Regulator',
+    stage: 5,
+    cost: 12,
+    maturationSeconds: 3,
+    footprint: [1.6, 1.6],
+    height: 1.6,
+    category: 'Automation',
+    modelKey: 'regulator',
+    description: 'A small synapse cluster that teaches routing valves when to open. Watches a buffer in its region and opens, closes or sets the rate of up to 4 valves there (threshold, hysteresis 5, checked once a second, at most one change per valve every 3 s). Sends signals only — it never moves or makes resources. Pick a preset and edit it in the inspector.',
+    pools: [],
+    ports: [],
+    recipes: [],
+    placement: 'pad',
+    buildable: true,
+    regulator: { maxValves: 4, maxRules: 8, adaptive: false },
+  },
+  adaptiveRegulator: {
+    id: 'adaptiveRegulator',
+    name: 'Adaptive Regulator',
+    stage: 6,
+    cost: 20,
+    maturationSeconds: 4,
+    footprint: [2.2, 2.2],
+    height: 2.4,
+    category: 'Automation',
+    modelKey: 'adaptiveRegulator',
+    description: 'A branching synapse crown that reads the host’s forecasts. Rules belong to a preset — normal, emergency, or one per kind of host event — and it switches presets on its own: manual override > emergency > forecast > normal. Up to 8 valves in its region. Signals only.',
+    pools: [],
+    ports: [],
+    recipes: [],
+    placement: 'pad',
+    buildable: true,
+    regulator: { maxValves: 8, maxRules: 16, adaptive: true },
+  },
   // ---- Fixed tissue sockets (spec §7.3, §18.2): free, not buildable, not demolishable ----
   mucusSocket: {
     id: 'mucusSocket',
@@ -778,6 +904,12 @@ export const LINK_RULES = {
   /** Biomass per started `costStep` metres. */
   costPerStep: 1,
   costStep: 5,
+  /** Reinforced membranes (spec §6.2): unlock at Stage 5, 3/s, +1 Biomass per started 5 m. */
+  reinforcedStage: 5,
+  reinforcedRate: 3,
+  reinforcedExtraPerStep: 1,
+  /** Elastic membranes adaptation: +5 m length cap (spec §6.4). */
+  elasticBonus: 5,
   /** Rendered membrane sags along a gentle arc; length is the polyline through waypoints. */
 } as const;
 
@@ -789,6 +921,8 @@ export const STAGE_HOTBAR_ADDITIONS: Readonly<Record<number, readonly string[]>>
   2: ['proteinColony', 'waterRecycler', 'splitter', 'merger', 'absorptionNode', 'fibreColony', 'generalistColony'],
   3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland'],
   4: ['mucusGland', 'defensiveColony', 'immuneBeacon', 'reliefOutlet'],
+  5: ['reserveVault', 'nutrientMixer', 'regulator'],
+  6: ['adaptiveRegulator'],
 };
 
 /**
@@ -799,6 +933,7 @@ export const STAGE_HOTBAR_ADDITIONS: Readonly<Record<number, readonly string[]>>
 export const STAGE_HOTBAR_LAYOUT: Readonly<Record<number, readonly string[]>> = {
   3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland', 'digester', 'collector', 'vacuole', 'splitter'],
   4: ['mucusGland', 'defensiveColony', 'immuneBeacon', 'reliefOutlet', 'fermenter', 'digester', 'collector', 'splitter'],
+  5: ['reserveVault', 'nutrientMixer', 'regulator', 'routingValve', 'vacuole', 'splitter', 'digester', 'collector'],
 };
 
 /** Why a locked catalogue entry is locked (spec §13.1 "locked icons explain stage"). */
@@ -807,8 +942,8 @@ export const STAGE_UNLOCK_REASON: Readonly<Record<number, string>> = {
   2: 'Unlocks with the villus forest — complete Stage 1 (deliver 25 Sugar, colony vitality 60)',
   3: 'Unlocks with the fermentation basin — complete Stage 2 (two guilds viable for 60 s)',
   4: 'Unlocks with the distal colon — complete Stage 3 (35 SCFA, basin pressure below 60 for 90 s)',
-  5: 'Unlocks at Stage 5 — not in this build yet',
-  6: 'Unlocks at Stage 6 — not in this build yet',
+  5: 'Unlocks at Stage 5 — complete Stage 4 (both colon regions barrier ≥ 65, pathogens ≤ 25 for 90 s)',
+  6: 'Unlocks at Stage 6 — complete Stage 5 (all regions R ≥ 65, three guilds, 30 water + 30 mixed stored, 15 s)',
 };
 
 export function machineDef(id: string): MachineDef {
@@ -817,6 +952,7 @@ export function machineDef(id: string): MachineDef {
   return def;
 }
 
-export function linkCost(length: number): number {
-  return Math.max(1, Math.ceil(length / LINK_RULES.costStep - 1e-9)) * LINK_RULES.costPerStep;
+export function linkCost(length: number, reinforced = false): number {
+  const steps = Math.max(1, Math.ceil(length / LINK_RULES.costStep - 1e-9));
+  return steps * (LINK_RULES.costPerStep + (reinforced ? LINK_RULES.reinforcedExtraPerStep : 0));
 }

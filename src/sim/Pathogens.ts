@@ -151,9 +151,12 @@ export function runPathogens(state: WorldState, recipes: RecipeTickResult): void
       ps.coatBudget[id] -= P.coatMucus;
     }
     const starterViable = feeds.some((f) => f.machine.colony && f.machine.colony.guild === 'generalist' && !f.machine.colony.dormant && f.f > 0);
+    // Carrying capacity (tuning M5): natural growth rests while the region's P is at the plateau.
+    const atPlateau = r.pathogen >= P.carryingP - 1e-9;
     for (const p of own) {
       let growth = P.growth * (1 - r.barrier / P.barrierRef) * mods.pathogenGrowth * (1 - p.strength / P.strengthRef);
       if (wasteFull.some((w) => w.region === id && dist2(w.position, p.position) <= P.wasteRadius)) growth += P.wasteBonus;
+      if (atPlateau) growth = 0;
       let decay = 0;
       if (r.barrier > P.passiveDecayBarrier) decay += P.passiveDecay;
       if (r.pathogen < P.earlyDecayBelowP && starterViable) decay += P.earlyDecay;

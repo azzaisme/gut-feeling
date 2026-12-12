@@ -17,10 +17,12 @@ export interface ActiveModifiers {
   linkThrottle: number;
   /** Hydration modifier, H per second (Dry afternoon −0.15). */
   hydration: number;
+  /** Colony feed demand multiplier (Stress signal ×1.10). */
+  demand: number;
   band: PeristalticBand | null;
 }
 
-export const NEUTRAL_MODIFIERS: Readonly<ActiveModifiers> = Object.freeze({ quietFood: 1, quietWater: 1, pathogenGrowth: 1, pressure: 0, linkThrottle: 1, hydration: 0, band: null });
+export const NEUTRAL_MODIFIERS: Readonly<ActiveModifiers> = Object.freeze({ quietFood: 1, quietWater: 1, pathogenGrowth: 1, pressure: 0, linkThrottle: 1, hydration: 0, demand: 1, band: null });
 
 /** Modifiers in force this tick (only during an event's active phase). */
 export function activeModifiers(state: Readonly<WorldState>): ActiveModifiers {
@@ -36,6 +38,7 @@ export function activeModifiers(state: Readonly<WorldState>): ActiveModifiers {
     pressure: m.pressure ?? 0,
     linkThrottle: band ? m.linkThrottle ?? 1 : 1,
     hydration: m.hydration ?? 0,
+    demand: m.demand ?? 1,
     band,
   };
 }

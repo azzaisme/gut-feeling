@@ -9,6 +9,7 @@
  * the event ends (spec §18.1 "modifiers restore").
  */
 import type { FoodComponent } from './resources';
+import type { EventCategory } from '../sim/types';
 
 /**
  * Result predicates (spec §8.2 "evaluate relevant state"):
@@ -41,6 +42,8 @@ export interface EventModifiers {
   readonly linkThrottle?: number;
   /** Hydration modifier, H per second, in every accessible region (Dry afternoon −0.15). */
   readonly hydration?: number;
+  /** Colony feed demand multiplier (Stress signal ×1.10): colonies eat more for the same yield. */
+  readonly demand?: number;
 }
 
 export interface HostEventDef {
@@ -67,11 +70,14 @@ export interface HostEventDef {
   readonly modifiers?: EventModifiers;
   /** Residual bloom: seed one visible nest of this strength in the weakest open colon region (spec §8.2). */
   readonly bloom?: { readonly strength: number };
+  /** Forecast category an adaptive regulator can key a preset to (spec §10). */
+  readonly category: EventCategory;
 }
 
 export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   firstMeal: {
     id: 'firstMeal',
+    category: 'meal',
     name: 'First meal',
     stage: 1,
     major: true,
@@ -91,6 +97,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   breakfast: {
     id: 'breakfast',
+    category: 'meal',
     name: 'Breakfast',
     stage: 2,
     major: true,
@@ -109,6 +116,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   waterBreak: {
     id: 'waterBreak',
+    category: 'water',
     name: 'Water break',
     stage: 2,
     major: true,
@@ -128,6 +136,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   // ---- Stage 3 (spec §8.2) ----
   pizzaNight: {
     id: 'pizzaNight',
+    category: 'meal',
     name: 'Pizza night',
     stage: 3,
     major: true,
@@ -146,6 +155,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   fibreRich: {
     id: 'fibreRich',
+    category: 'meal',
     name: 'Fibre-rich meal',
     stage: 3,
     major: true,
@@ -168,6 +178,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   quietSleep: {
     id: 'quietSleep',
+    category: 'sleep',
     name: 'Quiet sleep',
     stage: 3,
     major: true,
@@ -187,6 +198,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   peristalticPulse: {
     id: 'peristalticPulse',
+    category: 'pulse',
     name: 'Peristaltic pulse',
     stage: 3,
     major: false,
@@ -207,6 +219,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   // ---- Stage 4 (spec §8.2) ----
   residualBloom: {
     id: 'residualBloom',
+    category: 'bloom',
     name: 'Residual bloom',
     stage: 4,
     major: true,
@@ -227,6 +240,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
   },
   dryAfternoon: {
     id: 'dryAfternoon',
+    category: 'dry',
     name: 'Dry afternoon',
     stage: 4,
     major: true,
@@ -243,6 +257,47 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
     success: { kind: 'hydrated', hydration: 50 },
     tip: 'Fill water vacuoles before the forecast ends and recycle waste into water.',
     modifiers: { quietWater: 0.35, hydration: -0.15 },
+  },
+  // ---- Stage 5 (spec §8.2) ----
+  stressSignal: {
+    id: 'stressSignal',
+    category: 'stress',
+    name: 'Stress signal',
+    stage: 5,
+    major: true,
+    forecastSeconds: 30,
+    activeSeconds: 60,
+    recoverySeconds: 30,
+    scope: 'allSites',
+    foodRate: 0,
+    waterRate: 0,
+    composition: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
+    weight: 2,
+    forecastText: 'A stress signal is coming',
+    description: 'The host is stressed: for 60 s every colony eats 10 % more for the same yield, pathogens grow ×1.25 and pressure rises +0.1/s everywhere. Regulators that open reserves and vents on their own carry the factory through.',
+    success: { kind: 'pressureHeld', maxPressure: 60, spillLimit: 1 },
+    tip: 'Let a regulator open a reserve to the colonies when their buffers fall, and keep vents clear.',
+    modifiers: { demand: 1.1, pathogenGrowth: 1.25, pressure: 0.1 },
+  },
+  mixedDinner: {
+    id: 'mixedDinner',
+    category: 'meal',
+    name: 'Mixed dinner',
+    stage: 5,
+    major: true,
+    forecastSeconds: 30,
+    activeSeconds: 90,
+    recoverySeconds: 30,
+    scope: 'allSites',
+    foodRate: 2.5,
+    waterRate: 0.35,
+    composition: { sugar: 0.35, amino: 0.2, lipid: 0.15, fibre: 0.3 },
+    weight: 2,
+    forecastText: 'A mixed dinner is coming',
+    description: 'A big mixed dinner: +2.5 food/s and +0.35 water/s at every collector site for 90 s, every channel at once (35/20/15/30). A multi-channel capacity test — store the surplus in vaults and mix it.',
+    // 900 food per site over 90 s is beyond any digester; judged on fed colonies and at most 85 % spilled.
+    success: { kind: 'mealBuffered', spillLimit: 0.85 },
+    tip: 'Reserve vaults hold 100; a nutrient mixer turns surplus sugar, amino and fibre into mixed nutrient every guild can eat.',
   },
 };
 

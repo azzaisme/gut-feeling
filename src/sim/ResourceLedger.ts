@@ -124,7 +124,7 @@ export function checkInvariants(s: WorldState, tol = 1e-6): ConservationReport {
       const amt = m.buffers[p.id] ?? 0;
       if (!Number.isFinite(amt)) errors.push(`${m.id}.${p.id} not finite`);
       if (amt < 0) errors.push(`${m.id}.${p.id} negative ${amt}`);
-      if (amt > p.capacity + tol) errors.push(`${m.id}.${p.id} over capacity ${amt} > ${p.capacity}`);
+      if (amt > p.capacity * (m.capScale ?? 1) + tol) errors.push(`${m.id}.${p.id} over capacity ${amt} > ${p.capacity * (m.capScale ?? 1)}`);
       const r = poolResource(m, p);
       if (amt > tol && r === null) errors.push(`${m.id}.${p.id} holds ${amt} with no resource`);
       const led = m.food[p.id];

@@ -3,7 +3,7 @@ import { REGION_IDS, type EntityId, type FoodLedger, type ImmuneOrder, type Link
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 5;
+export const WORLD_STATE_VERSION = 6;
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -122,6 +122,8 @@ export interface ProgressState {
   discoveredNodes: string[];
   /** Last safe landing node the player stood at or travelled to (acid exposure returns here). */
   lastSafeNode: string;
+  /** The one-time AP reset/refund of Neural Adaptations has been used (spec §6.4). */
+  apResetUsed: boolean;
 }
 
 /** Pathogen dynamics bookkeeping (spec §9.1), per region. */
@@ -227,6 +229,8 @@ export interface WorldState {
   undo: UndoEntry | null;
   stats: Stats;
   blueprints: Blueprint[];
+  /** Neural Adaptations bought (spec §6.4), in purchase order. */
+  adaptations: string[];
 }
 
 export type { ImmuneOrder };
@@ -305,10 +309,11 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     host: { event: null, quiet: false, succeeded: [], results: [], spilling: false, scheduler: { nextAt: null, history: [], authoredDone: [] } },
     opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
     director: { shown: {}, since: {}, messages: [], seq: 0 },
-    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null, discoveredNodes: ['node-niche'], lastSafeNode: 'node-niche' },
+    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null, discoveredNodes: ['node-niche'], lastSafeNode: 'node-niche', apResetUsed: false },
     undo: null,
     stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0, pathogensSuppressed: 0, ordersDispatched: 0 },
     blueprints: [],
+    adaptations: [],
   };
 }
 

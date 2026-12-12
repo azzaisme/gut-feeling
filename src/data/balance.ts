@@ -110,6 +110,12 @@ export const ENVIRONMENT = {
   starterBonusPathogen: 15,
   barrierNaturalCap: 90,
   /**
+   * Tuning (M5): pathogen and pressure drag never pull the barrier below this scar floor (healing
+   * terms and events still apply). Together with PATHOGENS.carryingP an untended distal colon now
+   * settles near B 20 / P 65 — damaged, readable and recoverable — instead of B 0 / P 100.
+   */
+  barrierScarFloor: 20,
+  /**
    * Stage 1–2 tissue healing sockets accept sugar (spec §7.2). Sugar absorbed at uptake sockets
    * counts toward the SCFA healing term at this weight until SCFA exists.
    */
@@ -129,6 +135,7 @@ export const ENVIRONMENT = {
   pressurePassiveRelief: 0.15,
   /** Recovery score weights R = wH·H + wN·N + wB·B + wP·(100−P) + wG·(100−G) + wV·V. */
   recovery: { h: 0.2, n: 0.2, b: 0.25, p: 0.2, g: 0.1, v: 0.05 },
+  /** R cap without a fed, viable beneficial colony (generalist/fibre/protein) in the region. */
   desertedCap: 55,
 } as const;
 
@@ -164,6 +171,14 @@ export const PATHOGENS = {
   spreadCooldown: 60,
   /** Shared-gate spread only while both regions' barriers are below this. */
   gateBarrier: 50,
+  /**
+   * Tuning (M5, spec §1.1 "readable emergencies", §7.3 "no forced circular dependency"): the residual
+   * community's carrying capacity. Natural growth (incl. the waste bonus) stops while a region's P is
+   * at or above this, so an untended colon degrades to a readable plateau (P ≈ 65, below the P > 70
+   * integrity-damage line) instead of collapsing to P 100. Seeded nests (Residual bloom) and spread
+   * still happen; every suppression tool works as before. The spec formula is unchanged below it.
+   */
+  carryingP: 65,
 } as const;
 
 /** Immune support orders (spec §9.2). */
@@ -255,12 +270,35 @@ export const SCHEDULER = {
    * opens (Stage 2: Breakfast 75 s after the villus opens; Stage 3: the Fibre-rich meal 150 s after
    * the basin opens, enough to walk in and grow a fermenter before the pressure lesson).
    */
-  firstGapAfterUnlock: { 2: 75, 3: 150, 4: 120 } as Readonly<Record<number, number>>,
+  firstGapAfterUnlock: { 2: 75, 3: 150, 4: 120, 5: 90 } as Readonly<Record<number, number>>,
   /** Quiet gap between one event's result and the next forecast (seeded uniform). */
   gapMin: 70,
   gapMax: 130,
   /** An event type may not repeat within this many previous events (relaxed if nothing else fits). */
   antiRepeat: 2,
   /** Authored first event of a stage, before weighted seeded selection takes over. */
-  authoredFirst: { 2: 'breakfast', 3: 'fibreRich', 4: 'residualBloom' } as Readonly<Record<number, string>>,
+  authoredFirst: { 2: 'breakfast', 3: 'fibreRich', 4: 'residualBloom', 5: 'mixedDinner' } as Readonly<Record<number, string>>,
+} as const;
+
+/** Automation (spec §10): regulators send control signals only. */
+export const AUTOMATION = {
+  /** Default hysteresis, units. */
+  hysteresis: 5,
+  /** Evaluate once per second. */
+  evalSeconds: 1,
+  /** Minimum time between two changes of one valve. */
+  minChangeSeconds: 3,
+  /** Adaptive regulator emergency policy: its region's P above / H below these, or a colony this weak. */
+  emergencyP: 60,
+  emergencyH: 35,
+  emergencyVitality: 30,
+} as const;
+
+/** Stage 5 storage gate (spec §7.3): units held in real storage buffers (vacuoles, reserve vaults). */
+export const STAGE5 = {
+  water: 30,
+  mixed: 30,
+  recovery: 65,
+  guilds: 3,
+  hold: 15,
 } as const;

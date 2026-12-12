@@ -378,7 +378,8 @@ describe('breeding colonies, crowding and diversity (spec §6.3)', () => {
   });
 
   it('the mixed-nutrient hook runs the alternate recipe instead of (never with) the primary feed', () => {
-    const def: MachineDef = { ...MACHINES.generalistColony!, id: 'testMixedColony', colony: { guild: 'generalist', mixedPool: 'mixed' }, pools: [...MACHINES.generalistColony!.pools, { id: 'mixed', resource: 'mixed', capacity: 12 }] };
+    // Since M5 every beneficial guild has a real "Mixed nutrient in" port (spec §6.2).
+    const def: MachineDef = { ...MACHINES.generalistColony!, id: 'testMixedColony' };
     (MACHINES as Record<string, MachineDef>).testMixedColony = def;
     try {
       const s = bare();

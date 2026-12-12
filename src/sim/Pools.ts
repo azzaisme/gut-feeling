@@ -38,8 +38,13 @@ export function capacity(def: MachineDef, poolId: string): number {
   return poolDef(def, poolId).capacity;
 }
 
+/** Capacity of one machine's pool, including its storage scale (Deep vacuoles, spec §6.4). */
+export function poolCapacity(m: MachineState, def: MachineDef, poolId: string): number {
+  return capacity(def, poolId) * (m.capScale ?? 1);
+}
+
 export function room(m: MachineState, def: MachineDef, poolId: string): number {
-  return Math.max(0, capacity(def, poolId) - amount(m, poolId));
+  return Math.max(0, poolCapacity(m, def, poolId) - amount(m, poolId));
 }
 
 function scaleFood(f: FoodLedger, k: number): FoodLedger {

@@ -16,6 +16,7 @@ import { INFLOW_SITES, PERISTALTIC_BANDS } from '../data/world';
 import { activeModifiers } from './EventModifiers';
 import { seedPatch } from './Pathogens';
 import { REGIONS } from '../data/regions';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
 import { earnBiomass, recordSink, recordSource } from './ResourceLedger';
 import { foodFromMix, getDef, put, room } from './Pools';
 import { REGION_IDS, type FoodLedger, type MachineState, type RegionId } from './types';
@@ -136,7 +137,9 @@ export function scheduleEvent(state: WorldState, id: string): boolean {
   const def = EVENTS[id];
   if (!def || state.host.event) return false;
   const target = def.modifiers?.linkThrottle !== undefined ? pickBand(state) : null;
-  state.host.event = { id, phase: 'forecast', remaining: def.forecastSeconds, deliveredFood: 0, deliveredWater: 0, spilledFood: 0, startedAt: state.time, target };
+  // Neural anticipation (spec §6.4): forecasts arrive 20 s earlier.
+  const forecast = def.forecastSeconds + (state.adaptations.includes('neuralAnticipation') ? ADAPTATION_EFFECTS.neuralAnticipation : 0);
+  state.host.event = { id, phase: 'forecast', remaining: forecast, deliveredFood: 0, deliveredWater: 0, spilledFood: 0, startedAt: state.time, target };
   return true;
 }
 

@@ -21,7 +21,11 @@ export type GateCondition =
   /** A region's barrier integrity B (spec §11 Stage 4: both colon regions B ≥ 65). */
   | { readonly metric: 'barrier'; readonly region: RegionId; readonly gte: number; readonly label: string }
   /** A region's pathogen load P must be at most `lte` (spec §11 Stage 4: P ≤ 25). */
-  | { readonly metric: 'pathogen'; readonly region: RegionId; readonly lte: number; readonly label: string };
+  | { readonly metric: 'pathogen'; readonly region: RegionId; readonly lte: number; readonly label: string }
+  /** Lowest recovery score R over all four regions (spec §4 Stage 5: all zones health ≥ 65; 0 while any is locked). */
+  | { readonly metric: 'recoveryMin'; readonly gte: number; readonly label: string }
+  /** Units of a resource held in actual operational storage buffers — vacuoles and reserve vaults (spec §7.3). */
+  | { readonly metric: 'stored'; readonly resource: 'water' | 'mixed'; readonly gte: number; readonly label: string };
 
 /** Target text for a condition: "35" for at-least goals, "< 60" for limits. */
 export function conditionTarget(c: GateCondition): string {
@@ -92,6 +96,20 @@ export const STAGE_GATES: readonly StageGateDef[] = [
     reward: { ap: 3, stipend: 30 },
     payoff: 'Damaged tissue closes, surviving flora return and immune cells patrol peacefully; the Waste Outlet’s neural console wakes (Stage 5 forming).',
   },
+  {
+    stage: 5,
+    title: 'Stage 5 — Symbiosis',
+    summary: 'All four regions recovery ≥ 65, all three guilds viable, and 30 Water and 30 Mixed Nutrient held in storage (vacuoles or reserve vaults) — together for 15 s.',
+    conditions: [
+      { metric: 'recoveryMin', gte: 65, label: 'Weakest region R' },
+      { metric: 'guildsViable', gte: 3, label: 'Viable guilds' },
+      { metric: 'stored', resource: 'water', gte: 30, label: 'Water in storage' },
+      { metric: 'stored', resource: 'mixed', gte: 30, label: 'Mixed nutrient in storage' },
+    ],
+    holdSeconds: 15,
+    reward: { ap: 3, stipend: 30 },
+    payoff: 'A whole-world neural pulse reveals the connected regions; the final-test console in the Waste Outlet comes alive and the adaptive regulator unlocks.',
+  },
 ];
 
 /** Sealed gates opened by each stage gate (gates never relock). */
@@ -101,6 +119,8 @@ export const GATE_OPENS: Readonly<Record<number, { readonly gate: string; readon
   3: { gate: 'basin-south', unlocks: 'distal' },
   // Stage 5 readiness tease: the neural console in the Waste Outlet lights up (Stage 5 is M5).
   4: { gate: 'outlet-console', unlocks: null },
+  // Stage 6 (spec §11): the final-test neural console wakes; the finale itself is M6.
+  5: { gate: 'final-console', unlocks: null },
 };
 
 /** Guided opening steps (spec §2 step 4–5). Each completes from observed network state. */
@@ -128,7 +148,12 @@ export type GuideStepId =
   | 'mucusGland'
   | 'defensiveColony'
   | 'stage4'
-  | 'expand';
+  | 'vault'
+  | 'mixer'
+  | 'mixedFeed'
+  | 'regulator'
+  | 'stage5'
+  | 'ready';
 
 export interface GuideStepDef {
   readonly id: GuideStepId;
@@ -160,5 +185,10 @@ export const GUIDE_STEPS: readonly GuideStepDef[] = [
   { id: 'mucusGland', text: 'Grow a mucus gland and feed the mucus repair socket', hint: 'Lipid + SCFA + Water → Mucus. The socket under the healing arch spreads a protective film and coats patches.' },
   { id: 'defensiveColony', text: 'Grow a fed defensive colony within 10 m of a patch', hint: 'Sugar + Mucus + Water. While fed it crowds out every patch within 10 m of its root — the long-term answer.' },
   { id: 'stage4', text: 'Both colon regions: barrier ≥ 65 and pathogens ≤ 25 for 90 s', hint: 'Mucus and SCFA heal the barrier; defensive colonies, coats and immune orders shrink patches. Tab shows every cause.' },
-  { id: 'expand', text: 'Keep all four regions thriving', hint: 'Stage 5 (symbiosis: regulators, reserve vaults, mixers) is forming in a later build. Keep the colon healed meanwhile.' },
+  { id: 'vault', text: 'Grow a reserve vault and fill it with water', hint: 'Reserve vaults hold 100. Set a priority threshold so it fills first, and keep an emergency reserve for dry spells.' },
+  { id: 'mixer', text: 'Grow a nutrient mixer: sugar, amino, fibre and water → mixed nutrient', hint: 'Mixed nutrient (pale rainbow) is a new resource every guild can eat when its own feed runs short.' },
+  { id: 'mixedFeed', text: 'Store mixed nutrient: mixer → vault (or vacuole)', hint: 'Stage 5 needs 30 water and 30 mixed nutrient held in storage at once.' },
+  { id: 'regulator', text: 'Teach a valve when to open: grow a regulator and pick a preset', hint: 'Regulators watch a buffer and open or close routing valves in their region — “Fill reserve first” is a good start. Tab shows the dotted neural lines.' },
+  { id: 'stage5', text: 'All regions R ≥ 65, three guilds viable, 30 water + 30 mixed stored — 15 s', hint: 'Every region needs a fed, viable colony. A fibre, a protein and a generalist colony must each be viable somewhere.' },
+  { id: 'ready', text: 'The final-test console in the Waste Outlet is awake', hint: 'Check the readiness list at the neural console. The six-minute final test arrives in the next build; keep building meanwhile — the adaptive regulator is unlocked.' },
 ];

@@ -21,6 +21,10 @@
  * - Peristaltic pulse (spec §8.2): links with route points inside the marked band run ×0.5.
  */
 import { SIM } from '../data/balance';
+import { ADAPTATION_EFFECTS } from '../data/upgrades';
+import { LINK_RULES } from '../data/machines';
+import { hasAdaptation } from './Adaptations';
+import { effectiveValve } from './Automation';
 import { activeModifiers, linkInBand } from './EventModifiers';
 import { linkRoute } from './Placement';
 import { amount, getDef, portDef, put, room, take } from './Pools';
@@ -38,11 +42,27 @@ interface Plan {
 }
 
 /** Units the pool can give to links this tick (stock above the reserve threshold). */
-export function availableForLinks(m: MachineState, poolId: string): number {
+export function availableForLinks(m: MachineState, poolId: string, port?: string): number {
   const def = getDef(m);
   let avail = amount(m, poolId);
-  if (def.reserve && def.reserve.pool === poolId) avail -= m.settings.reserve;
+  // The vault's emergency port may draw the reserve the ordinary output keeps back (spec §6.2).
+  if (def.reserve && def.reserve.pool === poolId && !(port && port === def.reserveOut)) avail -= m.settings.reserve;
   return Math.max(0, avail);
+}
+
+/** Whether a store's priority-fill threshold puts its input first right now (spec §6.2, §6.4). */
+export function fillPriority(state: WorldState, m: MachineState): boolean {
+  const def = getDef(m);
+  if (!def.fill || m.settings.fillBelow <= 0 || !def.reserve) return false;
+  if (def.fill === 'adaptation' && !hasAdaptation(state, 'symbioticReserve')) return false;
+  return amount(m, def.reserve.pool) < m.settings.fillBelow - 1e-9;
+}
+
+/** Nominal rate of a link: reinforced 3/s, else the base membrane (and port) rate, ×1.25 with Permeable membranes. */
+export function linkRate(state: WorldState, link: LinkState, srcPortRate: number, dstPortRate: number): number {
+  if (link.reinforced) return LINK_RULES.reinforcedRate;
+  const base = Math.min(link.maxRate, srcPortRate, dstPortRate);
+  return hasAdaptation(state, 'permeableMembranes') ? base * ADAPTATION_EFFECTS.permeableMembranes : base;
 }
 
 /** Water-filling split of `total` among `caps` (each grant ≤ its cap, equal shares otherwise). */
@@ -94,11 +114,13 @@ export function evaluateValves(state: WorldState): void {
   for (const m of Object.values(state.machines)) {
     if (!getDef(m).valve) continue;
     const st = m.settings;
-    if (!st.open || m.maturation < 1) {
+    const eff = effectiveValve(m);
+    if (!eff.open || m.maturation < 1) {
       m.passing = false;
       continue;
     }
-    if (st.mode === 'manual') {
+    // Under regulator control the regulator's open/close decides (the valve's own threshold rule rests).
+    if (eff.controlled || st.mode === 'manual') {
       m.passing = true;
       continue;
     }
@@ -168,8 +190,8 @@ export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState
     const sp = portDef(sDef, link.sourcePort);
     const dp = portDef(dDef, link.targetPort);
     if (!sp || !dp) continue;
-    let rate = Math.min(link.maxRate, sp.maxRate, dp.maxRate) * rateMultiplier(link) * (throttle?.get(link.id) ?? 1);
-    if (sDef.valve) rate = src.passing ? Math.min(rate, Math.max(0, src.settings.rateCap)) : 0;
+    let rate = linkRate(state, link, sp.maxRate, dp.maxRate) * rateMultiplier(link) * (throttle?.get(link.id) ?? 1);
+    if (sDef.valve) rate = src.passing ? Math.min(rate, Math.max(0, effectiveValve(src).rateCap)) : 0;
     // A closed sphincter pinches both ways: nothing enters it either.
     if (dDef.valve && !dst.passing) rate = 0;
     const cap = Math.min(rate * dt, room(dst, dDef, dp.pool));
@@ -186,13 +208,41 @@ export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState
   for (const group of bySource.values()) {
     const first = group[0];
     if (!first) continue;
+    const sDef0 = getDef(first.src);
+    // Vault: emergency-out links may draw the reserve; they are served first, then the ordinary
+    // output shares what is left above the reserve.
+    if (sDef0.reserveOut && group.some((p) => p.link.sourcePort === sDef0.reserveOut)) {
+      const all = availableForLinks(first.src, first.srcPool, sDef0.reserveOut);
+      const em = group.filter((p) => p.link.sourcePort === sDef0.reserveOut);
+      const normal = group.filter((p) => p.link.sourcePort !== sDef0.reserveOut);
+      let used = 0;
+      _caps.length = 0;
+      for (const p of em) _caps.push(p.cap);
+      waterFill(_caps, all, _grants);
+      em.forEach((p, i) => {
+        p.grant = _grants[i] ?? 0;
+        used += p.grant;
+      });
+      const rest = Math.max(0, Math.min(all - used, availableForLinks(first.src, first.srcPool)));
+      _caps.length = 0;
+      for (const p of normal) _caps.push(p.cap);
+      waterFill(_caps, rest, _grants);
+      normal.forEach((p, i) => (p.grant = _grants[i] ?? 0));
+      continue;
+    }
     const avail = availableForLinks(first.src, first.srcPool);
-    const split = getDef(first.src).split;
+    const split = sDef0.split;
     if (split) {
       const pa = group.find((p) => p.link.sourcePort === split.outA);
       const pb = group.find((p) => p.link.sourcePort === split.outB);
-      const ratio = split.adjustable ? first.src.settings.ratio : 0.5;
-      const overflow = split.adjustable ? first.src.settings.overflow : true;
+      let ratio = split.adjustable ? first.src.settings.ratio : 0.5;
+      let overflow = split.adjustable ? first.src.settings.overflow : true;
+      // A branch feeding a store below its priority-fill threshold (or a high-priority valve) is
+      // served first; the other branch gets what it cannot take (spec §6.2 vault priority).
+      const firstA = pa && (fillPriority(state, pa.dst) || (getDef(pa.dst).valve && pa.dst.settings.priority === 'high'));
+      const firstB = pb && (fillPriority(state, pb.dst) || (getDef(pb.dst).valve && pb.dst.settings.priority === 'high'));
+      if (firstA && !firstB) [ratio, overflow] = [1, true];
+      else if (firstB && !firstA) [ratio, overflow] = [0, true];
       const total = split.total === null ? avail : split.total * dt;
       const [ga, gb] = splitGrants(avail, total, ratio, overflow, pa?.cap ?? 0, pb?.cap ?? 0);
       if (pa) pa.grant = ga;
@@ -200,7 +250,8 @@ export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState
       continue;
     }
     // High-priority valves on a shared source are served first; the rest share what is left.
-    const high = group.filter((p) => getDef(p.dst).valve && p.dst.settings.priority === 'high');
+    // Stores below their priority-fill threshold are also served first (spec §6.2 vault policy).
+    const high = group.filter((p) => (getDef(p.dst).valve && p.dst.settings.priority === 'high') || fillPriority(state, p.dst));
     let left = avail;
     for (const tier of high.length ? [high, group.filter((p) => !high.includes(p))] : [group]) {
       _caps.length = 0;

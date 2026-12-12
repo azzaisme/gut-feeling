@@ -55,6 +55,12 @@ export interface MachineSettings {
   /** Routing valve: manual, or open only while its source pool holds above / below `threshold`. */
   mode: ValveMode;
   threshold: number;
+  /**
+   * Priority fill threshold (spec §6.2 reserve vault "priority threshold"; vacuoles with the
+   * Symbiotic reserve adaptation): while the store holds less than this, its input link is served
+   * before other links drawing on the same source. 0 = off.
+   */
+  fillBelow: number;
 }
 
 export type ValvePriority = 'normal' | 'high';
@@ -111,6 +117,63 @@ export interface MachineState {
   colony?: ColonyState;
   /** Immune beacon state (spec §9.2): charge 0–100 and seconds of cooldown left. */
   beacon?: { charge: number; cooldown: number };
+  /** Storage capacity multiplier (Deep vacuoles adaptation, spec §6.4); 1 when absent. */
+  capScale?: number;
+  /** Routing valve under regulator control (spec §10). Manual settings are never overwritten. */
+  control?: ValveControl;
+  /** Regulator / adaptive regulator programme (spec §10). */
+  regulator?: RegulatorState;
+}
+
+export type RuleCompare = 'below' | 'above';
+export type RuleAction = 'open' | 'close' | 'rate';
+/** Adaptive regulator tiers: always-on normal rules, emergency rules, or an event-forecast category. */
+export type RuleTier = 'normal' | 'emergency' | EventCategory;
+export type EventCategory = 'meal' | 'water' | 'dry' | 'sleep' | 'stress' | 'pulse' | 'bloom';
+
+/**
+ * One regulator rule (spec §10): watch a buffer in the same region, compare it with a threshold
+ * (hysteresis default 5) and act on one routing valve. While the condition holds the action
+ * applies; otherwise its inverse (open ↔ closed; a set rate ↔ the valve's own manual rate cap).
+ */
+export interface RegulatorRule {
+  id: string;
+  /** Preset / display name (editable). */
+  name: string;
+  watch: { machine: EntityId; pool: string };
+  valve: EntityId;
+  compare: RuleCompare;
+  threshold: number;
+  action: RuleAction;
+  /** Rate for action 'rate', units/s. */
+  rate: number;
+  hysteresis: number;
+  tier: RuleTier;
+  /** Condition state after the last evaluation (persisted: hysteresis needs it). */
+  active: boolean;
+}
+
+export interface RegulatorState {
+  rules: RegulatorRule[];
+  nextRule: number;
+  /** Tier the adaptive regulator selected at the last evaluation ('normal' for a plain regulator). */
+  tier: RuleTier;
+  /** Why that tier was chosen (plain language). */
+  tierReason: string;
+}
+
+/** A regulator's hold on one valve (spec §10: one controlling regulator per valve). */
+export interface ValveControl {
+  by: EntityId;
+  rule: string;
+  open: boolean;
+  /** Rate cap the regulator set, or null = the valve's manual rate cap. */
+  rate: number | null;
+  /** Simulation time of the last change (minimum 3 s between changes). */
+  changedAt: number;
+  /** Manual override (player touched the valve): regulator ignored until resumed. */
+  override: boolean;
+  reason: string;
 }
 
 export interface LinkState {
@@ -125,6 +188,8 @@ export interface LinkState {
   maxRate: number;
   paidCost: number;
   gifted: boolean;
+  /** Reinforced membrane (spec §6.2, Stage 5): 3/s, +1 Biomass per started 5 m. */
+  reinforced: boolean;
   /** Actual transfer last tick, units per second. */
   flow: number;
   /** Total units carried. */

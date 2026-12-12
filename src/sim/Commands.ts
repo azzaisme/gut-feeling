@@ -14,6 +14,8 @@ import type { FoodLedger, LinkState, MachineSettings, MachineState, ResourceId, 
 import { allocateId, type Blueprint, type WorldState } from './WorldState';
 import { acceptEmergency, sendOrder } from './Immunity';
 import { TRAVEL_NODES } from '../data/world';
+import { purchaseAdaptation, resetAdaptations, storageScale } from './Adaptations';
+import { forgetMachine, removeRule, setRule, type RuleInput } from './Automation';
 
 /** Configuration fields a player can set (all optional; validated per machine definition). */
 export interface ConfigPatch {
@@ -26,12 +28,13 @@ export interface ConfigPatch {
   priority?: ValvePriority;
   mode?: ValveMode;
   threshold?: number;
+  fillBelow?: number;
 }
 
 export type GameCommand =
   | { type: 'PlaceMachine'; defId: string; position: Vec3; yaw: number; settings?: ConfigPatch }
   | { type: 'DemolishMachine'; id: string }
-  | { type: 'ConnectPorts'; source: string; sourcePort: string; target: string; targetPort: string; waypoints?: Vec3[] }
+  | { type: 'ConnectPorts'; source: string; sourcePort: string; target: string; targetPort: string; waypoints?: Vec3[]; reinforced?: boolean }
   | { type: 'RemoveLink'; id: string }
   | ({ type: 'SetMachineConfig'; id: string } & ConfigPatch)
   | { type: 'Repair'; id: string }
@@ -44,7 +47,12 @@ export type GameCommand =
   | { type: 'SendImmuneOrder'; beacon: string; patch: string }
   | { type: 'AcceptEmergencyDispatch' }
   | { type: 'DiscoverNode'; node: string }
-  | { type: 'FastTravel'; node: string };
+  | { type: 'FastTravel'; node: string }
+  | { type: 'SetRegulatorRule'; id: string; rule: RuleInput; ruleId?: string }
+  | { type: 'RemoveRegulatorRule'; id: string; ruleId: string }
+  | { type: 'ResumeValveControl'; id: string }
+  | { type: 'PurchaseAdaptation'; id: string }
+  | { type: 'ResetAdaptations' };
 
 /** Blueprint limits (spec §10: a local cluster of up to 8 machines and 12 links). */
 export const BLUEPRINT_LIMITS = { machines: 8, links: 12, nameLength: 32, saved: 12 } as const;
@@ -101,6 +109,40 @@ export function travelProblem(state: Readonly<WorldState>, nodeId: string): stri
 }
 
 export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameCommand) => HandlerResult> = {
+  SetRegulatorRule(state, c) {
+    if (c.type !== 'SetRegulatorRule') return 'bad command';
+    const r = setRule(state, c.id, c.rule, c.ruleId);
+    return typeof r === 'string' ? r : { entity: r.id };
+  },
+
+  RemoveRegulatorRule(state, c) {
+    if (c.type !== 'RemoveRegulatorRule') return 'bad command';
+    return removeRule(state, c.id, c.ruleId);
+  },
+
+  ResumeValveControl(state, c) {
+    if (c.type !== 'ResumeValveControl') return 'bad command';
+    const v = state.machines[c.id];
+    if (!v) return 'That valve no longer exists';
+    if (!v.control) return 'No regulator controls this valve';
+    if (!v.control.override) return 'The regulator is already in control';
+    v.control.override = false;
+    // The regulator re-applies its command at the next evaluation (no 3 s wait after a resume).
+    v.control.changedAt = -Infinity;
+    return null;
+  },
+
+  PurchaseAdaptation(state, c) {
+    if (c.type !== 'PurchaseAdaptation') return 'bad command';
+    const r = purchaseAdaptation(state, c.id);
+    return r ?? { entity: c.id };
+  },
+
+  ResetAdaptations(state, c) {
+    if (c.type !== 'ResetAdaptations') return 'bad command';
+    return resetAdaptations(state);
+  },
+
   SendImmuneOrder(state, c) {
     if (c.type !== 'SendImmuneOrder') return 'bad command';
     const r = sendOrder(state, c.beacon, c.patch);
@@ -146,6 +188,8 @@ export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameComma
     }
     const id = allocateId(state, 'm');
     m.id = id;
+    const scale = storageScale(state, m);
+    if (scale !== 1) m.capScale = scale;
     state.machines[id] = m;
     spendBiomass(state, 'build', def.cost);
     state.stats.structuresGrown += 1;
@@ -166,6 +210,8 @@ export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameComma
     const contents = discardContents(state, m);
     refund += m.paidCost;
     delete state.machines[m.id];
+    // Rules that watched or drove it go; valves it controlled revert to their manual settings.
+    forgetMachine(state, m.id);
     for (const l of links) {
       maybeUnconfigure(state, state.machines[l.source]);
       maybeUnconfigure(state, state.machines[l.target]);
@@ -181,14 +227,15 @@ export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameComma
     if (c.type !== 'ConnectPorts') return 'bad command';
     const waypoints = (c.waypoints ?? []).map((w) => [w[0], w[1], w[2]] as Vec3);
     if (!waypoints.every((w) => w.every(Number.isFinite))) return 'Invalid waypoint';
-    const v = validateLink(state, c.source, c.sourcePort, c.target, c.targetPort, waypoints);
+    const reinforced = c.reinforced === true;
+    const v = validateLink(state, c.source, c.sourcePort, c.target, c.targetPort, waypoints, reinforced);
     if (!v.ok) return v.reason;
     for (const id of v.configures) {
       const m = state.machines[id];
       if (m) m.settings.resource = v.resource;
     }
     const id = allocateId(state, 'l');
-    state.links[id] = makeLink(state, id, c.source, c.sourcePort, c.target, c.targetPort, v.resource, waypoints, v.cost, false);
+    state.links[id] = makeLink(state, id, c.source, c.sourcePort, c.target, c.targetPort, v.resource, waypoints, v.cost, false, reinforced);
     spendBiomass(state, 'link', v.cost);
     state.stats.linksGrown += 1;
     state.undo = { kind: 'link', time: state.time, linkId: id, cost: v.cost };
@@ -213,6 +260,8 @@ export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameComma
     const v = validateConfig(state, m, patch);
     if (typeof v === 'string') return v;
     m.settings = v;
+    // Touching a regulated valve by hand is a manual override until resumed (spec §10).
+    if (m.control && (patch.open !== undefined || patch.rateCap !== undefined || patch.mode !== undefined)) m.control.override = true;
     return null;
   },
 
@@ -431,6 +480,13 @@ export function validateConfig(state: WorldState, m: MachineState, c: ConfigPatc
       next.threshold = c.threshold;
     }
   }
+  if (c.fillBelow !== undefined) {
+    const fill = def.fill;
+    if (!fill || !def.reserve) return `${def.name} has no priority threshold`;
+    if (fill === 'adaptation' && !state.adaptations.includes('symbioticReserve')) return 'Vacuole fill policies need the Symbiotic reserve adaptation';
+    if (!Number.isFinite(c.fillBelow) || c.fillBelow < 0 || c.fillBelow > def.reserve.max * 1.25) return `Priority threshold must be 0–${def.reserve.max * 1.25}`;
+    next.fillBelow = c.fillBelow;
+  }
   return next;
 }
 
@@ -441,6 +497,7 @@ export function settingsPatchFor(defId: string, st: MachineSettings): ConfigPatc
   const p: ConfigPatch = {};
   if (def.configurable) p.resource = st.resource;
   if (def.reserve) p.reserve = st.reserve;
+  if (def.fill === 'always' && st.fillBelow > 0) p.fillBelow = st.fillBelow;
   if (def.split?.adjustable) {
     p.ratio = st.ratio;
     p.overflow = st.overflow;

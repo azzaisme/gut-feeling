@@ -5,9 +5,10 @@ import { Simulation } from '../sim/Simulation';
 import { STAGE1_SCRIPT, runScript } from '../testing/referenceStage1';
 import { runReferenceCampaign } from '../testing/referenceStage2';
 import { viableGuilds } from '../sim/Colonies';
-import { globalHealth, scfaProducedSinceStage3 } from '../sim/Progression';
+import { globalHealth, scfaProducedSinceStage3, storedIn } from '../sim/Progression';
 import { runReferenceCampaign3 } from '../testing/referenceStage3';
 import { runReferenceCampaign4 } from '../testing/referenceStage4';
+import { runReferenceCampaign5 } from '../testing/referenceStage5';
 
 /**
  * Headless scripted reference run of Stage 1 (spec §18.2) using real commands only. Tuning target
@@ -172,7 +173,10 @@ describe('Stage 4 reference factory (headless, real commands)', () => {
     for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
     expect(run.gate3).toBe(722);
     expect(run.gate4).not.toBeNull();
-    expect(run.gate4!).toBeGreaterThanOrEqual(22 * 60);
+    // M5 balance fix (untended distal colon plateaus at B 20 / P 65 instead of collapsing to B 0 /
+    // P 100) makes the colon recover ~3 min sooner: Stage 4 now lands at ~21.4 min. The campaign
+    // band that matters downstream is Stage 5 at 34–48 min (see the Stage 5 run below).
+    expect(run.gate4!).toBeGreaterThanOrEqual(20 * 60);
     expect(run.gate4!).toBeLessThanOrEqual(34 * 60);
     expect(s.stage).toBe(5);
     expect(s.progress.openGates).toContain('outlet-console');
@@ -187,5 +191,58 @@ describe('Stage 4 reference factory (headless, real commands)', () => {
     expect(s.ledger.sinks['relief:waste'] ?? 0).toBeGreaterThan(0);
     expect(Object.keys(s.director.shown)).toEqual(expect.arrayContaining(['distalArrival', 'orderDispatched', 'orderDone', 'mucusFilm', 'defenceHolding', 'stage4Complete']));
     expect(s.host.results.some((r) => r.id === 'residualBloom')).toBe(true);
+  });
+});
+
+/**
+ * Stage 5 reference run (spec §18.2 step 5) continuing the Stage 1–4 runs with real commands only:
+ * reserve vaults, a nutrient mixer, regulators with presets, adaptations bought with AP, and a
+ * beneficial community in every region. Tuning target (owner brief): Stage 5 completes roughly
+ * 34–48 sim minutes into the campaign.
+ */
+describe('Stage 5 reference factory (headless, real commands)', () => {
+  it('stores water and mixed nutrient, automates valves, keeps every region ≥ 65 and completes Stage 5 in 34–48 sim minutes', () => {
+    const sim = new Simulation(createNewGame('reference-stage1'));
+    const violations: string[] = [];
+    const samples: string[] = [];
+    const valveFlips: string[] = [];
+    const lastOpen = new Map<string, boolean>();
+    let atGate: { water: number; mixed: number; rMin: number } | null = null;
+    const run = runReferenceCampaign5(sim, 3600, (s) => {
+      if (s.tick % 4 === 0) {
+        const r = checkInvariants(s);
+        if (!r.ok && violations.length < 5) violations.push(`t=${s.time}: ${r.errors.join('; ')}`);
+      }
+      for (const m of Object.values(s.machines)) {
+        if (!m.control) continue;
+        const prev = lastOpen.get(m.id);
+        if (prev !== undefined && prev !== m.control.open) valveFlips.push(`${s.time}s ${m.id} ${m.control.open ? 'opened' : 'closed'} by ${m.control.by}`);
+        lastOpen.set(m.id, m.control.open);
+      }
+      if (!atGate && s.progress.gatesCompleted.includes(5)) atGate = { water: storedIn(s, 'water'), mixed: storedIn(s, 'mixed'), rMin: Math.min(...Object.values(s.regions).map((r) => r.recovery)) };
+      if (s.tick % 240 === 0 && s.stage >= 5) samples.push(`t=${s.time.toFixed(0).padStart(4)} bio=${s.biomass.toFixed(0).padStart(4)} AP=${s.adaptationPoints} water=${storedIn(s, 'water').toFixed(0)} mixed=${storedIn(s, 'mixed').toFixed(0)} guilds=${viableGuilds(s).join('+')} R ${Object.values(s.regions).map((r) => `${r.id} ${r.recovery.toFixed(0)}`).join(', ')} hold=${(s.progress.holds['gate-5'] ?? 0).toFixed(1)} event=${s.host.event ? s.host.event.id + ':' + s.host.event.phase : '-'}`);
+    });
+    const s = sim.state;
+    console.info(['Stage 5 reference run:', ...run.log.filter((l) => l.time > (run.gate4 ?? 0) - 1).map((l) => `  t=${l.time.toFixed(1)} ${l.label}: ${l.results.join(', ')}`), ...samples.map((x) => '  ' + x), `  gates at t=${run.gate1}, ${run.gate2}, ${run.gate3}, ${run.gate4}, ${run.gate5}`, `  valve changes by regulators: ${valveFlips.slice(0, 12).join(' | ')}${valveFlips.length > 12 ? ` … (${valveFlips.length})` : ''}`, `  adaptations: ${s.adaptations.join(', ')}`, `  events: ${s.host.results.filter((r) => r.time > (run.gate4 ?? 0)).map((r) => r.summary).join(' | ')}`, `  director: ${s.director.messages.filter((m) => m.time > (run.gate4 ?? 0)).map((m) => `${m.time.toFixed(0)}s ${m.id}`).join(' | ')}`].join('\n'));
+    expect(violations).toEqual([]);
+    for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
+    expect(run.gate5).not.toBeNull();
+    expect(run.gate5!).toBeGreaterThanOrEqual(34 * 60);
+    expect(run.gate5!).toBeLessThanOrEqual(48 * 60);
+    expect(s.stage).toBe(6);
+    expect(s.progress.openGates).toContain('final-console');
+    // The gate's predicate at the moment it completed: real storage, every region ≥ 65.
+    expect(atGate).not.toBeNull();
+    expect(atGate!.water).toBeGreaterThanOrEqual(30);
+    expect(atGate!.mixed).toBeGreaterThanOrEqual(30);
+    expect(atGate!.rMin).toBeGreaterThanOrEqual(65);
+    expect(viableGuilds(s).sort()).toEqual(['fibre', 'generalist', 'protein']);
+    // Mixed nutrient was really produced by a mixer and really eaten by a colony as alternate feed.
+    expect(s.ledger.produced.mixed ?? 0).toBeGreaterThan(30);
+    // Regulators really drove valves (the basin gas valve opens and closes on its own).
+    expect(valveFlips.length).toBeGreaterThanOrEqual(2);
+    expect(s.adaptations).toEqual(expect.arrayContaining(['permeableMembranes', 'deepVacuoles', 'hardySymbionts', 'biofilmMatrix']));
+    expect(Object.keys(s.director.shown)).toEqual(expect.arrayContaining(['stage5Arrival', 'regulatorWorking', 'mixedFirst', 'stage5Complete']));
+    expect(s.host.results.some((r) => r.id === 'mixedDinner')).toBe(true);
   });
 });

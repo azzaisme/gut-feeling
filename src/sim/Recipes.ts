@@ -11,6 +11,8 @@ import { amount, capacity, foodTotal, getDef, poolDef, poolResource, put, room, 
 import { recordConsumed, recordDigested, recordProduced, recordSink } from './ResourceLedger';
 import type { MachineState, MachineStatus, ResourceId, StatusCode } from './types';
 import type { WorldState } from './WorldState';
+import { ADAPTATION_EFFECTS, type AdaptationId } from '../data/upgrades';
+import { activeModifiers } from './EventModifiers';
 
 /** Per-tick results handed from step 4 to step 5 (not persisted: recomputed every tick). */
 export interface ColonyFeed {
@@ -90,9 +92,15 @@ function regionBucket(res: RecipeTickResult, region: string) {
   return b;
 }
 
+const owns = (state: WorldState, id: AdaptationId) => state.adaptations.includes(id);
+
+/** Colony feed demand multiplier this tick (Stress signal ×1.10, spec §8.2). */
+let tickDemand = 1;
+
 export function runRecipes(state: WorldState): RecipeTickResult {
   const dt = SIM.dt;
   const result: RecipeTickResult = { colonies: [], absorbed: new Map(), gas: new Map() };
+  tickDemand = activeModifiers(state).demand;
   for (const m of Object.values(state.machines)) {
     const def = getDef(m);
     if (m.maturation < 1) {
@@ -101,7 +109,9 @@ export function runRecipes(state: WorldState): RecipeTickResult {
       continue;
     }
     const op = def.placement === 'fixed' ? 1 : operationalMultiplier(m);
-    if (def.recipes.length === 0) {
+    if (def.regulator) {
+      regulatorStatus(state, m, op);
+    } else if (def.recipes.length === 0) {
       transportStatus(state, m, def);
     } else {
       for (const recipe of def.recipes) runRecipe(state, m, def, recipe, op, dt, result);
@@ -127,6 +137,15 @@ function leakGas(state: WorldState, m: MachineState, leak: { pool: string; rate:
   take(m, leak.pool, q);
   recordSink(state, 'leak', 'gas', q, null);
   gasBucket(result, m.region).leak += q;
+}
+
+/** A regulator has no recipe: it is working while it holds at least one valve, idle otherwise. */
+function regulatorStatus(state: WorldState, m: MachineState, op: number): void {
+  if (op === 0) return setStatus(m, 'damaged', null, null);
+  let holds = 0;
+  for (const v of Object.values(state.machines)) if (v.control?.by === m.id) holds++;
+  m.activity = holds > 0 ? 1 : 0;
+  setStatus(m, holds > 0 ? 'working' : 'idle', null, null);
 }
 
 function transportStatus(state: WorldState, m: MachineState, def: MachineDef): void {
@@ -229,6 +248,8 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
       return;
     }
     case 'convert': {
+      // Balanced fermentation (spec §6.4): conserved gas → SCFA outputs while the adaptation is owned.
+      const outputs = recipe.adapted && owns(state, recipe.adapted.adaptation as AdaptationId) ? recipe.adapted.outputs : recipe.outputs;
       let f = op;
       let limit: { code: StatusCode; res: ResourceId | null; pool: string } | null = null;
       for (const io of recipe.inputs) {
@@ -238,7 +259,7 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
           limit = { code: 'waiting', res: poolResource(m, poolDef(def, io.pool)), pool: io.pool };
         }
       }
-      for (const io of recipe.outputs) {
+      for (const io of outputs) {
         const ratio = room(m, def, io.pool) / (io.rate * dt);
         if (ratio < f) {
           f = ratio;
@@ -253,7 +274,7 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
         const r = poolResource(m, poolDef(def, io.pool));
         if (r) recordConsumed(state, r, q);
       }
-      for (const io of recipe.outputs) {
+      for (const io of outputs) {
         const q = io.rate * dt * f;
         if (q <= 0) continue;
         put(m, io.pool, q, null);
@@ -272,7 +293,9 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
       // Optional enzyme boost (spec §6.2): e = share of a full enzyme dose available this tick.
       const enz = recipe.enzyme;
       const e = enz ? Math.max(0, Math.min(1, amount(m, enz.pool) / (enz.rate * dt))) : 0;
-      const rate = enz ? recipe.rate + e * (enz.boostedRate - recipe.rate) : recipe.rate;
+      // Efficient enzymes (spec §6.4): the enzyme-boosted rate is 15 % higher; yields still follow the food.
+      const boosted = enz ? enz.boostedRate * (owns(state, 'efficientEnzymes') ? ADAPTATION_EFFECTS.efficientEnzymes : 1) : 0;
+      const rate = enz ? recipe.rate + e * (boosted - recipe.rate) : recipe.rate;
       const nominal = rate * dt;
       // Side inputs (water) are per unit of food: they scale with the boosted food rate.
       const sideScale = rate / recipe.rate;
@@ -340,8 +363,9 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
     case 'colony': {
       const col = m.colony;
       if (!col) return;
-      const choice = colonyRecipeChoice(m, def, recipe, dt);
-      const inputs = choice.inputs;
+      const choice = colonyRecipeChoice(m, def, recipe, dt * tickDemand);
+      // Stress signal (spec §8.2): colonies eat ×demand for the same yield.
+      const inputs = tickDemand === 1 ? choice.inputs : choice.inputs.map((io) => ({ pool: io.pool, rate: io.rate * tickDemand }));
       const outputs = choice.alternate ? [] : recipe.outputs ?? [];
       let waterIO: (typeof inputs)[number] | null = null;
       for (const io of inputs) if (poolResource(m, poolDef(def, io.pool)) === 'water') waterIO = io;
