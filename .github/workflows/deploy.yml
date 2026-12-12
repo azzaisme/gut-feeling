@@ -70,4 +70,19 @@ jobs:
         env:
           BUTLER_API_KEY: ${{ secrets.ITCH_KEY }}
           ITCH_URL: ${{ secrets.ITCH_URL }}
-        run: butler push dist "$ITCH_URL:html5" --userversion "${GITHUB_SHA::12}"
+        run: |
+          # Accept "user/game", "https://user.itch.io/game" or "user.itch.io/game" (with stray whitespace/slashes).
+          raw="$(printf '%s' "$ITCH_URL" | tr -d '[:space:]')"
+          raw="${raw#http://}"; raw="${raw#https://}"; raw="${raw%/}"
+          if [[ "$raw" =~ ^([A-Za-z0-9_-]+)\.itch\.io/([A-Za-z0-9_-]+)$ ]]; then
+            target="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+          elif [[ "$raw" =~ ^([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$ ]]; then
+            target="$raw"
+          else
+            echo "::error::ITCH_URL is not in 'user/game' or 'https://user.itch.io/game' form (length ${#raw}, slashes $(tr -cd '/' <<<"$raw" | wc -c))."
+            exit 1
+          fi
+          butler push dist "$target:html5" --userversion "${GITHUB_SHA::12}" || {
+            echo "::error::butler rejected the target. 'invalid game' means ITCH_URL does not name an existing itch.io project owned by the ITCH_KEY account (create the project on itch.io first, kind HTML)."
+            exit 1
+          }
