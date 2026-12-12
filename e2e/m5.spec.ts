@@ -112,7 +112,16 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   expect(g.valves.find((v) => v.id === valve)).toMatchObject({ by: reg, open: false, override: false });
   expect(g.buffers[sink]!.store ?? 0).toBeCloseTo(sink0, 6);
   // Fill past 30 on real host water: it opens on its own and water reaches the target.
+  // (Simulation-time predicate: how many wall-clock ticks ran before the clock was frozen varies,
+  // so advance until the vault has passed the threshold instead of a fixed tick count.)
   await page.evaluate(() => window.__gf.test.runTicks(240));
+  g = await game(page);
+  for (let i = 0; i < 30 && g.buffers[vault]!.store! < 31; i++) {
+    await page.evaluate(() => window.__gf.test.runTicks(20));
+    g = await game(page);
+  }
+  // One more regulator evaluation (1 Hz, ≥ 3 s between changes) after the threshold was crossed.
+  await page.evaluate(() => window.__gf.test.runTicks(16));
   g = await game(page);
   expect(g.buffers[vault]!.store!).toBeGreaterThan(25);
   expect(g.valves.find((v) => v.id === valve)!.open).toBe(true);

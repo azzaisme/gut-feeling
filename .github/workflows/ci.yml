@@ -38,7 +38,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40 # 36 tests incl. full campaigns, a mid-test reload and 10 memory cycles
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
