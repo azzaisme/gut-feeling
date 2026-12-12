@@ -9,6 +9,10 @@ import { VILLUS } from '../data/villus';
 import { MACHINES } from '../data/machines';
 import { runReferenceCampaign } from '../testing/referenceStage2';
 import { runReferenceCampaign3 } from '../testing/referenceStage3';
+import { runReferenceCampaign4 } from '../testing/referenceStage4';
+import { DISTAL } from '../data/distal';
+import { REGIONS } from '../data/regions';
+import { seedPatch } from '../sim/Pathogens';
 import { BASIN } from '../data/basin';
 import { GAS_POCKETS } from '../data/world';
 import { getDef, portDef, portWorld } from '../sim/Pools';
@@ -98,6 +102,39 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       resync();
       return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, gate3: run.gate3, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
     },
+    /** Fast-forward the Stage 1–4 reference factory (real commands + player habits) on this session. */
+    runReferenceCampaign4(maxSeconds = 2400) {
+      const s = need();
+      const run = runReferenceCampaign4(s.sim, maxSeconds);
+      resync();
+      return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, gate3: run.gate3, gate4: run.gate4, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
+    },
+    /**
+     * Perf fixture only (spec §15.4 stress scene: ≥ 12 patches and two immune orders): seed patches
+     * on free anchors of the open colon regions up to `patches`, then precharge up to two beacons
+     * (fixture write, e2e build only) and send them at patches in two regions with real commands.
+     */
+    pathogenStress(patches = 12) {
+      const s = need();
+      const st = s.sim.state;
+      for (const r of ['distal', 'basin', 'villus'] as const) {
+        for (const a of REGIONS[r].anchors) {
+          if (st.patches.length >= patches) break;
+          seedPatch(st, a.id, 30 + (st.patches.length % 4) * 12);
+        }
+      }
+      const beacons = Object.values(st.machines).filter((m) => m.beacon && m.maturation >= 1).slice(0, 2);
+      const regions = ['distal', 'basin'] as const;
+      const results: unknown[] = [];
+      beacons.forEach((b, i) => {
+        b.beacon!.charge = 100;
+        b.beacon!.cooldown = 0;
+        const p = st.patches.filter((x) => x.region === regions[i]).sort((a, c) => c.strength - a.strength)[0];
+        if (p) results.push(...s.gameplay.command({ type: 'SendImmuneOrder', beacon: b.id, patch: p.id }, true));
+      });
+      resync();
+      return { patches: st.patches.length, orders: st.immune.orders.length, results };
+    },
     /** Machines near a world point (for aiming at things the test just grew). */
     machinesNear(x: number, z: number, r = 1) {
       return Object.values(need().sim.state.machines)
@@ -113,15 +150,18 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       earnBiomass(s.sim.state, 'event', 4000);
       const villusOpen = s.sim.state.regions.villus.unlocked;
       const basinOpen = s.sim.state.regions.basin.unlocked;
-      const defs = basinOpen
+      const distalOpen = s.sim.state.regions.distal.unlocked;
+      const defs = distalOpen
+        ? ['vacuole', 'mucusGland', 'splitter', 'defensiveColony', 'fermenter', 'immuneBeacon', 'relay', 'enzymeGland', 'merger', 'proteinColony', 'distributor', 'fibreColony', 'routingValve', 'waterRecycler', 'generalistColony']
+        : basinOpen
         ? ['vacuole', 'fermenter', 'splitter', 'routingValve', 'proteinColony', 'enzymeGland', 'relay', 'fibreColony', 'merger', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony']
         : villusOpen
           ? ['vacuole', 'splitter', 'merger', 'proteinColony', 'relay', 'fibreColony', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony']
           : ['vacuole', 'distributor', 'relay', 'starterColony'];
       let placed = 0;
-      const pads = basinOpen ? [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads] : villusOpen ? [...NICHE.pads, ...VILLUS.pads] : NICHE.pads;
+      const pads = distalOpen ? [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads, ...DISTAL.pads] : basinOpen ? [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads] : villusOpen ? [...NICHE.pads, ...VILLUS.pads] : NICHE.pads;
       // Interleave regions so all fill even when the target is reached early.
-      const rank: Record<string, number> = { basin: 0, villus: 1, niche: 2 };
+      const rank: Record<string, number> = { distal: 0, basin: 1, villus: 2, niche: 3 };
       const order = villusOpen ? pads.slice().sort((a, b) => (rank[a.region] ?? 3) - (rank[b.region] ?? 3)) : pads;
       // Gas vents on every free bubble pool (they only grow there).
       if (basinOpen) for (const pk of GAS_POCKETS) if (s.gameplay.command({ type: 'PlaceMachine', defId: 'gasVent', position: [...pk.position] as Vec3, yaw: 0 }, true)[0]?.ok) placed++;

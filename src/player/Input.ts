@@ -5,7 +5,7 @@
  * - All key state is cleared on blur, visibility change and pointer-lock loss, so no key sticks.
  * - When a UI panel has focus (`enabled = false`), nothing leaks into gameplay.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'link' | 'catalogue' | 'rotate' | 'demolish' | 'undo' | 'journal' | 'map' | 'diagnostics' | 'flows' | 'blueprint';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'link' | 'catalogue' | 'rotate' | 'demolish' | 'undo' | 'journal' | 'map' | 'diagnostics' | 'flows' | 'blueprint' | 'emergency';
 
 export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -28,6 +28,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   flows: ['AltLeft', 'AltRight'],
   /** Blueprint tool: select up to 8 structures, save, then stamp (spec §10, Stage 3). */
   blueprint: ['KeyV'],
+  /** Accept the director-assisted emergency dispatch while it is on offer (spec §9.2 safety net). */
+  emergency: ['KeyH'],
 };
 
 export const SLOT_KEYS: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];

@@ -35,7 +35,8 @@ import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { gateGapHalfAngle, rampBox } from '../world/NicheLayout';
 import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from './GeometryKit';
-import { pathogenGeometry } from './MachineModels';
+import { ACID_ZONES } from '../data/world';
+import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -301,14 +302,33 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   region.add(motes);
   disposables.push(moteGeo, moteMat);
 
-  // Residual pathogen patches (spec §9.1 subset): scaled by strength.
-  const patchGeo = pathogenGeometry();
-  const patchMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: new Color('#ff7a2a'), emissiveIntensity: 0.25 });
-  const patches = new InstancedMesh(patchGeo, patchMat, 16);
-  patches.count = 0;
-  patches.frustumCulled = false;
-  scene.add(patches);
-  disposables.push(patchGeo, patchMat);
+  // Pathogen patches are drawn by render/PathogenViews (all regions, instanced by kind).
+  // The marked stomach-acid seep (spec §4 Stage 1 acid hazards): a hatched rim and a pool that
+  // rises and glows while it floods during a meal (same MeshStandard program as the pads).
+  const acidParts: Part[] = [];
+  for (const z of ACID_ZONES) {
+    const w = z.maxX - z.minX;
+    const d = z.maxZ - z.minZ;
+    const pool = new PlaneGeometry(w, d, Math.ceil(w), Math.ceil(d));
+    pool.rotateX(-Math.PI / 2);
+    acidParts.push({ geometry: pool, color: '#c8e85a', color2: '#9ac83a', glow: 0.6, position: [(z.minX + z.maxX) / 2, 0.03, (z.minZ + z.maxZ) / 2] });
+    // Hatched warning rim: alternating short bars along the edge.
+    const per = 2 * (w + d);
+    for (let t = 0; t < per; t += 0.9) {
+      const along = t < w ? [z.minX + t, z.minZ, 0] : t < w + d ? [z.maxX, z.minZ + (t - w), Math.PI / 2] : t < 2 * w + d ? [z.maxX - (t - w - d), z.maxZ, 0] : [z.minX, z.maxZ - (t - 2 * w - d), Math.PI / 2];
+      const bar = new PlaneGeometry(0.45, 0.22);
+      bar.rotateX(-Math.PI / 2);
+      acidParts.push({ geometry: bar, color: '#ffd23a', glow: 1, position: [along[0]!, 0.05, along[1]!], rotation: [0, (along[2] ?? 0) + Math.PI / 4, 0] });
+    }
+  }
+  const acidGeo = mergeParts(acidParts);
+  const acidMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, emissive: new Color('#b8ff3a'), emissiveIntensity: 0.1, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const acid = new Mesh(acidGeo, acidMat);
+  acid.renderOrder = 1;
+  region.add(acid);
+  disposables.push(acidGeo, acidMat);
+  let acidTarget = 0;
+  let acidLevel = 0;
 
   // A hidden full-size box keeps the scene bounds sane for the fog/camera (no draw: not added).
   disposables.push(new BoxGeometry(1, 1, 1));
@@ -319,7 +339,6 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   let mealTarget = 0;
   let healTarget = 0;
   let buildMode = false;
-  const patchDummy = new Object3D();
 
   const view: NicheView = {
     scene,
@@ -337,21 +356,14 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       mealTarget = ev?.phase === 'active' ? 1 : ev?.phase === 'forecast' ? 0.35 : state.host.quiet ? 0.15 : 0.05;
       const r = state.regions.niche;
       healTarget = Math.max(0, Math.min(1, (r.recovery - 45) / 45));
-      let n = 0;
-      for (const p of state.patches) {
-        if (n >= 8) break;
-        const s = 0.4 + (p.strength / 100) * 2.2;
-        patchDummy.position.set(p.position[0], p.position[1], p.position[2]);
-        patchDummy.scale.set(s, s * 0.8, s);
-        patchDummy.rotation.set(0, n * 1.7, 0);
-        patchDummy.updateMatrix();
-        patches.setMatrixAt(n++, patchDummy.matrix);
-      }
-      if (patches.count !== n) patches.count = n;
-      patches.instanceMatrix.needsUpdate = true;
+      acidTarget = ACID_ZONES.some((z) => acidFlooded(state, z)) ? 1 : 0;
     },
     animate(seconds, dt, reducedMotion) {
       const k = Math.min(1, dt * (reducedMotion ? 10 : 1.2));
+      acidLevel += (acidTarget - acidLevel) * Math.min(1, dt * 1.5);
+      acid.position.y = acidLevel * 0.12;
+      acidMat.opacity = 0.3 + acidLevel * (0.35 + (reducedMotion ? 0 : 0.08 * Math.sin(seconds * 3)));
+      acidMat.emissiveIntensity = 0.1 + acidLevel * 0.6;
       if (!reducedMotion) {
         uniforms.time.value = seconds;
         motes.rotation.y = seconds * 0.01;
@@ -387,7 +399,6 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     dispose() {
       for (const d of disposables) d.dispose();
       villi.dispose();
-      patches.dispose();
       scene.clear();
     },
   };

@@ -186,8 +186,11 @@ const GUILD_LOOK: Readonly<Record<string, { tint: Color; scale: [number, number,
   generalist: { tint: new Color('#ffe0a0'), scale: [1, 1, 1] },
   fibre: { tint: new Color('#9cf07a'), scale: [0.55, 2.1, 0.55] },
   protein: { tint: new Color('#ff8ac4'), scale: [1.35, 0.8, 1.35] },
-  defensive: { tint: new Color('#e8f0ff'), scale: [1.2, 0.6, 1.2] },
+  defensive: { tint: new Color('#e8f8c8'), scale: [1.45, 0.5, 1.05] },
 };
+
+const BEACON_LIT = new Color('#efd8ff');
+const BEACON_COOL = new Color('#ffcf8a');
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -436,6 +439,21 @@ export class MachineViews {
           this.fill.mesh.setMatrixAt(fills, _m);
           this.fill.mesh.setColorAt(fills, _c.set(m.settings.resource ? RESOURCES[m.settings.resource].color : '#ffffff'));
           this.fill.anim.setXYZW(fills, phase, 0.6, m.maturation, 0);
+          fills++;
+        }
+      }
+      // Immune beacon: three charge lobes light one by one with the real charge (spec §12.2);
+      // amber while cooling down after an order.
+      if (def.beacon && m.beacon && m.maturation > 0) {
+        for (let k = 0; k < 3 && fills < MAX_PER_MODEL; k++) {
+          const seg = Math.max(0, Math.min(1, (m.beacon.charge - k * 33.34) / 33.33));
+          const a = m.yaw + k * 2.0944;
+          _p.set(m.position[0] + Math.sin(a) * 0.5, m.position[1] + 2.35 + k * 0.08, m.position[2] + Math.cos(a) * 0.5);
+          const sc = (0.16 + 0.14 * seg) * Math.max(0.3, m.maturation);
+          _m.compose(_p, _q.identity(), _s.set(sc, sc * 1.25, sc));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set('#4a3a5a').lerp(m.beacon.cooldown > 0 ? BEACON_COOL : BEACON_LIT, seg));
+          this.fill.anim.setXYZW(fills, phase + k, seg, m.maturation, 0);
           fills++;
         }
       }

@@ -7,6 +7,8 @@ import { buildNicheCollision } from '../world/NicheLayout';
 import { buildWorldCollision } from '../world/WorldLayout';
 import { VILLUS } from '../data/villus';
 import { BASIN } from '../data/basin';
+import { DISTAL } from '../data/distal';
+import { regionAtPoint } from '../data/world';
 
 function world(gateOpen: boolean): CollisionWorld {
   const w = new CollisionWorld();
@@ -135,14 +137,31 @@ describe('World layout: fermentation basin (spec §4, M3)', () => {
     expect(Math.hypot(feet(wall).x - BASIN.center[0], feet(wall).z)).toBeLessThan(BASIN.radius);
   });
 
-  it('the south gate to the distal colon is sealed until Stage 3, then opens onto a short tunnel', () => {
+  it('the south gate to the distal colon is sealed until Stage 3, then opens onto the corridor into the distal colon', () => {
     const start = new Vector3(125, 0, 12);
     const sealed = new PlayerController(worldOf(false), start.clone(), Math.PI); // face +z (south)
     walk(sealed, 4, { sprint: true });
     expect(feet(sealed).z).toBeLessThan(BASIN.radius);
     const open = new PlayerController(worldOf(true), start.clone(), Math.PI);
     walk(open, 4, { sprint: true });
-    expect(feet(open).z).toBeGreaterThan(BASIN.radius + 1);
-    expect(feet(open).z).toBeLessThan(BASIN.radius + BASIN.gate.tunnelDepth + 0.1);
+    expect(feet(open).z).toBeGreaterThan(DISTAL.boundaryZ + 5);
+    expect(regionAtPoint(feet(open).x, feet(open).z)).toBe('distal');
+    // On through the hall, under the healing arch and the south mouth to the Waste Outlet, where
+    // the drain's raised rim stops the walk (a service endpoint, not a jump).
+    walk(open, 10, { sprint: true });
+    const f = feet(open);
+    expect(f.z).toBeGreaterThan(DISTAL.outlet.center[2] - 2);
+    expect(f.z).toBeLessThan(DISTAL.outlet.drain[2]);
+    expect(f.y).toBeLessThan(0.5);
+  });
+
+  it('distal shelves are reachable by their ramps and the arch legs are solid', () => {
+    const w = worldOf(true);
+    const up = new PlayerController(w, new Vector3(111.5, 0, 64), Math.PI);
+    walk(up, 3, {});
+    expect(feet(up).y).toBeGreaterThan(1.3);
+    const leg = new PlayerController(w, new Vector3(108, 0, 58), Math.PI);
+    walk(leg, 3, {});
+    expect(feet(leg).z).toBeLessThan(DISTAL.arch.center[2] - 1);
   });
 });

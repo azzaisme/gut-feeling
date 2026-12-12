@@ -47,6 +47,9 @@ export class Hud {
   private readonly objBars: { label: HTMLElement; fill: HTMLElement; text: HTMLElement }[] = [];
   private readonly forecast: HTMLElement;
   private readonly forecastText: HTMLElement;
+  /** Immune orders under way and the emergency safety-net offer (spec §9.2). */
+  private readonly immune: HTMLElement;
+  private readonly emergency: HTMLElement;
   private readonly region: HTMLElement;
   private readonly regionSub: HTMLElement;
   private readonly regionBars: Record<string, ReturnType<typeof bar>> = {};
@@ -99,6 +102,10 @@ export class Hud {
     this.forecastText = el('span', { id: 'hud-forecast' });
     this.forecast = el('div', { class: 'hud-panel hud-forecast' }, el('span', { class: 'fc-icon', 'aria-hidden': 'true' }, '◔'), this.forecastText);
     this.forecast.hidden = true;
+    this.immune = el('div', { class: 'hud-panel hud-immune', id: 'hud-immune', role: 'status' });
+    this.immune.hidden = true;
+    this.emergency = el('div', { class: 'hud-panel hud-emergency', id: 'hud-emergency', role: 'alert' });
+    this.emergency.hidden = true;
     this.region = el('div', { class: 'region-title' });
     this.regionSub = el('div', { class: 'region-sub' });
     const regionPanel = el('div', { class: 'hud-panel hud-region' }, this.region, this.regionSub);
@@ -145,6 +152,8 @@ export class Hud {
       resources,
       objective,
       this.forecast,
+      this.immune,
+      this.emergency,
       regionPanel,
       this.pinned,
       this.diag,
@@ -159,6 +168,26 @@ export class Hud {
     );
     this.root.hidden = true;
     parent.append(this.root);
+  }
+
+  /** Immune orders line (null hides it). */
+  setImmune(text: string | null): void {
+    if (text === null) {
+      if (!this.immune.hidden) this.immune.hidden = true;
+      return;
+    }
+    setText(this.immune, text);
+    if (this.immune.hidden) this.immune.hidden = false;
+  }
+
+  /** Emergency director-assisted dispatch offer, clearly labelled as a safety net (null hides). */
+  setEmergency(text: string | null): void {
+    if (text === null) {
+      if (!this.emergency.hidden) this.emergency.hidden = true;
+      return;
+    }
+    setText(this.emergency, text);
+    if (this.emergency.hidden) this.emergency.hidden = false;
   }
 
   setVisible(v: boolean): void {
@@ -282,7 +311,7 @@ export class Hud {
   }
 
   /** Refresh from canonical state (called ~8 Hz). `now` is real seconds for caption timing. */
-  update(s: Readonly<WorldState>, now: number, here: RegionId = 'niche'): void {
+  update(s: Readonly<WorldState>, now: number, here: RegionId = 'niche', place: string | null = null): void {
     setText(this.biomass, s.biomass.toFixed(1));
     setText(this.ap, String(s.adaptationPoints));
     const emergency = s.biomass < ECONOMY.emergencyCap;
@@ -351,7 +380,7 @@ export class Hud {
     const r = s.regions[regionId];
     const arrow = r.recovery > r.recoveryTrend + 0.3 ? '▲' : r.recovery < r.recoveryTrend - 0.3 ? '▼' : '▶';
     const open = Object.values(s.regions).filter((x) => x.unlocked).length;
-    setText(this.region, `${REGIONS[regionId].name}`);
+    setText(this.region, place ?? `${REGIONS[regionId].name}`);
     setText(this.regionSub, `Recovery ${Math.round(r.recovery)} ${arrow}${open > 1 ? ` · Global ${Math.round(globalHealth(s))}` : ''}`);
     const vals: Record<string, number> = { H: r.hydration, N: r.nutrients, B: r.barrier, P: r.pathogen, G: r.pressure };
     for (const [k, b] of Object.entries(this.regionBars)) {

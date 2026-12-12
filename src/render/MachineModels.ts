@@ -6,6 +6,7 @@
 import {
   BufferGeometry,
   CapsuleGeometry,
+  CircleGeometry,
   ConeGeometry,
   CylinderGeometry,
   IcosahedronGeometry,
@@ -374,12 +375,113 @@ function scfaSocket(): MachineModel {
   };
 }
 
+// ---- Stage 4 models (spec §12.2 machine bible) ----
+
+/** Mucus gland: pearl-white gland with a translucent slow extrusion and a protective film skirt. */
+function mucusGland(): MachineModel {
+  const lobes: Part[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + 0.3;
+    lobes.push({ geometry: wobble(new SphereGeometry(0.42, 14, 10), 0.04, 4, i), color: '#f4eef8', color2: '#d8cce6', glow: 0.35, position: [Math.cos(a) * 0.62, 0.62, Math.sin(a) * 0.62], scale: [1, 0.85, 1] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.25, '#a88aa0'),
+      { geometry: wobble(lathe([[1.1, 0], [1.05, 0.25], [0.85, 0.5], [0, 0.55]], 24), 0.05, 3), color: '#c8b0c4', color2: '#a890a8' },
+      ...lobes,
+      { geometry: wobble(new SphereGeometry(0.7, 20, 14), 0.05, 3), color: '#fbf6ff', color2: '#e6dcf0', glow: 0.3, position: [0, 1.05, 0], scale: [1, 1.15, 1] },
+      // Extrusion nozzle (pearl) and its glossy collar.
+      { geometry: lathe([[0.28, 0], [0.2, 0.35], [0.26, 0.55]], 14), color: RESOURCES.mucus.color, glow: 0.9, position: [0, 1.75, 0] },
+      { geometry: new TorusGeometry(1.08, 0.07, 6, 30), color: '#ffffff', glow: 0.6, position: [0, 0.3, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([
+      // The slow translucent extrusion: a pearly bead hanging from the nozzle, and the film skirt.
+      { geometry: new SphereGeometry(0.32, 14, 10), color: '#f2ecff', glow: 0.6, position: [0, 2.3, 0], scale: [1, 1.35, 1] },
+      { geometry: new SphereGeometry(1.25, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f6f2ff', glow: 0.25, position: [0, 0.05, 0], scale: [1, 0.22, 1] },
+    ]),
+  };
+}
+
+/** Defensive colony: dense low shield-shaped buds on a mat, with a protective halo ring — not a turret. */
+function defensiveColony(): MachineModel {
+  const buds: Part[] = [];
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.399;
+    const r = 0.25 + (i % 5) * 0.18;
+    buds.push({ geometry: wobble(new SphereGeometry(0.26, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0.03, 5, i), color: '#d8f0b0', color2: '#a8d088', glow: 0.35, position: [Math.cos(a) * r, 0.16, Math.sin(a) * r], scale: [1.3, 0.75, 1] });
+  }
+  return {
+    body: mergeParts([
+      ...colonyPad('#7a8a5a', '#5a6a40'),
+      ...buds,
+      // A low shield-like dome at the root (protective, not offensive).
+      { geometry: wobble(new SphereGeometry(0.62, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0.04, 3), color: '#eef6d8', color2: '#c8dca8', glow: 0.4, position: [0, 0.18, 0], scale: [1.4, 0.7, 1] },
+      { geometry: new TorusGeometry(1.15, 0.06, 6, 36), color: '#fff2b0', glow: 0.9, position: [0, 0.2, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new SphereGeometry(1.2, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f0ffe0', glow: 0.3, position: [0, 0.1, 0], scale: [1, 0.55, 1] }]),
+  };
+}
+
+/** Immune beacon: tall neural receptor; its three charge lobes are live instances (MachineViews). */
+function immuneBeacon(): MachineModel {
+  const dendrites: Part[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    dendrites.push({ geometry: new CapsuleGeometry(0.05, 0.9, 2, 5), color: '#e0c8ff', glow: 0.6, position: [Math.cos(a) * 0.35, 3.05, Math.sin(a) * 0.35], rotation: [Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.0, '#8a6a8a'),
+      { geometry: wobble(lathe([[0.55, 0], [0.42, 0.4], [0.24, 1.2], [0.2, 2.2], [0.3, 2.6], [0.42, 2.75]], 16), 0.03, 3), color: '#c8a8d8', color2: '#9a7ab8', glow: 0.3 },
+      { geometry: new TorusGeometry(0.62, 0.06, 6, 24), color: '#d8c0f0', glow: 0.5, position: [0, 2.55, 0], rotation: [Math.PI / 2, 0, 0] },
+      ...dendrites,
+      { geometry: new SphereGeometry(0.18, 10, 8), color: '#ffffff', glow: 1, position: [0, 3.25, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.5, 16, 10), color: '#efe0ff', glow: 0.4, position: [0, 2.95, 0], scale: [1, 0.7, 1] }]),
+  };
+}
+
+/** Relief outlet: a low gilled drain over its outlet channel. */
+function reliefOutlet(): MachineModel {
+  const gills: Part[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    gills.push({ geometry: new TorusGeometry(0.5, 0.06, 4, 10, Math.PI * 0.7), color: '#a08070', color2: '#806050', glow: 0.2, position: [Math.cos(a) * 0.55, 0.45, Math.sin(a) * 0.55], rotation: [Math.PI / 2, 0, a] });
+  }
+  return {
+    body: mergeParts([
+      { geometry: wobble(lathe([[0.9, 0], [0.86, 0.3], [0.66, 0.6], [0.42, 0.66], [0.3, 0.2], [0.0, 0.05]], 24), 0.04, 3), color: '#8a6a5e', color2: '#6a4e46' },
+      ...gills,
+      { geometry: new TorusGeometry(0.44, 0.07, 6, 22), color: '#ffb07a', glow: 0.8, position: [0, 0.66, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new CircleGeometry(0.36, 20).rotateX(-Math.PI / 2), color: '#1a1014', glow: 0, position: [0, 0.3, 0] }]),
+  };
+}
+
+/** Mucus repair socket: a raw damaged-tissue cup with a pearl rim that the film spreads from. */
+function mucusSocket(): MachineModel {
+  const nubs: Part[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    nubs.push({ geometry: new SphereGeometry(0.1, 8, 6), color: '#f2ecff', glow: 0.7, position: [Math.cos(a) * 0.68, 0.26, Math.sin(a) * 0.68] });
+  }
+  return {
+    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.3], [0.25, 0.1], [0.0, 0.06]], 22), color: '#9a5a7a', color2: '#7a3e5c' }, ...nubs]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.45, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f6f2ff', glow: 0.5, position: [0, 0.06, 0], scale: [1, 0.4, 1] }]),
+  };
+}
+
 /** Aperture ring for valves and vents: scaled per instance by actual openness (spec §12.2). */
 export function apertureGeometry(): BufferGeometry {
   return mergeParts([{ geometry: new TorusGeometry(0.3, 0.09, 8, 20), color: '#ffffff', glow: 0.7 }]);
 }
 
 export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
+  mucusGland,
+  defensiveColony,
+  immuneBeacon,
+  reliefOutlet,
+  mucusSocket,
   fermenter,
   enzymeGland,
   gasVent,

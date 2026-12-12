@@ -121,13 +121,13 @@ function tissueParts(): Part[] {
     const b = rampBox(r);
     parts.push({ geometry: new RoundedBoxGeometry(b.size[0], b.size[1], b.size[2], 2, 0.12), color: '#664468', color2: '#4a6e6a', position: [...b.position], rotation: [b.pitch, b.yaw, 0] });
   }
-  // Corridor floor joins the villus east tube; the south (distal) tease tunnel and its end membrane.
-  const tube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1.5, 24, 4, true);
+  // The first stretch of the south corridor (the distal view draws the rest down to its mouth).
+  const tube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, 4.5, 24, 2, true);
   tube.rotateX(Math.PI / 2);
-  parts.push({ geometry: flipFaces(tube), color: '#5e3a5a', color2: '#432846', glow: 0.5, position: [cx, g.center[1] - 0.4, cz + R + g.tunnelDepth / 2] });
-  const endCap = new CircleGeometry(g.tunnelHalfWidth + 0.7, 24);
-  endCap.rotateY(Math.PI);
-  parts.push({ geometry: endCap, color: '#3a2440', color2: '#2a1830', glow: 0.6, position: [cx, g.center[1] - 0.4, cz + R + g.tunnelDepth + 0.6] });
+  parts.push({ geometry: flipFaces(tube), color: '#5e3a5a', color2: '#432846', glow: 0.5, position: [cx, g.center[1] - 0.4, cz + R + 2.25] });
+  const sfloor = new PlaneGeometry(g.tunnelHalfWidth * 2 + 1.6, 5, 2, 2);
+  sfloor.rotateX(-Math.PI / 2);
+  parts.push({ geometry: sfloor, color: '#5a3452', color2: '#46284a', position: [cx, 0.005, cz + R + 2] });
   // Central fermentation chamber: a ribbed, muscular plinth that carries the translucent dome.
   parts.push({ geometry: wobble(lathe([[ch.radius + 0.8, 0], [ch.radius + 0.6, 0.6], [ch.radius + 0.1, 1.2], [ch.radius - 0.2, 1.35], [0, 1.3]], 48), 0.08, 2.2), color: '#8e5a52', color2: '#6a4040', glow: 0.25, position: [ch.center[0], 0, ch.center[2]] });
   for (let i = 0; i < 12; i++) {

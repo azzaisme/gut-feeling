@@ -8,6 +8,9 @@ import { MembraneViews } from '../render/MembraneViews';
 import { buildNicheView, type NicheView } from '../render/NicheScene';
 import { buildVillusView, type VillusView } from '../render/VillusScene';
 import { buildBasinView, type BasinView } from '../render/BasinScene';
+import { buildDistalView, type DistalView } from '../render/DistalScene';
+import { PathogenViews } from '../render/PathogenViews';
+import { DISTAL } from '../data/distal';
 import { PERISTALSIS } from '../render/Materials';
 import { VILLUS } from '../data/villus';
 import { BASIN } from '../data/basin';
@@ -62,10 +65,12 @@ const _lookTarget = new Vector3(0, 1.2, -5);
 const FOG_NICHE = new Color('#3d1d28');
 const FOG_VILLUS = new Color('#3a2230');
 const FOG_BASIN = new Color('#26182c');
+const FOG_DISTAL = new Color('#2c1826');
 const _fogTarget = new Color();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
 const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
 const PORTAL_VB = new Sphere(new Vector3(BASIN.boundaryX, 3.2, 0), 5.5);
+const PORTAL_BD = new Sphere(new Vector3(BASIN.center[0], 3.2, DISTAL.boundaryZ), 5.5);
 const PORTAL_RANGE = 40;
 const _frustum = new Frustum();
 const _proj = new Matrix4();
@@ -82,6 +87,8 @@ export class GameApp {
   private world: NicheView | null = null;
   private villus: VillusView | null = null;
   private basin: BasinView | null = null;
+  private distal: DistalView | null = null;
+  private pathogenViews: PathogenViews | null = null;
   /** Regions drawn this frame (spec §15.4 region visibility culling). */
   private readonly visibleRegions = new Set<string>(['niche']);
   private visibleKey = 'niche';
@@ -91,6 +98,8 @@ export class GameApp {
   private readonly catalogue: Catalogue;
   private readonly inspector: Inspector;
   private collisionKey = '';
+  /** Beacon selected for map targeting (spec §9.2). */
+  private mapBeacon: string | null = null;
   private readonly journal: NeuralLog;
   private readonly map: RegionMap;
   private menuState: WorldState = createNewGame('menu');
@@ -201,6 +210,17 @@ export class GameApp {
       onSetReserve: (id, reserve) => this.panelCommand({ type: 'SetMachineConfig', id, reserve }),
       onSetSplit: (id, ratio, overflow) => this.panelCommand({ type: 'SetMachineConfig', id, ...(ratio !== undefined ? { ratio } : {}), ...(overflow !== undefined ? { overflow } : {}) }),
       onSetValve: (id, patch) => this.panelCommand({ type: 'SetMachineConfig', id, ...patch }),
+      onSendOrder: (beacon, patch) => {
+        this.panelCommand({ type: 'SendImmuneOrder', beacon, patch });
+      },
+      onPickOnMap: (beacon) => {
+        const s = this.session;
+        if (!s) return;
+        this.inspector.close();
+        this.mapBeacon = beacon;
+        const f = s.controller.getFeet(new Vector3());
+        this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw, beacon);
+      },
       onCancelStamp: (stamp) => {
         this.panelCommand({ type: 'CancelStamp', stamp });
         this.closePanel();
@@ -219,6 +239,29 @@ export class GameApp {
     this.journal = new NeuralLog(uiLayer, { onClose: () => this.closePanel() });
     this.map = new RegionMap(uiLayer, {
       onClose: () => this.closePanel(),
+      onTarget: (beacon, patch) => {
+        const s = this.session;
+        if (!s) return;
+        const r = s.gameplay.command({ type: 'SendImmuneOrder', beacon, patch }, true)[0];
+        s.gameplay.afterTicks(1, this.elapsed);
+        if (r?.ok) this.closePanel();
+        else {
+          const f = s.controller.getFeet(new Vector3());
+          this.map.render(s.sim.state, [f.x, f.z], s.controller.yaw);
+        }
+      },
+      onTravel: (node) => {
+        const s = this.session;
+        if (!s) return;
+        if (s.gameplay.travel(node)) this.closePanel();
+      },
+      onAcceptEmergency: () => {
+        const s = this.session;
+        if (!s) return;
+        s.gameplay.command({ type: 'AcceptEmergencyDispatch' }, true);
+        s.gameplay.afterTicks(1, this.elapsed);
+        this.closePanel();
+      },
       onWaypoint: (p, label) => {
         const g = this.session?.gameplay;
         if (!g) return;
@@ -274,6 +317,8 @@ export class GameApp {
       this.world = buildNicheView(renderer.preset);
       this.villus = buildVillusView(this.world.scene, this.world.uniforms, renderer.preset);
       this.basin = buildBasinView(this.world.scene, this.world.uniforms, renderer.preset);
+      this.distal = buildDistalView(this.world.scene, this.world.uniforms, renderer.preset);
+      this.pathogenViews = new PathogenViews(this.world.scene);
       this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
 
       this.screens.setBootProgress(0.55, 'Growing living machines…');
@@ -297,6 +342,8 @@ export class GameApp {
       this.toolViews.primeForWarmup(true);
       this.villus.primeForWarmup(true);
       this.basin.primeForWarmup(true);
+      this.distal.primeForWarmup(true);
+      this.pathogenViews.primeForWarmup(true);
       PERISTALSIS.amount.value = 1; // the pulse branch is uniform-driven (same program); exercise it once
       renderer.warm(this.world.scene);
       PERISTALSIS.amount.value = 0;
@@ -305,6 +352,8 @@ export class GameApp {
       this.toolViews.primeForWarmup(false);
       this.villus.primeForWarmup(false);
       this.basin.primeForWarmup(false);
+      this.distal.primeForWarmup(false);
+      this.pathogenViews.primeForWarmup(false);
       this.showMenuWorld();
 
       this.screens.setBootProgress(1, 'Ready');
@@ -348,6 +397,10 @@ export class GameApp {
     this.villus = null;
     this.basin?.dispose();
     this.basin = null;
+    this.distal?.dispose();
+    this.distal = null;
+    this.pathogenViews?.dispose();
+    this.pathogenViews = null;
     this.world?.dispose();
     this.world = null;
     this.collision.clear();
@@ -422,7 +475,7 @@ export class GameApp {
     this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
     const controller = new PlayerController(this.collision, SPAWN, NICHE.spawnYaw);
     const world = this.world;
-    if (!world || !this.villus || !this.basin || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
+    if (!world || !this.villus || !this.basin || !this.distal || !this.pathogenViews || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
     const gameplay = new Gameplay({
       sim,
       controller,
@@ -433,11 +486,13 @@ export class GameApp {
       niche: world,
       villus: this.villus,
       basin: this.basin,
+      distal: this.distal,
+      pathogens: this.pathogenViews,
       collision: this.collision,
       openCatalogue: () => this.openPanel('catalogue'),
       openInspector: (id) => this.openPanel('inspector', id),
       openJournal: () => this.openPanel('journal'),
-      openMap: () => this.openPanel('map'),
+      openMap: (beacon?: string) => this.openPanel('map', beacon),
     });
     gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     this.session = { sim, controller, gameplay };
@@ -462,13 +517,17 @@ export class GameApp {
     this.world?.sync(this.menuState);
     this.villus?.sync(this.menuState);
     this.basin?.sync(this.menuState);
+    this.distal?.sync(this.menuState);
+    this.pathogenViews?.sync(this.menuState);
     this.world?.setBuildMode(false);
     this.villus?.setBuildMode(false);
     this.basin?.setBuildMode(false);
+    this.distal?.setBuildMode(false);
     this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
   }
 
   private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map', id?: string): void {
+    this.mapBeacon = kind === 'map' ? (id ?? this.session?.gameplay.nearestBeacon() ?? null) : this.mapBeacon;
     const s = this.session;
     if (!s || !CONTROL_STATES.has(this.sm.state)) return;
     this.go('PANEL');
@@ -476,7 +535,7 @@ export class GameApp {
     else if (kind === 'journal') this.journal.open(s.sim.state);
     else if (kind === 'map') {
       const f = s.controller.getFeet(new Vector3());
-      this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw);
+      this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw, this.mapBeacon);
     } else if (id) this.inspector.open(id, s.sim.state);
   }
 
@@ -594,6 +653,7 @@ export class GameApp {
     }
     this.villus?.applyQuality(r.preset);
     this.basin?.applyQuality(r.preset);
+    this.distal?.applyQuality(r.preset);
     this.machineViews?.setDetail(r.preset.detail);
     if (this.world) {
       this.world.applyQuality(r.preset);
@@ -678,7 +738,7 @@ export class GameApp {
       // can see it through a corridor portal; machines and packets follow the same set.
       cam.updateMatrixWorld();
       this.cullRegions(world, session);
-      this.updateFog(world, cam.position.x, dt);
+      this.updateFog(world, cam.position.x, dt, cam.position.z);
       // Peristaltic pulse: visual-only tissue squeeze over the marked band (spec §12.3).
       const mods = session ? activeModifiers(session.sim.state) : null;
       const band = mods?.band ?? null;
@@ -688,6 +748,8 @@ export class GameApp {
       world.animate(this.elapsed, dt, reducedMotion);
       this.villus?.animate(this.elapsed, dt, reducedMotion);
       this.basin?.animate(this.elapsed, dt, reducedMotion);
+      this.distal?.animate(this.elapsed, dt, reducedMotion);
+      this.pathogenViews?.animate(this.elapsed, dt, reducedMotion);
       this.machineViews?.animate(dt, reducedMotion);
       this.membraneViews?.animate(this.elapsed, dt, reducedMotion);
       renderer.render(world.scene);
@@ -758,35 +820,41 @@ export class GameApp {
     // region behind it is not worth its vertices (performance beats visuals, docs/DECISIONS.md).
     const nv = p.distanceTo(PORTAL_NV.center) < PORTAL_RANGE && _frustum.intersectsSphere(PORTAL_NV);
     const vb = p.distanceTo(PORTAL_VB.center) < PORTAL_RANGE && _frustum.intersectsSphere(PORTAL_VB);
+    const bd = p.distanceTo(PORTAL_BD.center) < PORTAL_RANGE && _frustum.intersectsSphere(PORTAL_BD);
     const niche = here === 'niche' || (here === 'villus' && nv);
     const villus = here === 'villus' || (here === 'niche' && nv) || (here === 'basin' && vb);
-    const basin = here === 'basin' || (here === 'villus' && vb);
+    const basin = here === 'basin' || (here === 'villus' && vb) || (here === 'distal' && bd);
+    const distal = here === 'distal' || (here === 'basin' && bd);
     if (world.region.visible !== niche) world.region.visible = niche;
     this.villus?.setVisible(villus, p);
     this.basin?.setVisible(basin, p);
-    const key = `${niche ? 'n' : ''}${villus ? 'v' : ''}${basin ? 'b' : ''}`;
+    this.distal?.setVisible(distal, p);
+    const key = `${niche ? 'n' : ''}${villus ? 'v' : ''}${basin ? 'b' : ''}${distal ? 'd' : ''}`;
     if (key !== this.visibleKey) {
       this.visibleKey = key;
       this.visibleRegions.clear();
       if (niche) this.visibleRegions.add('niche');
       if (villus) this.visibleRegions.add('villus');
       if (basin) this.visibleRegions.add('basin');
+      if (distal) this.visibleRegions.add('distal');
       this.machineViews?.setVisibleRegions(this.visibleRegions);
       this.membraneViews?.setVisibleRegions(this.visibleRegions);
+      this.pathogenViews?.setVisibleRegions(this.visibleRegions);
       session?.gameplay.syncViews(true);
       if (!session) this.machineViews?.sync(this.menuState);
     }
   }
 
   /** Fog colour and density follow the region the camera is in (no recompiles: uniforms only). */
-  private updateFog(world: NicheView, x: number, dt: number): void {
+  private updateFog(world: NicheView, x: number, dt: number, z = 0): void {
     const fog = world.scene.fog;
     if (!(fog instanceof FogExp2)) return;
     const k = Math.max(0, Math.min(1, (x - 24) / 16));
     const kb = Math.max(0, Math.min(1, (x - 88) / 12));
-    const target = 0.018 - 0.005 * k + 0.002 * kb;
+    const kd = x > BASIN.boundaryX ? Math.max(0, Math.min(1, (z - 27) / 12)) : 0;
+    const target = 0.018 - 0.005 * k + 0.002 * kb + 0.001 * kd;
     fog.density += (target - fog.density) * Math.min(1, dt * 2 + (dt === 0 ? 1 : 0));
-    _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k).lerp(FOG_BASIN, kb);
+    _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k).lerp(FOG_BASIN, kb).lerp(FOG_DISTAL, kd);
     fog.color.lerp(_fogTarget, Math.min(1, dt * 2 + (dt === 0 ? 1 : 0)));
     const bg = world.scene.background;
     if (bg instanceof Color) bg.copy(fog.color).multiplyScalar(0.72);
@@ -901,11 +969,24 @@ export class GameApp {
           region: this.session?.gameplay.playerRegion ?? 'niche',
           unlocked: Object.values(s.regions).filter((r) => r.unlocked).map((r) => r.id),
           structures: Object.values(s.machines).map((m) => ({ id: m.id, defId: m.defId, region: m.region, resource: m.settings.resource, mature: m.maturation >= 1, gifted: m.gifted, status: m.status.code, statusResource: m.status.resource, open: m.settings.open, stamp: m.stamp })),
-          pressure: { niche: s.regions.niche.pressure, villus: s.regions.villus.pressure, basin: s.regions.basin.pressure },
+          pressure: { niche: s.regions.niche.pressure, villus: s.regions.villus.pressure, basin: s.regions.basin.pressure, distal: s.regions.distal.pressure },
           event: s.host.event ? { id: s.host.event.id, phase: s.host.event.phase } : null,
           results: s.host.results.map((r) => ({ id: r.id, success: r.success })),
           villusVisible: this.villus?.group.visible ?? false,
           basinVisible: this.basin?.group.visible ?? false,
+          distalVisible: this.distal?.group.visible ?? false,
+          patches: s.patches.map((p) => ({ id: p.id, region: p.region, kind: p.kind, strength: p.strength, coated: p.coated > 0 })),
+          orders: s.immune.orders.map((o) => ({ id: o.id, beacon: o.beacon, patch: o.patch, region: o.region, phase: o.phase, eta: o.eta, t: o.t, removed: o.removed, emergency: o.emergency })),
+          beacons: Object.values(s.machines).filter((m) => m.beacon).map((m) => ({ id: m.id, region: m.region, charge: m.beacon!.charge, cooldown: m.beacon!.cooldown, gifted: m.gifted })),
+          pathogenViews: this.pathogenViews?.stats ?? null,
+          discoveredNodes: s.progress.discoveredNodes.slice(),
+          regions: Object.fromEntries(Object.values(s.regions).map((r) => [r.id, { B: r.barrier, P: r.pathogen, H: r.hydration, G: r.pressure, R: r.recovery }])),
+          offer: s.immune.offer,
+          consumed: { enzyme: s.ledger.consumed.enzyme ?? 0, sugar: s.ledger.consumed.sugar ?? 0 },
+          ordersDispatched: s.stats.ordersDispatched,
+          ordersCompleted: s.immune.completed,
+          inspectorOpen: this.inspector.isOpen,
+          mapOpen: this.map.isOpen,
           drawnMachines: this.machineViews?.drawnMachines ?? 0,
           diagnosticsOpen: this.session?.gameplay.diagnosticsOpen ?? false,
           blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, machines: b.machines.length, links: b.links.length })),

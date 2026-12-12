@@ -9,7 +9,12 @@ import { HOST } from '../data/balance';
 import { EVENTS } from '../data/events';
 import { MACHINES } from '../data/machines';
 import { REGIONS } from '../data/regions';
-import { GAS_POCKETS, INFLOW_SITES, REGION_MAP } from '../data/world';
+import { GAS_POCKETS, INFLOW_SITES, OUTLET_SOCKETS, REGION_MAP, TRAVEL_NODES } from '../data/world';
+import { DISTAL } from '../data/distal';
+import { PATHOGENS } from '../data/balance';
+import { previewOrder } from '../sim/Immunity';
+import { travelProblem } from '../sim/Commands';
+import { PATCH_KIND_NAME } from './Inspector';
 import { topBottlenecks } from '../sim/Diagnostics';
 import { quietSupply, seepsIn, intakeSites } from '../sim/HostDirector';
 import { globalHealth } from '../sim/Progression';
@@ -19,6 +24,12 @@ import { button, el } from './dom';
 
 export interface RegionMapCallbacks {
   onClose(): void;
+  /** With a beacon selected: send an immune order at a patch (spec §9.2 “choose a marked patch in map”). */
+  onTarget?(beaconId: string, patchId: string): void;
+  /** Fast travel to a discovered node (spec §5). */
+  onTravel?(nodeId: string): void;
+  /** Accept the director-assisted emergency dispatch (safety net). */
+  onAcceptEmergency?(): void;
   /** Set a waypoint beacon at a world position (bottleneck list, spec §10). */
   onWaypoint?(position: [number, number, number], label: string): void;
 }
@@ -52,8 +63,12 @@ export class RegionMap {
     return !this.root.hidden;
   }
 
-  open(state: Readonly<WorldState>, player: [number, number], yaw: number): void {
+  /** Beacon selected for map targeting (opened from the inspector or with a beacon in reach). */
+  targetBeacon: string | null = null;
+
+  open(state: Readonly<WorldState>, player: [number, number], yaw: number, targetBeacon: string | null = null): void {
     this.root.hidden = false;
+    this.targetBeacon = targetBeacon;
     this.render(state, player, yaw);
     this.root.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }
@@ -64,11 +79,17 @@ export class RegionMap {
 
   render(s: Readonly<WorldState>, player: [number, number], yaw: number): void {
     const st = s as WorldState;
-    // World x −30…160, z −32…88 → SVG (niche, villus, basin and the distal colon to the south).
-    const minX = -30, minZ = -32, w = 190, h = 120;
+    // World x −30…160, z −32…118 → SVG (niche, villus, basin, the distal colon and the Waste Outlet).
+    const minX = -30, minZ = -32, w = 190, h = 150;
     const root = svg('svg', { viewBox: `${minX} ${minZ} ${w} ${h}`, class: 'map-svg', role: 'img', 'aria-label': 'Map of the regions' });
     root.append(
-      svg('defs', {}, svg('pattern', { id: 'hatch', width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('line', { x1: 0, y1: 0, x2: 0, y2: 4, stroke: '#9a7a8a', 'stroke-width': 1.2 }))),
+      svg(
+        'defs',
+        {},
+        svg('pattern', { id: 'hatch', width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('line', { x1: 0, y1: 0, x2: 0, y2: 4, stroke: '#9a7a8a', 'stroke-width': 1.2 })),
+        // Hatched danger fill for pathogen patches (spec §9.3: hatched danger + orange spore icon).
+        svg('pattern', { id: 'danger', width: 1.6, height: 1.6, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(-45)' }, svg('rect', { width: 1.6, height: 1.6, fill: 'rgba(120,40,30,0.35)' }), svg('line', { x1: 0, y1: 0, x2: 0, y2: 1.6, stroke: '#ff8a3a', 'stroke-width': 0.6 })),
+      ),
     );
     // Routes between regions (open = solid, sealed = dashed).
     const route = (x1: number, x2: number, open: boolean) => root.append(svg('line', { x1, y1: 0, x2, y2: 0, stroke: open ? '#ffd2a0' : '#7a5a6a', 'stroke-width': 5, 'stroke-dasharray': open ? '0' : '3 2', 'stroke-linecap': 'round' }));
@@ -76,6 +97,15 @@ export class RegionMap {
     route(REGION_MAP.villus.center[0] + REGION_MAP.villus.radius - 1, REGION_MAP.basin.center[0] - REGION_MAP.basin.radius + 1, s.progress.openGates.includes('villus-east'));
     const south = s.progress.openGates.includes('basin-south');
     root.append(svg('line', { x1: REGION_MAP.basin.center[0], y1: REGION_MAP.basin.center[1] + REGION_MAP.basin.radius - 1, x2: REGION_MAP.distal.center[0], y2: REGION_MAP.distal.center[1] - REGION_MAP.distal.radius + 1, stroke: south ? '#ffd2a0' : '#7a5a6a', 'stroke-width': 5, 'stroke-dasharray': south ? '0' : '3 2', 'stroke-linecap': 'round' }));
+    // The Waste Outlet alcove beyond the distal colon's south mouth.
+    if (s.regions.distal.unlocked) {
+      const o = DISTAL.outlet;
+      root.append(svg('line', { x1: o.center[0], y1: DISTAL.center[2] + DISTAL.radius - 1, x2: o.center[0], y2: o.center[2] - o.radius + 1, stroke: '#ffd2a0', 'stroke-width': 4, 'stroke-linecap': 'round' }));
+      root.append(svg('circle', { cx: o.center[0], cy: o.center[2], r: o.radius, fill: '#4e3a3a', stroke: '#c8a08a', 'stroke-width': 0.6 }));
+      root.append(svg('text', { x: o.center[0], y: o.center[2] + o.radius + 4, 'text-anchor': 'middle', class: 'map-label' }, 'Waste Outlet · Point of No Return'));
+      root.append(svg('text', { x: o.drain[0], y: o.drain[2] + 1.2, 'text-anchor': 'middle', class: 'map-label' }, '⇣ drain'));
+      for (const os of OUTLET_SOCKETS) if (s.regions[os.region].unlocked) root.append(svg('rect', { x: os.position[0] - 0.9, y: os.position[2] - 0.9, width: 1.8, height: 1.8, fill: 'none', stroke: '#c8a08a', 'stroke-width': 0.5, 'data-outlet': os.id }));
+    }
     for (const id of REGION_IDS) {
       const m = REGION_MAP[id];
       const r = s.regions[id];
@@ -103,9 +133,30 @@ export class RegionMap {
       if (!s.regions[pk.region].unlocked) continue;
       root.append(svg('circle', { cx: pk.position[0], cy: pk.position[2], r: 1.4, fill: 'none', stroke: '#7dffc8', 'stroke-width': 0.6, 'data-pocket': pk.id }));
     }
+    // Defensive colonies' reach (10 m) — where patches are being crowded out.
+    for (const m of Object.values(s.machines)) {
+      if (m.colony?.guild !== 'defensive' || !s.regions[m.region].unlocked) continue;
+      root.append(svg('circle', { cx: m.position[0], cy: m.position[2], r: PATHOGENS.defenceRadius, fill: 'none', stroke: '#b8f0a0', 'stroke-width': 0.4, 'stroke-dasharray': '1.5 1' }));
+    }
+    // Pathogen patches: hatched danger discs sized by strength, orange spore icon; clickable to
+    // target with a selected beacon (spec §9.2/§9.3).
+    const beacon = this.targetBeacon ? s.machines[this.targetBeacon] : undefined;
     for (const p of s.patches) {
       if (!s.regions[p.region].unlocked) continue;
-      root.append(svg('text', { x: p.position[0], y: p.position[2] + 1.2, 'text-anchor': 'middle', class: 'map-patch' }, '✹'));
+      const r = 1.2 + Math.sqrt(p.strength) * 0.35;
+      const g = svg('g', { class: beacon ? 'map-patch-btn' : '', 'data-patch': p.id, role: beacon ? 'button' : 'img', 'aria-label': `${PATCH_KIND_NAME[p.kind]} strength ${Math.round(p.strength)}` });
+      g.append(svg('circle', { cx: p.position[0], cy: p.position[2], r, fill: 'url(#danger)', stroke: p.coated > 0 ? '#f2ecff' : '#ff8a3a', 'stroke-width': p.coated > 0 ? 0.6 : 0.35 }));
+      g.append(svg('text', { x: p.position[0], y: p.position[2] + 1.2, 'text-anchor': 'middle', class: 'map-patch' }, '✹'));
+      if (beacon) g.addEventListener('click', () => this.cb.onTarget?.(beacon.id, p.id));
+      root.append(g);
+    }
+    // Active immune orders: the path the cells take.
+    for (const o of s.immune.orders) root.append(svg('polyline', { points: o.path.map((q) => `${q[0]},${q[2]}`).join(' '), fill: 'none', stroke: '#fff4e0', 'stroke-width': 0.6, 'stroke-dasharray': '1 0.8' }));
+    // Fast-travel nodes (discovered: filled; undiscovered in open regions: hollow).
+    for (const n of TRAVEL_NODES) {
+      if (!s.regions[n.region].unlocked) continue;
+      const found = s.progress.discoveredNodes.includes(n.id);
+      root.append(svg('circle', { cx: n.position[0], cy: n.position[2], r: 1.5, fill: found ? '#9fe8ff' : 'none', stroke: '#9fe8ff', 'stroke-width': 0.5, 'data-node': n.id }));
     }
     // Player arrow.
     const [px, pz] = player;
@@ -161,9 +212,37 @@ export class RegionMap {
       list.append(el('li', {}, `${b.name} — ${REGIONS[b.region].name} · blocked ${Math.round(b.blockedSeconds)} s · ${b.now} `, go));
     }
     if (bn.length === 0) list.append(el('li', {}, 'Nothing has been blocked yet.'));
+    // Immune targeting list (with a beacon selected) and fast travel.
+    const targeting = el('div', { id: 'map-targeting' });
+    if (beacon) {
+      targeting.append(el('h3', {}, `Immune support from ${MACHINES[beacon.defId]?.name ?? 'beacon'} — click a ✹ patch or pick below`));
+      const tl = el('ul', { class: 'insp-targets' });
+      for (const p of s.patches.filter((x) => s.regions[x.region].unlocked).sort((a, b) => b.strength - a.strength).slice(0, 10)) {
+        const pv = previewOrder(st, beacon.id, p.id);
+        const b = button(pv.ok ? 'Send' : 'Unavailable', () => this.cb.onTarget?.(beacon.id, p.id), { class: 'btn btn-mini', 'data-patch': p.id, title: pv.reason });
+        if (!pv.ok) b.setAttribute('aria-disabled', 'true');
+        tl.append(el('li', {}, el('span', {}, `✹ ${PATCH_KIND_NAME[p.kind]} · ${REGIONS[p.region].name} · ${Math.round(p.strength)} — ${pv.reason}`), b));
+      }
+      targeting.append(tl);
+    }
+    if (s.immune.offer) {
+      const off = s.immune.offer;
+      targeting.append(el('p', { class: 'hud-emergency-inline' }, `Safety net: the director offers a free, weaker emergency dispatch (−15 on one patch) in the ${REGIONS[off.region].name}. `, button('Accept emergency dispatch', () => this.cb.onAcceptEmergency?.(), { class: 'btn btn-mini', id: 'btn-map-emergency' })));
+    }
+    const travel = el('ul', { class: 'insp-targets', id: 'map-travel' });
+    for (const n of TRAVEL_NODES) {
+      if (!s.regions[n.region].unlocked) continue;
+      const why = travelProblem(st, n.id);
+      const b = button(why ? 'Not yet' : 'Travel', () => this.cb.onTravel?.(n.id), { class: 'btn btn-mini', 'data-node': n.id, title: why ?? `Fast travel to ${n.label}` });
+      if (why) b.setAttribute('aria-disabled', 'true');
+      travel.append(el('li', {}, el('span', {}, `${n.label}${why ? ` — ${why}` : ''}`), b));
+    }
     this.body.replaceChildren(
       root,
-      el('p', { class: 'fineprint' }, `Global health ${Math.round(globalHealth(s))} (mean recovery of open regions). Diamonds: collectors · rings: empty collector sites · teal rings: bubble pools (gas-vent pockets) · ✹ pathogen patches · circled: bottlenecks · hatched: locked. Recovery R ▲ rising ▼ falling.`),
+      targeting,
+      el('h3', {}, 'Fast travel (landing nodes found on foot)'),
+      travel,
+      el('p', { class: 'fineprint' }, `Global health ${Math.round(globalHealth(s))} (mean recovery of open regions). Diamonds: collectors · rings: empty collector sites · teal rings: bubble pools (gas-vent pockets) · ✹ hatched orange discs: pathogen patches (size = strength, pearl rim = mucus-coated) · dashed green rings: defensive colony reach · blue dots: landing nodes · circled: bottlenecks · hatched grey: locked. Recovery R ▲ rising ▼ falling.`),
       table,
       el('h3', {}, 'Top bottlenecks (time blocked)'),
       list,

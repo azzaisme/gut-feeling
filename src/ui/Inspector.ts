@@ -12,6 +12,12 @@ import { poolResource } from '../sim/Pools';
 import type { ResourceId } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import { recipeText } from './Catalogue';
+import { REGIONS } from '../data/regions';
+import { IMMUNITY, PATHOGENS } from '../data/balance';
+import { previewOrder } from '../sim/Immunity';
+import { defenceOn } from '../sim/Pathogens';
+
+export const PATCH_KIND_NAME: Record<string, string> = { opportunist: 'Opportunist blob', filament: 'Invasive filaments', biofilm: 'Resilient biofilm island' };
 import { statusClass, statusSentence } from './StatusText';
 import { button, el } from './dom';
 
@@ -25,6 +31,10 @@ export interface InspectorCallbacks {
   /** Valve / vent configuration (open, rate cap, priority, threshold mode). */
   onSetValve?(id: string, patch: { open?: boolean; rateCap?: number; priority?: 'normal' | 'high'; mode?: 'manual' | 'above' | 'below'; threshold?: number }): void;
   onCancelStamp?(stamp: string): void;
+  /** Immune beacon: send an order at a patch (validated by the sim before any charge is debited). */
+  onSendOrder?(beaconId: string, patchId: string): void;
+  /** Immune beacon: pick the target on the map instead. */
+  onPickOnMap?(beaconId: string): void;
   onRepair(id: string): void;
   onDemolish(id: string): void;
   onPin(id: string | null): void;
@@ -37,6 +47,12 @@ export class Inspector {
   private readonly title: HTMLElement;
   machineId: string | null = null;
   private confirmDemolish = false;
+
+  /** Public alias of the callbacks for the beacon section helper. */
+  get cbRef(): InspectorCallbacks {
+    return this.cb;
+  }
+  declare beaconSection: (s: Readonly<WorldState>, id: string) => HTMLElement[];
 
   constructor(parent: HTMLElement, private readonly cb: InspectorCallbacks) {
     this.title = el('h2', {});
@@ -179,6 +195,11 @@ export class Inspector {
       th.addEventListener('change', () => this.cb.onSetValve?.(m.id, { threshold: Number(th.value) }));
       parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Mode'), mode), el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Threshold'), el('span', { class: 'range' }, th, thOut), el('small', {}, 'Watches the buffer that feeds the valve (1-unit hysteresis), e.g. divert gas to a vent above 6.')));
     }
+    if (def.beacon && m.beacon) parts.push(...this.beaconSection(s, m.id));
+    if (m.colony?.guild === 'defensive') {
+      const near = s.patches.filter((p) => p.region === m.region && Math.hypot(p.position[0] - m.position[0], p.position[2] - m.position[2]) <= PATHOGENS.defenceRadius);
+      parts.push(el('p', { id: 'insp-defence' }, near.length ? `Within ${PATHOGENS.defenceRadius} m: ${near.map((p) => `${PATCH_KIND_NAME[p.kind]} ${Math.round(p.strength)} (−${defenceOn(s, p).rate.toFixed(2)}/s from all colonies)`).join(' · ')}${m.colony.feed < 0.5 ? ' — not suppressing: needs ≥ 50 % feed' : ''}` : `No pathogen patch within ${PATHOGENS.defenceRadius} m of this colony’s root.`));
+    }
     // Actions.
     const actions = el('div', { class: 'menu-row' });
     if (m.stamp && !m.fixed) {
@@ -210,6 +231,30 @@ export class Inspector {
     this.body.replaceChildren(...parts);
   }
 }
+
+/** Charge, cooldown, live orders and the target list with ETA and expected reduction. */
+Inspector.prototype.beaconSection = function (this: Inspector, s: Readonly<WorldState>, id: string): HTMLElement[] {
+  const m = s.machines[id]!;
+  const b = m.beacon!;
+  const out: HTMLElement[] = [];
+  const dots = el('span', { class: 'beacon-charge', 'aria-hidden': 'true' }, ...[0, 1, 2].map((k) => el('i', { class: b.charge >= (k + 1) * 33.33 - 0.01 ? 'lit' : '' })));
+  out.push(el('p', { id: 'insp-beacon-charge' }, dots, ` Charge ${Math.floor(b.charge)}% ${b.charge >= IMMUNITY.orderCost - 1e-9 ? '(ready)' : '— feed Enzyme + Sugar'}${b.cooldown > 0 ? ` · cooling down ${Math.ceil(b.cooldown)} s` : ''}`));
+  const live = s.immune.orders.filter((o) => o.beacon === id);
+  for (const o of live) out.push(el('p', { class: 'fineprint' }, `Order in the ${REGIONS[o.region].name}: ${o.phase === 'travel' ? `cells arriving in ${Math.max(0, o.eta - o.t).toFixed(1)} s` : o.phase === 'suppress' ? `surrounding the patch (−${o.removed.toFixed(0)} so far)` : 'retracting'}`));
+  const patches = s.patches.filter((p) => s.regions[p.region].unlocked).slice().sort((a, c) => (a.region === m.region ? 0 : 1) - (c.region === m.region ? 0 : 1) || c.strength - a.strength);
+  const list = el('ul', { class: 'insp-targets', id: 'insp-targets' });
+  for (const p of patches.slice(0, 10)) {
+    const pv = previewOrder(s as WorldState, id, p.id);
+    const btn = button(pv.ok ? 'Send immune support' : 'Unavailable', () => this.cbRef.onSendOrder?.(id, p.id), { class: 'btn btn-mini', 'data-patch': p.id, title: pv.reason });
+    if (!pv.ok) btn.setAttribute('aria-disabled', 'true');
+    list.append(el('li', {}, el('span', {}, `✹ ${PATCH_KIND_NAME[p.kind]} · ${REGIONS[p.region].name} · strength ${Math.round(p.strength)}${p.coated > 0 ? ' · mucus-coated' : ''} — ${pv.ok ? pv.reason : pv.reason}`), btn));
+  }
+  if (!patches.length) list.append(el('li', {}, 'No pathogen patches in the open regions.'));
+  out.push(el('h3', {}, 'Mark a patch for immune support'), list);
+  out.push(button('Choose on the map (M)', () => this.cbRef.onPickOnMap?.(id), { class: 'btn', id: 'btn-insp-pick-map' }));
+  out.push(el('p', { class: 'fineprint' }, `An order costs ${IMMUNITY.orderCost} charge: 3 white blood cells, −${IMMUNITY.suppressRate}/s for up to ${IMMUNITY.suppressSeconds} s. Cooldown ${IMMUNITY.cooldown} s; one order per region, ${IMMUNITY.globalCap} at once. Patches grow back unless the barrier heals.`));
+  return out;
+};
 
 /** One-line compact summary for the pinned inspector. */
 export function compactSummary(s: Readonly<WorldState>, id: string): string | null {

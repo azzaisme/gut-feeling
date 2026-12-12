@@ -12,6 +12,13 @@ import { snap } from '../player/BuildTool';
 import { planBlueprint, settingsPatchFor, type ConfigPatch } from '../sim/Commands';
 import { diagnoseRegion, topBottlenecks } from '../sim/Diagnostics';
 import type { BasinView } from '../render/BasinScene';
+import type { DistalView } from '../render/DistalScene';
+import type { PathogenViews } from '../render/PathogenViews';
+import { DISTAL } from '../data/distal';
+import { REGIONS } from '../data/regions';
+import { ECONOMY as ECO } from '../data/balance';
+import { ACID_ZONES, TRAVEL_NODES, inAcidZone } from '../data/world';
+import { acidFlooded } from '../sim/Environment';
 import { suitabilityOf } from '../sim/Entities';
 import { RESOURCES } from '../data/resources';
 import { NICHE } from '../data/niche';
@@ -60,11 +67,13 @@ export interface GameplayDeps {
   niche: NicheView;
   villus: VillusView;
   basin: BasinView;
+  distal: DistalView;
+  pathogens: PathogenViews;
   collision: CollisionWorld;
   openCatalogue(): void;
   openInspector(id: string): void;
   openJournal(): void;
-  openMap(): void;
+  openMap(beacon?: string): void;
 }
 
 const _eye = new Vector3();
@@ -78,6 +87,9 @@ const COMMAND_LABEL: Record<string, string> = {
   DemolishMachine: 'Dismantled — Biomass refunded',
   Undo: 'Undone',
   SetMachineConfig: 'Settings changed',
+  SendImmuneOrder: 'Immune support dispatched — white blood cells on their way',
+  AcceptEmergencyDispatch: 'Emergency dispatch accepted (director-assisted safety net)',
+  FastTravel: 'Travelled',
   Repair: 'Repaired',
   SaveBlueprint: 'Blueprint saved',
   ApplyBlueprint: 'Blueprint stamped — germinating',
@@ -114,6 +126,11 @@ export class Gameplay {
   /** Waypoint set from the map (bottleneck list): the beacon points there until reached. */
   waypoint: Vec3 | null = null;
   private diagTimer = 0;
+  /** Beacon last inspected or aimed at (map targeting, spec §9.2). */
+  private lastBeacon: string | null = null;
+  /** Acid exposure (spec §5): seconds spent in a flooded zone, and nodes already reported. */
+  private acidFor = 0;
+  private nodeCheck = 0;
 
   constructor(readonly d: GameplayDeps) {
     d.membranes.reset();
@@ -142,6 +159,8 @@ export class Gameplay {
 
   private flushResults(): void {
     for (const r of this.d.sim.drainResults()) {
+      // Node discovery is silent (footChecks announces a newly found node itself).
+      if (r.type === 'DiscoverNode') continue;
       if (r.ok) {
         let label = COMMAND_LABEL[r.type] ?? r.type;
         if (r.type === 'PlaceMachine' && r.entity) {
@@ -168,6 +187,8 @@ export class Gameplay {
     this.d.niche.sync(s);
     this.d.villus.sync(s);
     this.d.basin.sync(s);
+    this.d.distal.sync(s);
+    this.d.pathogens.sync(s);
     const gates = s.progress.openGates.join(',');
     if (gates !== this.gatesApplied) {
       this.gatesApplied = gates;
@@ -220,6 +241,7 @@ export class Gameplay {
     this.d.niche.setBuildMode(mode === 'build' || mode === 'blueprint');
     this.d.villus.setBuildMode(mode === 'build' || mode === 'blueprint');
     this.d.basin.setBuildMode(mode === 'build' || mode === 'blueprint');
+    this.d.distal.setBuildMode(mode === 'build' || mode === 'blueprint');
     this.d.tools.hideAll();
   }
 
@@ -233,6 +255,76 @@ export class Gameplay {
 
   setWaypoint(p: Vec3 | null): void {
     this.waypoint = p;
+  }
+
+  /** The beacon map targeting uses: aimed, else last inspected, else the nearest in this region. */
+  nearestBeacon(): string | null {
+    const s = this.state;
+    const aimed = this.aim.kind === 'machine' || this.aim.kind === 'port' ? s.machines[this.aim.machineId] : undefined;
+    if (aimed?.beacon) return aimed.id;
+    if (this.lastBeacon && s.machines[this.lastBeacon]) return this.lastBeacon;
+    const f = this.d.controller.getFeet(_feet);
+    let best: string | null = null;
+    let bd = Infinity;
+    for (const m of Object.values(s.machines)) {
+      if (!m.beacon) continue;
+      const d = Math.hypot(m.position[0] - f.x, m.position[2] - f.z);
+      if (d < bd) {
+        bd = d;
+        best = m.id;
+      }
+    }
+    return best;
+  }
+
+  /** Fast travel (spec §5): validated by the sim, then the controller moves; never into a locked region. */
+  travel(nodeId: string): boolean {
+    const r = this.command({ type: 'FastTravel', node: nodeId }, true)[0];
+    if (!r?.ok) return false;
+    const n = TRAVEL_NODES.find((x) => x.id === nodeId);
+    if (!n) return false;
+    this.d.controller.teleport(new Vector3(n.position[0], n.position[1], n.position[2]), n.yaw);
+    this.d.hud.showToast(`Travelled to ${n.label}`, false, this.realTime);
+    return true;
+  }
+
+  /** Where the player stands, for the HUD (the Waste Outlet is part of the distal colon). */
+  placeLabel(): string | null {
+    const f = this.d.controller.getFeet(_feet);
+    if (this.playerRegion === 'distal' && f.z > DISTAL.outlet.corridor.z0) return 'Waste Outlet · Point of No Return';
+    return null;
+  }
+
+  /** Nodes are discovered on foot; acid exposure returns the player to the last safe node (spec §5). */
+  private footChecks(dt: number, seconds: number): void {
+    const s = this.state;
+    const f = this.d.controller.getFeet(_feet);
+    this.nodeCheck += dt;
+    if (this.nodeCheck >= 0.5) {
+      this.nodeCheck = 0;
+      for (const n of TRAVEL_NODES) {
+        if (!s.regions[n.region].unlocked) continue;
+        if (Math.hypot(f.x - n.position[0], f.z - n.position[2]) > ECO.nodeRadius) continue;
+        const known = s.progress.discoveredNodes.includes(n.id);
+        if (!known || s.progress.lastSafeNode !== n.id) {
+          this.command({ type: 'DiscoverNode', node: n.id });
+          if (!known) this.d.hud.showToast(`Landing node found: ${n.label} — fast travel from the map (M)`, false, seconds);
+        }
+      }
+    }
+    const zone = ACID_ZONES.find((z) => inAcidZone(z, f.x, f.z) && acidFlooded(s, z));
+    if (!zone) {
+      this.acidFor = 0;
+      return;
+    }
+    this.acidFor += dt;
+    this.d.hud.setPrompt(`⚠ Acid flood: the ${zone.label} — step out now`, 'You will be carried back to the last safe landing node; nothing is lost', 'bad');
+    if (this.acidFor >= 1.5) {
+      this.acidFor = 0;
+      const node = TRAVEL_NODES.find((n) => n.id === s.progress.lastSafeNode && s.regions[n.region].unlocked) ?? TRAVEL_NODES[0]!;
+      this.d.controller.teleport(new Vector3(node.position[0], node.position[1], node.position[2]), node.yaw);
+      this.d.hud.showToast(`Acid exposure — carried back to ${node.label}. Nothing was lost.`, true, seconds);
+    }
   }
 
   selectSlot(i: number): void {
@@ -294,6 +386,7 @@ export class Gameplay {
       this.d.openMap();
       return;
     }
+    if (input.wasPressed('emergency') && s.immune.offer) this.command({ type: 'AcceptEmergencyDispatch' });
 
     this.aim = resolveAim(s, _eye, _dir, this.d.collision, this.d.membranes.linkSamples(), {
       preferPorts: this.mode === 'link' || this.mode === 'none',
@@ -324,6 +417,7 @@ export class Gameplay {
     if (input.wasPressed('interact')) {
       const id = aim.kind === 'machine' || aim.kind === 'port' ? aim.machineId : null;
       if (id) {
+        if (s.machines[id]?.beacon) this.lastBeacon = id;
         this.d.openInspector(id);
         return;
       }
@@ -439,7 +533,8 @@ export class Gameplay {
         } else if (aim.kind === 'machine') {
           tools.showRing(null, seconds);
           const m = s.machines[aim.machineId];
-          if (m) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: ${statusSentence(m)}`, 'E inspect', m.status.code === 'blocked' ? 'bad' : '');
+          if (m?.beacon) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: charge ${Math.floor(m.beacon.charge)}%${m.beacon.cooldown > 0 ? ` · cooling ${Math.ceil(m.beacon.cooldown)} s` : ''}`, 'E: choose a patch for immune support · M: pick on the map', m.beacon.charge >= 100 ? 'ok' : '');
+          else if (m) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: ${statusSentence(m)}`, 'E inspect', m.status.code === 'blocked' ? 'bad' : '');
         } else if (aim.kind === 'link') {
           tools.showRing(null, seconds);
           const l = s.links[aim.linkId];
@@ -451,6 +546,7 @@ export class Gameplay {
         break;
       }
     }
+    this.footChecks(_dt, seconds);
     this.guidedBeacon(seconds);
   }
 
@@ -510,6 +606,21 @@ export class Gameplay {
     } else if (step === 'scfaUptake') {
       const f = Object.values(s.machines).find((m) => m.defId === 'fermenter' && (!linked(m.id, 'scfaOut') || !linked(m.id, 'wasteOut')));
       if (f) target = this.link.source ? at(linked(f.id, 'scfaOut') ? 'b-sock-drain' : 'b-sock-scfa', 'in') : at(f.id, linked(f.id, 'scfaOut') ? 'wasteOut' : 'scfaOut');
+    } else if (step === 'reachDistal' || step === 'distalCollector') {
+      target = step === 'reachDistal' && this.playerRegion !== 'distal' ? [BASIN.gate.center[0], 1.6, BASIN.gate.center[2] + 1] : [DISTAL.inflowSockets[0]!.position[0], 1.2, DISTAL.inflowSockets[0]!.position[2]];
+    } else if (step === 'markPatch') {
+      // Spec §8.3 Stage 4: highlight the beacon (and the map marker), never a modal.
+      const b = Object.values(s.machines).find((m) => m.beacon && m.region === 'distal') ?? Object.values(s.machines).find((m) => m.beacon);
+      if (b) target = [b.position[0], b.position[1] + 3.6, b.position[2]];
+    } else if (step === 'mucusGland') {
+      const g = Object.values(s.machines).find((m) => m.defId === 'mucusGland' && !linked(m.id, 'mucusOut'));
+      const sock = s.machines['d-sock-mucus'];
+      if (g && this.link.source && sock) target = at(sock.id, 'in');
+      else if (g) target = at(g.id, 'mucusOut');
+      else if (sock) target = [sock.position[0], 0.8, sock.position[2]];
+    } else if (step === 'defensiveColony') {
+      const p = s.patches.filter((x) => x.region === 'distal').sort((a, b) => b.strength - a.strength)[0];
+      if (p) target = [p.position[0], 1.2, p.position[2]];
     } else if (s.director.shown.waterDeficit !== undefined && s.time - (s.director.shown.waterDeficit ?? 0) < 20) {
       // First water deficit (§8.3): point at the region's collector water output.
       const vc = Object.values(s.machines).find((m) => m.region === this.playerRegion && m.defId === 'collector');
@@ -630,7 +741,16 @@ export class Gameplay {
     if (this.hudTimer >= 0.125) {
       this.hudTimer = 0;
       const s = this.state;
-      this.d.hud.update(s, seconds, this.playerRegion);
+      this.d.hud.update(s, seconds, this.playerRegion, this.placeLabel());
+      // Immune orders under way and the emergency offer (spec §9.2; the offer is clearly labelled).
+      const orders = s.immune.orders;
+      this.d.hud.setImmune(
+        orders.length
+          ? orders.map((o) => `${o.emergency ? '⚕ Emergency dispatch' : '✚ Immune order'} → ${REGIONS[o.region].name}: ${o.phase === 'travel' ? `3 white blood cells, ETA ${Math.max(0, o.eta - o.t).toFixed(1)} s, expected −${Math.min(o.remaining, s.patches.find((p) => p.id === o.patch)?.strength ?? 0).toFixed(0)}` : o.phase === 'suppress' ? `surrounding the patch, −${o.removed.toFixed(0)} so far` : 'retracting into the tissue'}`).join('\n')
+          : null,
+      );
+      const off = s.immune.offer;
+      this.d.hud.setEmergency(off ? `⚕ Safety net — director-assisted emergency dispatch for the ${REGIONS[off.region].name} (free, weaker: −15 on one patch). Press H to accept, or M for the map.` : null);
       this.d.hud.setHotbar(this.slots, this.selected, s.biomass, s.stage);
       this.d.hud.setTool(
         this.mode === 'build'

@@ -17,7 +17,7 @@ export type Game = {
   region: string;
   unlocked: string[];
   structures: { id: string; defId: string; region: string; resource: string | null; mature: boolean; gifted: boolean; status: string; statusResource: string | null; open: boolean; stamp: string | null }[];
-  pressure: { niche: number; villus: number; basin: number };
+  pressure: { niche: number; villus: number; basin: number; distal: number };
   basinVisible: boolean;
   drawnMachines: number;
   diagnosticsOpen: boolean;
@@ -27,6 +27,19 @@ export type Game = {
   villusVisible: boolean;
   nicheVisible: boolean;
   slots: (string | null)[];
+  distalVisible: boolean;
+  patches: { id: string; region: string; kind: string; strength: number; coated: boolean }[];
+  orders: { id: string; beacon: string | null; patch: string; region: string; phase: string; eta: number; t: number; removed: number; emergency: boolean }[];
+  beacons: { id: string; region: string; charge: number; cooldown: number; gifted: boolean }[];
+  pathogenViews: { patches: number; cells: number; films: number; defence: number } | null;
+  discoveredNodes: string[];
+  regions: Record<string, { B: number; P: number; H: number; G: number; R: number }>;
+  offer: { region: string; patch: string; offeredAt: number } | null;
+  inspectorOpen: boolean;
+  mapOpen: boolean;
+  consumed: { enzyme: number; sugar: number };
+  ordersDispatched: number;
+  ordersCompleted: number;
 };
 
 export type Bridge = {
@@ -38,6 +51,8 @@ export type Bridge = {
   runReferenceStage1(max?: number): { time: number; gate: number | null; log: { label: string; results: string[] }[] };
   runReferenceCampaign(max?: number): { time: number; gate1: number | null; gate2: number | null; log: { label: string; results: string[] }[] };
   runReferenceCampaign3(max?: number): { time: number; gate1: number | null; gate2: number | null; gate3: number | null; log: { label: string; results: string[] }[] };
+  runReferenceCampaign4(max?: number): { time: number; gate1: number | null; gate2: number | null; gate3: number | null; gate4: number | null; log: { label: string; results: string[] }[] };
+  pathogenStress(patches?: number): { patches: number; orders: number; results: unknown[] };
   machinesNear(x: number, z: number, r?: number): { id: string; defId: string; x: number; y: number; z: number }[];
   command(c: Record<string, unknown>): { ok: boolean; entity?: string; reason?: string }[];
   grantBiomass(n: number): void;
