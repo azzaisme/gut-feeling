@@ -1,0 +1,118 @@
+# Performance rules and platform limits
+
+Binding decision (docs/DECISIONS.md): **performance beats visuals**. Hard floor **30 fps** on an
+average laptop with an integrated GPU at Low/Medium. Spec §15.4 targets otherwise apply
+(60 fps at 1080p Medium on a discrete GPU; fixed tick < 8 ms p95 in the stress scene).
+
+Sources read for this summary (2026-12-12):
+
+- `opengame-performance` skill v1.1.2 (installed in `.agents/skills/opengame-performance`, symlinked
+  into `.claude/skills`), with its `references/measuring.md` and `references/webgpu.md`.
+- `@opengamehq/cli` 0.13.19 `AGENTS.md`.
+- <https://docs.opengame.io/reference/limits> (limits file version `2026-10`),
+  <https://opengame.io/for-agents.md>, <https://docs.opengame.io/llms.txt>.
+
+OpenGame is a **quality gate only** for this project. We run `opengame check`; we never run
+`opengame deploy`, `publish` or `login`. Releases go to itch.io through GitHub Actions.
+
+## 1. Platform limits we design against
+
+| Limit (OpenGame `2026-10`) | Value | Our budget |
+|---|---|---|
+| Initial download before first playable frame | 50 MiB (warning) | Spec: < 50 MB, prefer < 25 MB. M0: 151 KiB zipped |
+| Time to playable (page load → playable) | 10 s, includes getting past the menu | Menu must be ready in < 3 s on a laptop; no network fetch after boot |
+| First frame | 30 s (hard fail at submit) | Boot screen is HTML and paints immediately |
+| Median frame rate | 45 fps at 1080p on their test GPU | Our floor is 30 fps on integrated GPUs; aim ≥ 45 at 1080p Medium |
+| Peak memory (heap) | 1.2 GiB | Budget 400 MB JS heap; M0 uses ~10 MB |
+| Desktop sizes tested | 1920×1080, 1366×768, 2560×1440, 3440×1440, 1024×640, one resize without reload | Layout and pixel budget must handle all; resize handled live |
+| Entry point | `index.html` at the root of the output | Vite `base: './'`, `dist/index.html` |
+| Files / one file / unpacked | 25,000 / 1 GiB / 5 GiB | Far below |
+| Forbidden content | executables/installers, `.psd/.heic/.heif/.jxl`, KTX1 ETC/PVRTC; payments, crypto, account sign-in, ads, tracking | None used |
+| Network | game may call only allowed hosts | We make **no** network requests at runtime (spec §15.1) |
+
+## 2. Rules we follow (from `opengame-performance`, applied to this game)
+
+1. **Low variance beats a high average.** Report median, p95, p99, 1 % low and the count of
+   frames over 2× median — never an average alone. `scripts/measure-perf.mjs` prints these.
+2. **Budgets are tails on frames the engine ran.** We time frames inside the
+   `setAnimationLoop` callback and count only presented frames. Budgets (per frame, 1080p Medium):
+   - draw calls ≤ 150 in the stress scene (M0: 3–5), shadow casters few and large;
+   - main-thread script ≤ 4 ms p95 excluding `render()` submission;
+   - simulation tick ≤ 8 ms p95 (spec), checked separately via `tick p95`;
+   - JS heap ≤ 400 MB, flat over a 10-minute soak.
+3. **Every slow frame has an owner.** The perf overlay splits frame time, CPU time and tick time;
+   later milestones add per-system timers (sim, controller, views, UI) before optimising anything.
+4. **Timings come from a bare run.** Screenshot/read-back hooks (`__gf.samplePixels`) are for
+   function tests only and are never active in a timing run. The debug hook is read-only and only
+   exists with `?debug` (or in dev builds).
+5. **A verdict needs paired runs on a quiet machine.** A/B runs alternate on the same route with
+   the machine load printed beside each result (the script prints `os.loadavg()`).
+6. **Every number names the quality it ran at.** The renderer logs a profile line
+   (`tier`, `dpr`, `adaptiveScale`, `userScale`, drawing-buffer size) at boot, on every settings
+   change and on every adaptive step. Benchmarks pin tier and scale with `?quality=…&adaptive=0`.
+7. **State is written only when it changes.** HUD/overlay text uses `setText` (compare first),
+   `visible`/counts/uniform writes are guarded, static meshes use `matrixAutoUpdate = false`.
+8. **Menus cost what their motion needs.** The menu draws the same small scene as play with a
+   slowly orbiting camera; nothing is rebuilt per frame; it holds the play floor.
+9. **Pixel ratio is capped by a pixel budget** applied before the first frame:
+   `min(devicePixelRatio, preset cap, sqrt(pixelBudget / cssArea)) × adaptiveScale × userScale`.
+   Caps: Low 1.0, Medium 1.25, High 1.75 (spec §15.4); budgets 1920×1080, 2560×1440, 3840×2160
+   device pixels.
+10. **Nothing compiles during play.** The light set (one hemisphere + one directional) is created
+    at boot and never changes; `renderer.compile()` + one render warm every program before the
+    menu appears. The e2e smoke test asserts the program count after play equals the count at
+    the menu. A quality change that toggles shadows recompiles in the settings screen, not in play.
+11. **Draw calls scale with materials, not objects.** Static structure is merged per material,
+    repeated scenery is instanced (villi: one `InstancedMesh`), motes are one `Points` draw.
+12. **Quality steps down the world first.** Adaptive resolution lowers render scale in 0.1 steps
+    (floor 0.5) after 3 agreeing slow 1 s windows, climbs by 0.05 only after 8 fast windows and a
+    15 s dwell, ignores stalls > 250 ms, and **does not trade pixels when the CPU is the bottleneck**
+    (CPU median > 75 % of the frame budget). HTML UI and HUD stay at native resolution. Quality
+    tiers drop shadows and decoration density, never simulation, collision or input.
+13. **Nothing allocates per frame** in our code (scratch vectors in the controller and app loop).
+    Known exception: three's `Octree.capsuleIntersect` allocates a small array per call; revisit
+    if allocation profiling shows GC sawtooth.
+14. **Memory stays flat.** GPU resources are disposed on teardown/retry; repeated New Game cycles
+    must not grow the heap (checked from M8 soak tests).
+15. **Play downloads nothing.** Everything ships in the bundle; no CDN, fonts or runtime fetches.
+
+Not applicable / deferred: WebGPU-specific rules (we use WebGL 2 only), the landing pacer
+(`fenceSync`-based frame holding — evaluate in M7 if recording/streaming lag is reported),
+KTX2 texture rules (no image textures yet), GPU timestamp queries (add with
+`EXT_disjoint_timer_query_webgl2` when GPU-bound passes appear).
+
+## 3. Measurement protocol
+
+```bash
+npm run build && npm run preview          # terminal 1
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10   # terminal 2
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ low 10 --headed   # real GPU, visible window
+```
+
+The script boots the production build with the read-only debug hook, enters play, walks forward
+for a 3 s warm-up, then records every presented frame for N seconds and prints frame-time tails,
+CPU p95, tick p95, draw calls, triangles, programs, heap and the renderer profile line.
+
+In the cloud container used for development WebGL runs on **SwiftShader (CPU rasteriser)**, so
+frame times there prove function only, never cost. Real FPS must be recorded on target hardware
+(integrated-GPU laptop, Low and Medium) and added to `STATUS.md` with the machine description.
+
+## 4. M0 measurements (2026-12-12)
+
+Environment: Linux container, Intel Xeon @ 2.30 GHz ×4, no GPU, Chromium 158.0.8127.88 headless,
+WebGL renderer `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)))`, 1280×720, DPR 1,
+adaptive resolution pinned off, walking forward through the M0 test arena.
+
+| Tier | Draw calls | Triangles | Programs | CPU p95 (our frame fn) | Tick p95 | Median frame | 1 % low | Heap |
+|---|---|---|---|---|---|---|---|---|
+| Low | 3 | 19,380 | 4 | 2.1 ms | 0.1 ms | 66.7 ms* | 1.5 fps* | 10.7 MB |
+| Medium | 4 | 35,016 | 5 | 2.5 ms | 0.2 ms | 116.7 ms* | 0.9 fps* | 9.5 MB |
+| High | 4 | 46,248 | 5 | 2.8 ms | 0.2 ms | 133.5 ms* | 1.2 fps* | 10.7 MB |
+
+\* Frame times are dominated by software rasterisation of 1280×720 on 4 shared CPU cores; they
+are **not** representative of any GPU. What these numbers do show: our main-thread cost is
+~2–3 ms p95, the (M0 skeleton) tick is ≤ 0.2 ms p95, and the scene is 3–5 draw calls. Adaptive
+resolution was observed stepping 1.0 → 0.9 → 0.8 under this load and logging each step.
+
+**Not yet measured:** frame rate on a real integrated-GPU laptop (no such hardware is reachable
+from the development container). This is an open item in `STATUS.md`.

@@ -1,0 +1,73 @@
+name: Deploy to itch.io
+
+# Every push to main (end of a milestone that passed its acceptance tests) is built, verified
+# and pushed to itch.io with butler. Can also be started by hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-itch
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Package itch.io ZIP (artifact)
+        run: npm run zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Gut_Feeling_itch-${{ github.sha }}
+          path: Gut_Feeling_itch.zip
+          retention-days: 30
+
+      - name: Check deploy secrets
+        env:
+          ITCH_KEY: ${{ secrets.ITCH_KEY }}
+          ITCH_URL: ${{ secrets.ITCH_URL }}
+        run: |
+          if [ -z "$ITCH_KEY" ] || [ -z "$ITCH_URL" ]; then
+            echo "::error::Repository secrets ITCH_KEY and ITCH_URL must be set to deploy."
+            exit 1
+          fi
+
+      - name: Install butler
+        run: |
+          mkdir -p "$RUNNER_TEMP/butler"
+          curl -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
+          chmod +x "$RUNNER_TEMP/butler/butler"
+          echo "$RUNNER_TEMP/butler" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/butler/butler" -V
+
+      - name: Push dist to itch.io (html5 channel)
+        env:
+          BUTLER_API_KEY: ${{ secrets.ITCH_KEY }}
+          ITCH_URL: ${{ secrets.ITCH_URL }}
+        run: butler push dist "$ITCH_URL:html5" --userversion "${GITHUB_SHA::12}"

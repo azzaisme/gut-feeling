@@ -1,0 +1,10 @@
+node_modules/
+dist/
+Gut_Feeling_itch.zip
+test-results/
+playwright-report/
+blob-report/
+.opengame/
+*.log
+.DS_Store
+.opengame/

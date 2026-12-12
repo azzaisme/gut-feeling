@@ -1,0 +1,30 @@
+{
+  "name": "gut-feeling",
+  "private": true,
+  "version": "0.0.1",
+  "description": "GUT FEELING — first-person biological factory game (Three.js + TypeScript)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test --trace off",
+    "build": "vite build",
+    "preview": "vite preview --port 4173 --strictPort",
+    "zip": "node scripts/zip.mjs"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/node": "22.20.8",
+    "@types/three": "0.187.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.2",
+    "vitest": "5.1.2"
+  }
+}
