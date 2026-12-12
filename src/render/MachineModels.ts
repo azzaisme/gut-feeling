@@ -304,19 +304,20 @@ export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
 
 /** A single cute rounded bacterium for colony clusters (instanced). */
 export function bacteriumGeometry(): BufferGeometry {
-  return mergeParts([{ geometry: new CapsuleGeometry(0.09, 0.16, 3, 8), color: '#ffffff', glow: 0.6 }]);
+  // Kept low-poly (performance beats visuals): hundreds of these are drawn at once.
+  return mergeParts([{ geometry: new CapsuleGeometry(0.09, 0.16, 2, 6), color: '#ffffff', glow: 0.6 }]);
 }
 
 /** Output port bud and input port collar (instanced, tinted by resource). */
 export function portGeometries(): { out: BufferGeometry; in: BufferGeometry } {
   return {
     out: mergeParts([
-      { geometry: new SphereGeometry(0.16, 12, 8), color: '#ffffff', glow: 0.7 },
+      { geometry: new SphereGeometry(0.16, 10, 6), color: '#ffffff', glow: 0.7 },
       { geometry: new ConeGeometry(0.11, 0.22, 8), color: '#ffffff', glow: 0.7, position: [0, 0.17, 0] },
     ]),
     in: mergeParts([
-      { geometry: new TorusGeometry(0.15, 0.06, 8, 16), color: '#ffffff', glow: 0.7, rotation: [Math.PI / 2, 0, 0] },
-      { geometry: new SphereGeometry(0.08, 8, 6), color: '#2a1018' },
+      { geometry: new TorusGeometry(0.15, 0.06, 6, 12), color: '#ffffff', glow: 0.7, rotation: [Math.PI / 2, 0, 0] },
+      { geometry: new SphereGeometry(0.08, 6, 4), color: '#2a1018' },
     ]),
   };
 }

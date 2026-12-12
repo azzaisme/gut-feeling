@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M1)
+## Shipped content (M0–M2)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -14,6 +14,10 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Living machine models: collector, digester, vacuole, starter colony, relay, distributor, uptake socket, fibre overflow, waste drain; port buds/collars; bacteria; vacuole fill; pathogen blob | `src/render/MachineModels.ts`, `src/render/GeometryKit.ts` | Original, procedural lathe/sphere/capsule/torus composites | Project's own |
 | Machine breathing/peristalsis/germination shader, status icon atlas (canvas-drawn glyphs), contact-shadow disc, biomass motes | `src/render/Materials.ts`, `src/render/MachineViews.ts` | Original, procedural | Project's own |
 | Membrane tubes with flow bands, packets, first-connection pulse; tool ghosts and highlights | `src/render/MembraneViews.ts`, `src/render/ToolViews.ts` | Original, procedural | Project's own |
+| Villus Forest hall (M2): floor, folded wall ring with two mouths, dome, shelves, ramps, corridor and basin tunnels, inlet orifice, branching capillary arch with nodules, vein glow mask | `src/data/villus.ts`, `src/render/VillusScene.ts` | Original, procedural geometry (lathe/tube/sphere/rounded boxes) + hash noise | Project's own |
+| Giant villus forest (two-LOD instanced gradient capsules, shared sway/droop shader), light shafts, basin gate ring and membrane, villus motes | `src/render/VillusScene.ts`, `src/render/GeometryKit.ts gradientCapsule`, `src/render/Materials.ts villusSwayMaterial` | Original, procedural | Project's own |
+| Stage 2 machine models: adjustable splitter, merger, absorption node, water recycler, generalist / fibre / protein breeding colonies, tissue seep; guild-shaped bacteria | `src/render/MachineModels.ts`, `src/render/MachineViews.ts` | Original, procedural composites | Project's own |
+| Regional map (inline SVG) and neural log panels | `src/ui/RegionMap.ts`, `src/ui/NeuralLog.ts` | Original | Project's own |
 | Pre-story silhouettes (host, treatment, fading microbe lights, engineer) | `src/ui/Screens.ts` (inline SVG) | Original | Project's own |
 | Resource glyphs (Unicode symbols ⬢ ▲ ● ≋ 💧 ❖ …) | `src/data/resources.ts` | System fonts, no font files | n/a |
 | UI styling | `src/ui/styles.css` | Original | Project's own |

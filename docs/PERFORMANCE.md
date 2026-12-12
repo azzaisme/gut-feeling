@@ -145,3 +145,34 @@ How M1 keeps the frame cheap:
   highlights) is made drawable once and compiled in the boot warm-up; e2e asserts the program
   count at play equals the menu.
 - HUD text is written compare-first at ~8 Hz; panels pause the simulation.
+
+## 6. M2 measurements (2026-12-12)
+
+Same container (Intel Xeon @ 2.30 GHz ×4, no GPU, SwiftShader). Both regions populated: the Stage
+1 + Stage 2 reference campaign (real commands), then 55 Stage 1–2 structures grown on every pad of
+both regions and chained by links (`--stress=55 --campaign`): **77 structures (41 niche, 36 villus),
+47 links**. 1280×720, DPR 1, adaptive off.
+
+| Viewpoint | Tier | Draw calls | Triangles | Programs | CPU p95 | Tick p95 (browser) | Median frame* | Heap |
+|---|---|---|---|---|---|---|---|---|
+| Villus factory (niche culled) | Low | 48 | 214,836 | 21 | 6.5 ms | 1.3 ms | 200 ms* | 42.6 MB |
+| Villus factory (niche culled) | Medium | 48 | 230,844 | 21 | 8.9 ms | 1.2 ms | 200 ms* | 40.1 MB |
+| Niche → corridor (both drawn) | Low | 53 | 230,144 | 21 | 6.7 ms | 1.5 ms | 83 ms* | 42.6 MB |
+| Niche → corridor (both drawn) | Medium | 53 | 247,508 | 21 | 11.9 ms | 3.2 ms | 167 ms* | 40.1 MB |
+
+Headless tick (Vitest, 75 structures / 45 links across both regions): p50 0.254 ms, p95 0.389 ms,
+p99 0.577 ms. \* Software-rasteriser frame times, not GPU numbers.
+
+What M2 added to keep the frame cheap:
+
+- **Region visibility culling:** each region’s scenery is one group; a region is drawn only when
+  unlocked and the camera is inside it or can see it through the corridor portal (frustum test
+  against a sphere at the corridor). The perf script reports which regions were drawn.
+- **Instanced LOD for repeated scenery:** the giant villus forest is two InstancedMeshes (near 264 /
+  far 70 triangles per villus), re-partitioned only when the camera moves more than 2 m; decorative
+  density follows the tier (`detail`).
+- **No new shader programs:** the villus hall reuses the tissue, pad, ring, membrane, beam, mote and
+  villus-sway programs of the niche (uniforms differ per material, programs are shared); 21 programs
+  at the menu and in play.
+- **Triangle trims after measuring:** colony bacteria (112 → 60 triangles; count per colony scaled
+  by tier) and port buds/collars (−35 %) — ~13–15 % fewer triangles in the populated scene.

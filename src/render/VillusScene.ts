@@ -316,7 +316,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     const a = rng.range(0, Math.PI * 2);
     const signed = a > Math.PI ? a - Math.PI * 2 : a;
     if (Math.abs(signed) < eastHalf || Math.abs(Math.abs(signed) - Math.PI) < westHalf) continue;
-    const r = wallBand ? R - rng.range(0.4, 4.5) : rng.range(6, R - 4);
+    const r = wallBand ? R - rng.range(0.4, 4.5) : rng.range(14, R - 3.5);
     const x = cx + Math.cos(a) * r;
     const z = cz + Math.sin(a) * r;
     if (clear(x, z)) continue;

@@ -1,8 +1,9 @@
 # STATUS
 
-Current milestone: **M1 First playable** (branch `claude/m1-first-playable`, built on M0). Evidence
-below is from commands actually executed on 2026-12-12 in the development container (Linux,
-Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL — no GPU).
+Current milestone: **M2 Network and expansion** (branch `claude/m2-network-expansion`, built on M1).
+Evidence below is from commands actually executed on 2026-12-12 in the development container
+(Linux, Intel Xeon ×4, Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
+no GPU). M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -10,13 +11,153 @@ Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL — no 
 |---|---|
 | M0 Foundation | **Implemented and tested** (open items listed below) |
 | M1 First playable | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M2 Network and expansion | Not started |
+| M2 Network and expansion | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M3 Biological industry | Not started |
 | M4 Recovery and immunity | Not started |
 | M5 Automation | Not started |
 | M6 Full campaign | Not started |
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
+
+## M2 acceptance (spec §17: “Two distinct guilds viable for 60 s; resource ledger passes; all required outputs have legal sinks”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| Villus forest reached on foot when the Stage 1 outlet opens | e2e `villus forest: walk in after Stage 1…`: region locked and culled before the gate; after the Stage 1 reference run the player sprints from x 16 through the outlet ring and the 16 m corridor to x > 44 with held W/Shift (real controller + collision), HUD reads “Villus Forest”. `NicheWorld.test.ts`: corridor walk, both villus ramps, hall wall, sealed basin gate | Pass |
+| Build and link a Stage 2 machine with the real tools | Same e2e: catalogue (B) → Grow Adjustable Splitter → ghost prompt → click places it on a villus pad; F + click the tissue seep’s Water out + click the splitter’s In → a water link exists and the splitter is typed Water; inspector (E) shows ratio slider (set to 80 % A) and overflow checkbox | Pass |
+| Two distinct guilds viable 60 s (1 s grace), from gameplay predicates | Headless `ReferenceRun.test.ts` Stage 2 (real commands only, §18.2 step 2): Stage 2 gate at **t = 404.25 s (6.7 sim min)** with generalist (niche starter colony) + protein (villus breeding colony) fed and viable; hold counter ran 60 s; `Stage2.test.ts` gate test proves a 0.75 s flicker is forgiven and a > 1 s break resets the hold. e2e `Stage 2 completes from gameplay predicates…` repeats it in the browser (gates [1, 2], stage 3, HUD “Stage 2 complete ✓”) | Pass |
+| Rewards fire once | Reference run: AP = 3 (S1) + 1 (First meal) + 1 (first protein guild) + 1 (Breakfast first success) + 3 (S2) = **9**, +30 Biomass stipend per stage; `Stage2.test.ts`: first-guild AP once, event AP once then +8 Biomass on repeat, nothing on failure, gate idempotent | Pass |
+| Resource ledger passes | `checkInvariants` every tick of the Stage 1+2 reference run, 3 M1 fuzz seeds, 2 M2 fuzz seeds (random splitters/mergers/recyclers/colonies/absorption nodes in both regions, ratio/overflow changes, removals, demolitions) and the scheduler runs; splitter↔merger loop test (stock constant for 400 ticks) | Pass |
+| All required outputs have legal sinks | `Stage2.test.ts` “every Stage 2 output has a legal sink or consumer”; protein waste → recycler or drain, residual waste → drains only (recycler input typed `waste`, link rejected “Residual Waste → Waste input”), fibre SCFA → uptake sockets (heals barrier), lipid/amino/sugar → uptake sockets or absorption node; reference run drains residual (`drain:residualWaste` > 0) | Pass |
+| Gate to the next region opens | Stage 2 gate opens `villus-east`: ring glows, membrane shrinks, collision membrane removed; beyond is a short tunnel ending in a soft membrane (basin is M3) | Pass (tease, as agreed) |
+
+## M2 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **13 files, 127 tests passed** (M1 92 + M2 35: Stage 2 data and legal sinks, villus layout legality, region unlock/locked placement/cross-region links, global health, splitGrants, splitter 70/30, overflow on/off, merger fair share, splitter↔merger loops, ratio validation, recycler conversion + residual rule, protein waste blocking, suitability, crowding, diversity, first-guild AP, mixed-feed hook, absorption node, seep allocation exactly once, scheduler determinism / anti-repeat / pause freeze / opening freeze / rewards once, Stage 2 hold with grace, accessible sites, M2 fuzz ×2, world collision ×3, Stage 2 reference run, M2 tick cost) |
+| `npm run test:reference` | Stage 1 gate t = 182.75 s (unchanged); **Stage 2 gate t = 404.25 s** (6.7 sim min); every invariant every tick; no rejected command |
+| `npm run test:e2e` | **12 passed** (2.2 min): 2 M2 (walk into the villus forest + grow/link/configure a splitter + neural log + map, no new shader programs; Stage 2 from gameplay predicates + villus factory screenshot) + 4 M1 (Stage 1 test now also checks the villus unlock) + 6 M0 smoke |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 12.12 kB (3.56 kB gzip), JS **796.42 kB (215.65 kB gzip)**; `grep runReferenceCampaign dist/assets/*.js` → 0 matches (test bridge only in `dist-e2e`, 1 match) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **212.7 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19, no login/deploy) | `ok: true`, **0 findings**, 3 files / 809,192 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration) |
+
+## M2 performance (both regions populated: 77 structures, 47 links)
+
+`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10 --stress=55 --campaign --view=<v>`
+against the e2e build: the Stage 1 + Stage 2 reference campaign (real commands), then 55 Stage 1–2
+structures grown on the pads of both regions through real commands and chained by water links
+(41 structures in the niche, 36 in the villus, incl. fixed sockets). 1280×720, DPR 1, adaptive off.
+SwiftShader on 4 Xeon cores — frame intervals measure a CPU rasteriser, not a GPU.
+
+| Viewpoint | Tier | Draw calls | Triangles | Programs | CPU p95 (frame fn incl. submit) | Tick p95 (browser) | Median frame* | p95 frame* | Heap |
+|---|---|---|---|---|---|---|---|---|---|
+| Villus factory (niche culled) | Low | **48** | 214,836 | 21 | 6.5 ms | 1.3 ms | 200 ms* | 917 ms* | 42.6 MB |
+| Villus factory (niche culled) | Medium | **48** | 230,844 | 21 | 8.9 ms | 1.2 ms | 200 ms* | 717 ms* | 40.1 MB |
+| Niche looking down the corridor (both drawn) | Low | **53** | 230,144 | 21 | 6.7 ms | 1.5 ms | 83 ms* | 617 ms* | 42.6 MB |
+| Niche looking down the corridor (both drawn) | Medium | **53** | 247,508 | 21 | 11.9 ms | 3.2 ms | 167 ms* | 433 ms* | 40.1 MB |
+
+Headless tick cost (Vitest `TickPerf.test.ts`, M2 case: reference campaign + Stage 2 structures in
+both regions = **75 structures (39 in the villus), 45 links**, 1,200 ticks after warm-up):
+**p50 0.254 ms, p95 0.389 ms, p99 0.577 ms** (budget < 8 ms p95). M1 case unchanged (54 structures:
+p95 0.386 ms).
+
+How M2 keeps draw calls bounded (48–53 with ~80 structures, vs 34 at 50 structures in M1):
+- One InstancedMesh per machine model (8 new Stage 2 models → only drawn when at least one exists).
+- The giant villus forest is two InstancedMeshes (near/far LOD, 264 vs 70 triangles per villus,
+  re-partitioned only when the camera moves > 2 m); its vertex-colour gradient and sway share the
+  niche fringe’s program (`villus-sway-v2`), so **no new shader program**: 21 programs at the menu
+  and in play (e2e asserts it).
+- The whole villus hall (floor, walls, dome, shelves, ramps, corridor, basin tunnel, capillary arch,
+  inlet orifice) is one merged tissue mesh; light shafts + inlet beam are one additive mesh; motes
+  one Points draw.
+- **Region visibility culling:** the villus group is hidden while locked and while the camera is
+  in the niche without the corridor portal in its frustum; the niche group is hidden from inside
+  the villus the same way (perf runs above report which regions were drawn).
+- Trimmed after the first measurement (performance beats visuals): colony bacteria 112 → 60
+  triangles and their count per colony scales with the tier’s detail (Low 64 %); port buds/collars
+  re-tessellated (−35 %). Triangles fell ~13–15 % (e.g. corridor/Low 265k → 230k).
+**Not measured:** real integrated-GPU frame rate (no GPU reachable from the container); the p95
+frame column above is software-rasteriser time and says nothing about GPU cost.
+
+## Stage 2 tuning log (spec §18.2)
+
+Reference run (`src/testing/referenceStage2.ts`, real commands, relative to the Stage 1 gate): the
+player walks the corridor (~40 s), gives the starter colony 70 % of the niche sugar with an
+adjustable splitter, then grows the villus site: collector → digester → protein colony (amino +
+split sugar), water collector + recycler → merger → splitter → digester/colony, waste → recycler →
+residual → drain, lipid → uptake, surplus sugar → uptake, fibre → vacuole. Biomass is tight (it
+dips to ~2 while building; the emergency reserve helps), which is intended.
+
+1. **Villus site quiet composition authored protein-rich: 36 % sugar / 37 % amino / 10 % lipid /
+   17 % fibre** (spec baseline mix 45/20/10/25; §7.3 allows an authored composition per site). At
+   0.6 food/s this gives amino ≈ 0.222/s for the protein guild’s 0.22/s. A first try at 35/40/10/15
+   jammed the villus digester’s amino lobe during Breakfast.
+2. **Tissue seep = 0.12 of the villus site’s 0.40 water/s** (the rest goes to its collector), so the
+   §11 “mandatory early water source” exists before a collector is grown and host water is still
+   allocated exactly once (unit test).
+3. **Scheduler:** first Stage 2 event is the authored Breakfast at unlock + 75 s; later gaps are
+   seeded 70–130 s; with only two Stage 2 event types the two-event anti-repeat window relaxes to
+   “never the same event twice in a row” (otherwise nothing would be eligible).
+4. Quiet supply per site scales by stage exactly as §7.3 (0.3/0.25 in Stage 1, 0.6/0.40 from Stage 2).
+5. Local suitability table (0.75–1.0, `balance.ts SUITABILITY`): protein 100 % in the villus,
+   generalist 90 %, fibre 85 %; it scales vitality gain and Biomass yield, never starvation.
+
+Result: Stage 2 gate at **404.25 s = 6.7 sim minutes** into the campaign (target 5–12); protein
+guild viable at ~345 s; Breakfast buffered (10.7 of 180 food spilled). Unchanged from the spec: all
+Stage 2 costs and recipe rates (splitter/merger 2/s, absorption 0.35/s, recycler 0.4 → 0.25 +
+0.15, guild recipes §6.3), 60 s hold, +3 AP/+30 stipend, first-guild 1 AP, event AP/8 Biomass.
+
+## M2 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 4, 12.1 | Villus forest region: walkable floor, two build shelves (16×9 m) with ramps, corridor from the niche outlet, basin gate in the east wall with a sightline from the arrival mouth | `src/data/villus.ts`, `src/data/world.ts`, `src/world/WorldLayout.ts` (collision), `src/render/VillusScene.ts` | `NicheWorld.test.ts` (corridor walk, ramps, wall, sealed/open basin gate); e2e walk-in; `docs/screenshots/m2-villus-arrival.png` | Done |
+| 12.1, 12.2 | ≥ 3 landmarks via instancing with LOD | Giant villus forest (300 instanced villi, near/far LOD), branching capillary arch with glowing nodules, basin gate ring, layered light shafts + gold inlet beam | Screenshots; perf table (programs unchanged) | Done |
+| 7.3 | Villus collector site with its own quiet supply (0.6 food / 0.40 water per site from Stage 2), authored composition, allocated once | `HostDirector.ts` (`deliverQuiet`, `quietSupply`, `siteMix`, `accessibleSites`), `balance.ts HOST` | `Stage2.test.ts` seep/collector split exactly once; map shows local supply | Done |
+| 7.3, 11 | Fixed villus tissue sockets incl. mandatory early water source and drain: tissue seep (water source), 2 uptake sockets, waste drain (waste/residual), created once on unlock | `villus.ts sockets`, `Entities.unlockRegion`, `machines.ts waterSeep` | `Stage2.test.ts` unlock test; layout legality | Done |
+| 7.2 | Villus regional state (H48 N35 B45 P15 G10) simulated from unlock; global health = mean R of unlocked regions | `Environment.ts` (unchanged formulas), `regions.ts` villus patches (16 + 14 → P 15), `Progression.globalHealth` | `Stage2.test.ts` global health; reference run villus R 48 → 80 | Done |
+| 6.2, 7.3 | Adjustable splitter: ratio 0–100 %, overflow reroute on/off, 2/s | `machines.ts splitter`, `Network.splitGrants` | 4 splitter tests + loop test + fuzz | Done |
+| 6.2, 7.1 | Merger: two same-resource inputs, fair arbitration, 2/s out | `machines.ts merger`, `Network` target-group water-filling (max-min fair) | Merger fairness test, loop test | Done (fair share per tick; see gaps) |
+| 6.2 | Absorption node: sugar/amino/lipid 0.35/s to host, explicit sink, feeds N (and barrier for sugar) | `machines.ts absorptionNode`, `Recipes` sink `absorption` | Absorption test (ledger sink + regional absorb) | Done |
+| 6.2, 7.3 | Water recycler: waste 0.4 → water 0.25 + residual 0.15 on a separate port; residual cannot be recycled; needs a safe outlet | `machines.ts waterRecycler`, `resources.ts residualWaste` | Recycler conversion + residual rule tests; reference run residual drained | Done |
+| 6.3 | Breeding colony with fibre / protein / generalist guilds (§6.3 recipes, by-products need sinks), local suitability shown before building, crowding > 6 viable per region, diversity counts fed viable guilds only | `machines.ts generalistColony/fibreColony/proteinColony` (catalogue family “Breeding Colony”), `Recipes` colony multi-input/outputs, `Colonies.viableGuilds/crowdingMultiplier`, suitability in `Entities.suitabilityOf`; build prompt, catalogue and inspector show suitability | Protein waste, suitability, crowding, diversity, first-guild AP tests | Done |
+| 6.2 | Mixed-feed support hook | `MIXED_FEED`, `colony.mixedPool`, `Recipes.colonyRecipeChoice` (mutually exclusive alternate batch) | Test with an injected colony definition | Hook done (no mixed producer until Stage 5) |
+| 6.2 | Storage policies: vacuole reserve threshold | `Network.availableForLinks`, inspector slider (M1) | `Economy.test.ts` reserve test | Done (unchanged from M1) |
+| 8.2 | Seeded EventScheduler: forecast → active → recovery → result; authored first, weighted seeded selection, anti-repeat, no overlapping majors, freeze during opening/pause | `HostDirector.ts runScheduler/pickEvent/scheduleEvent`, `WorldState.host.scheduler` (persisted) | Determinism, anti-repeat, pause-freeze, opening-freeze tests | Done |
+| 8.2 | Breakfast (+1.5 food, +0.6 water /s/site, 60 s) and Water break (+1.0 water /s/site, 45 s) with results naming what buffered / which region struggled; first success AP once, repeat 8 Biomass, failure no penalty | `data/events.ts`, `HostDirector.evaluateEvent` | Rewards-once test; reference run Breakfast result | Done |
+| 8.3 | Director lines: first water deficit (any region), villus arrival and water warning, by-product blocked, recycler residual, forecasts, results, new guild, Stage 2 complete; guided beacon points at the region’s collector water | `data/dialogue.ts`, `Progression.ts`, `Gameplay.guidedBeacon` | Reference run director log (`waterDeficit`, `waterWarning`, `breakfastForecast`, `newGuildViable`, `stage2Complete`) | Done |
+| 11 | Stage 2 gate: any two guilds viable (vit ≥ 55, pop ≥ 40, fed) held 60 s with 1 s grace; +3 AP, +30 stipend, first-guild AP; opens the next gate (basin tease) | `data/objectives.ts` (`guildsViable`, `GATE_OPENS`), `Progression.ts` hold + grace | Gate test; reference run; e2e | Done |
+| 13.1 | Catalogue/hotbar unlocks by stage with locked-item reasons | `STAGE_HOTBAR_ADDITIONS`, `STAGE_UNLOCK_REASON`, `Catalogue` lock line, hotbar tooltips, toast on unlock | e2e: slots gain protein colony + recycler; catalogue lists Water Recycler; splitter enabled | Done |
+| 13.1 | Neural log (J): forecast + previous events, objective history, actionable warnings, director lines | `src/ui/NeuralLog.ts` | e2e opens/closes, checks objectives and signals | Minimal (grows later) |
+| 13.1, 7.3 | Regional map (M): unlocked regions/routes, collector sites, local supply, recovery components + trend, storage, patches, player arrow | `src/ui/RegionMap.ts` | e2e opens/closes, checks villus row, seep supply and site marker | Minimal (no zoom/pan/waypoints yet) |
+| 12.2 | Stage 2 machines with procedural visuals and state animation: splitter (lobes follow ratio), merger (inlet sacs), absorption node (brush cup), water recycler (layered filter, cyan sac), breeding colonies (round buds / filament forest / stacked capsules + guild-shaped bacteria), tissue seep | `src/render/MachineModels.ts`, `MachineViews.ts` (shared breathing/peristalsis/blocked/dormant shader, guild bacteria, ratio-scaled port buds) | Screenshot `docs/screenshots/m2-villus-factory.png` | Done |
+| 15.4 | Region visibility culling, instancing, shared materials, no new programs, no realtime shadows | `VillusScene.updateVisibility`, `GameApp` niche culling | Perf table; e2e programs menu = play | Done |
+| 18.2 | Reference run extended through Stage 2 with real commands; tuned to 5–12 sim minutes | `src/testing/referenceStage2.ts`, `ReferenceRun.test.ts` | 404.25 s | Done |
+| 18.3 | Playwright e2e: reach the villus forest, build/link a Stage 2 machine; test bridge only in build:e2e | `e2e/m2.spec.ts`, `TestBridge.runReferenceCampaign/machinesNear/stress` | e2e results above; production bundle grep | Done |
+
+## Known gaps / not done in M2
+
+- Real-hardware fps (integrated-GPU laptop) still not measured; SwiftShader only.
+- Merger arbitration is max-min fair sharing per tick (water-filling the room; a quiet input’s
+  share goes to the busy one). There is no persisted round-robin pointer: with equal demand it is
+  exactly even, which is the observable effect of round-robin at 4 Hz.
+- Links cannot cross regions (each region grows its own network; only Biomass/AP are global, §6.1
+  “no global magic transfers between zones”). Relay chains through the corridor are not offered.
+- The basin is a sealed tease beyond the opened east ring (M3).
+- Map: no zoom/pan, overlay filters, waypoints or fast travel; Neural log: no lore snippets or
+  tutorial reminders yet (both grow in later milestones).
+- Machine instanced batches are shared across regions and are not region-culled (draw calls do not
+  depend on it; vertex work does).
+- Villus pathogen patches grow slowly while the villus barrier is below 65 (P 15 → 27 by t ≈ 400 s
+  in the reference run); far below the P > 70 damage threshold. Mucus/immunity arrive in M4.
+- Fibre-guild SCFA can only go to uptake sockets (0.3/s, heals the barrier) until the Stage 3
+  SCFA uptake socket and fermentation exist.
+- The villus inlet has no falling meal fragments (its beam brightens during events); no audio (M7).
+- HUD timers use the frame-clamped real clock (≤ 0.1 s per frame), so on a software rasteriser at
+  ~5 fps banners linger longer than their nominal seconds; on real hardware they are exact.
+- Production JS grew to 796 kB (216 kB gzip); no code splitting yet.
 
 ## M1 acceptance (spec §17: “From New Game, player connects real resources, sees growth, earns Biomass, Stage 1 gate opens without debug commands”)
 

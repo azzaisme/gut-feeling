@@ -76,7 +76,7 @@ export const VILLUS = {
 /** Walkable rectangles the decorative forest must keep clear (pads, ramps, paths, sockets). */
 export const VILLUS_CLEAR: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[] = [
   { minX: 36, maxX: 90, minZ: -4.5, maxZ: 4.5 }, // main path west mouth → basin gate
-  { minX: 45.5, maxX: 71.5, minZ: -8.5, maxZ: 8.5 }, // central pad
+  { minX: 44.5, maxX: 74, minZ: -12, maxZ: 12 }, // central pad and the walkways to both shelves
   { minX: 45, maxX: 69, minZ: -22, maxZ: -11 }, // north shelf + ramp
   { minX: 55, maxX: 79, minZ: 11, maxZ: 22 }, // south shelf + ramp
   { minX: 70, maxX: 84, minZ: -7, maxZ: 12 }, // collector site, uptake and drain sockets

@@ -4,6 +4,8 @@
 //   node scripts/measure-perf.mjs [baseUrl] [quality] [seconds] [--headed] [--stress=N]
 // --stress=N needs the e2e build (npm run build:e2e && npm run preview:e2e): it grows N machines
 // with links through real commands via the test bridge, then measures looking over the factory.
+// --campaign (M2) first runs the Stage 1 + Stage 2 reference factory (villus forest open), so the
+// stress layout populates both regions; --view=villus|corridor picks the measured viewpoint.
 // Note: in a headless container WebGL runs on SwiftShader (CPU). Such numbers prove function only;
 // real FPS must be measured on target hardware (see docs/PERFORMANCE.md).
 import { chromium } from '@playwright/test';
@@ -14,6 +16,9 @@ const headed = process.argv.includes('--headed');
 const stressArg = process.argv.find((a) => a.startsWith('--stress'));
 const stress = stressArg ? Number(stressArg.split('=')[1] ?? 40) : 0;
 const seconds = Number(secondsArg);
+const campaign = process.argv.includes('--campaign');
+const viewArg = process.argv.find((a) => a.startsWith('--view='));
+const view = viewArg ? viewArg.split('=')[1] : 'villus';
 const url = `${base}?debug&quality=${quality}&adaptive=0`;
 
 const browser = await chromium.launch({ headless: !headed });
@@ -30,14 +35,24 @@ await page.click('#btn-enter');
 await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
 let stressInfo = null;
 if (stress > 0) {
-  // Real gameplay first (reference Stage 1 factory), then the stress layout on every pad.
-  await page.evaluate(() => window.__gf.test.runReferenceStage1(400));
+  // Real gameplay first (reference factory), then the stress layout on every pad.
+  if (campaign) await page.evaluate(() => window.__gf.test.runReferenceCampaign(900));
+  else await page.evaluate(() => window.__gf.test.runReferenceStage1(400));
   stressInfo = await page.evaluate((n) => window.__gf.test.stress(n), stress);
   await page.evaluate(() => window.__gf.test.runTicks(40));
-  await page.evaluate(() => {
-    window.__gf.test.teleport(2, 0, 13);
-    window.__gf.test.lookAt(-2, 0, -6);
-  });
+  await page.evaluate((v) => {
+    if (v === 'corridor') {
+      // In the niche looking east through the outlet: both regions are drawn.
+      window.__gf.test.teleport(6, 0, 2);
+      window.__gf.test.lookAt(40, 2, 0);
+    } else if (v === 'villus') {
+      window.__gf.test.teleport(52, 0, 10);
+      window.__gf.test.lookAt(64, 0, -4);
+    } else {
+      window.__gf.test.teleport(2, 0, 13);
+      window.__gf.test.lookAt(-2, 0, -6);
+    }
+  }, campaign ? view : 'niche');
   await page.waitForTimeout(3000); // warm-up, standing still over the factory
 } else {
   await page.keyboard.down('KeyW');
@@ -88,6 +103,9 @@ const out = {
   profile: result.profile,
   stress: stressInfo,
   machines: game?.machines ?? null,
+  machinesByRegion: game?.structures ? game.structures.reduce((acc, m) => ((acc[m.region] = (acc[m.region] ?? 0) + 1), acc), {}) : null,
   links: game ? game.links.length : null,
+  view: campaign ? view : 'niche',
+  regionsDrawn: game ? { niche: game.nicheVisible, villus: game.villusVisible } : null,
 };
 console.log(JSON.stringify(out, null, 2));

@@ -301,6 +301,12 @@ export class MachineViews {
     scene.add(this.group);
   }
 
+  /** Decorative density from the quality tier: bacteria per colony (population still readable). */
+  private bacteriaScale = 1;
+  setDetail(detail: number): void {
+    this.bacteriaScale = Math.max(0.4, Math.min(1, 0.4 + 0.6 * detail));
+  }
+
   /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
   primeForWarmup(on: boolean): void {
     const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.portsOut, this.portsIn];
@@ -372,7 +378,8 @@ export class MachineViews {
       // Colony bacteria: count follows population, glow follows vitality.
       if (m.colony && m.maturation > 0) {
         const c = m.colony;
-        const n = Math.min(BACTERIA_PER_COLONY, Math.round(3 + (c.population / 100) * (BACTERIA_PER_COLONY - 3)));
+        const perColony = Math.round(BACTERIA_PER_COLONY * this.bacteriaScale);
+        const n = Math.min(perColony, Math.round(3 + (c.population / 100) * (perColony - 3)));
         const vit = c.vitality / 100;
         _c.setRGB(0.55, 0.42, 0.36).lerp(c.dormant ? COL_DORMANT : vit > 0.55 ? COL_HEALTHY : COL_RECOVERING, c.dormant ? 0.4 : 0.35 + vit * 0.65);
         // Distinct guild silhouettes (spec §6.3, §12.2): fibre filaments, protein capsules, round generalists.

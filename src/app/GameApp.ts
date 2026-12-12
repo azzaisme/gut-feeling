@@ -231,6 +231,7 @@ export class GameApp {
       this.screens.setBootProgress(0.55, 'Growing living machines…');
       await nextFrame();
       this.machineViews = new MachineViews(this.world.scene, this.world.uniforms);
+      this.machineViews.setDetail(renderer.preset.detail);
       this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
       this.toolViews = new ToolViews(this.world.scene);
 
@@ -531,6 +532,7 @@ export class GameApp {
       r.camera.updateProjectionMatrix();
     }
     this.villus?.applyQuality(r.preset);
+    this.machineViews?.setDetail(r.preset.detail);
     if (this.world) {
       this.world.applyQuality(r.preset);
       if (prevShadows !== r.preset.shadows) {
