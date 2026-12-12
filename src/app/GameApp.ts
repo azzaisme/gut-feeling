@@ -640,7 +640,10 @@ export class GameApp {
   private startSession(from?: { state: WorldState; spawn?: { position: Vector3; yaw: number; pitch?: number }; checkpoint?: string | null }): void {
     const state = from?.state ?? createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
-    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
+    // Collision follows the gates already open in this state (a loaded or restored world), so the
+    // player stands on every region the save has opened.
+    const open = state.progress.openGates;
+    this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     let spawn = SPAWN;
     let yaw: number = NICHE.spawnYaw;
     if (from?.spawn) {

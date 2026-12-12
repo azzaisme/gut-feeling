@@ -110,7 +110,7 @@ async function loadFixture(name) {
   await page.waitForSelector('#slot-status[data-result="ok"]');
   await page.click('#slot-load-slot1');
   await page.waitForFunction(() => ['PLAYING', 'FINALE', 'SANDBOX', 'RESULTS', 'PAUSED'].includes(window.__gf.state()));
-  await page.mouse.move(640, 360);
+  // No mouse movement after this point: with the pointer locked it would turn the camera.
 }
 if (want('m8-menu')) {
   await menu();

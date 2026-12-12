@@ -160,6 +160,11 @@ test('save/resume: manual save with an active host event and immune orders in fl
   const p2 = (await page.evaluate(() => window.__gf.player()))!;
   expect(Math.hypot(p2.x - pose.x, p2.z - pose.z)).toBeLessThan(0.05);
   expect((p2 as unknown as { yaw: number }).yaw).toBeCloseTo((pose as unknown as { yaw: number }).yaw, 5);
+  // The loaded world's open regions have collision: the player stands, never falls through.
+  await settle(page, 40);
+  const p3 = (await page.evaluate(() => window.__gf.player()))!;
+  expect(p3.grounded).toBe(true);
+  expect(Math.abs(p3.y - p2.y)).toBeLessThan(1.5);
   sv = await saves(page);
   expect(sv.slot).toBe('slot2');
   // The resumed world keeps simulating identically (orders progress, cooldowns tick down).
@@ -498,11 +503,13 @@ test('browser lifecycle: resize, hidden tab, long pause → no timer jump, no st
     document.dispatchEvent(new Event('visibilitychange'));
   });
   await page.getByRole('button', { name: 'Resume' }).click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
+  const at = (await (await page.waitForFunction(() => (window.__gf.state() === 'PLAYING' ? performance.now() : 0), null, { polling: 16 })).jsonValue()) as number;
   await settle(page, 2);
-  // No catch-up spike: the clock was reset, so only a frame or two of ticks ran (4 Hz).
-  const dt = (await page.evaluate(() => window.__gf.sim()!.tick)) - t0;
-  expect(dt).toBeLessThanOrEqual(3);
+  // No catch-up spike: the clock was reset on resume, so ticks since then follow the 4 Hz rate of
+  // the wall time that actually passed (a 2.5 s jump would add ~10 ticks at once).
+  const after = await page.evaluate(() => ({ tick: window.__gf.sim()!.tick, t: performance.now() }));
+  const dt = after.tick - t0;
+  expect(dt).toBeLessThanOrEqual(Math.floor((4 * (after.t - at)) / 1000) + 2);
   // W was released while paused: once the walk's momentum has settled the player stands still.
   await settle(page, 20);
   const p0 = (await page.evaluate(() => window.__gf.player()))!;
