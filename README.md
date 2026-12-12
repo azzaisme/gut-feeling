@@ -270,14 +270,16 @@ public/assets/       bundled local assets (none yet; everything is procedural)
 
 ## Browser support and known limitations
 
-Tested (automated, this repository's container, 2026-12-12): **Google Chrome for Testing 158.0.8127.88**
+Tested (automated, 2026-12-12): in this repository's container **Google Chrome for Testing 158.0.8127.88**
 (Chromium, Playwright 1.63.0, headless, SwiftShader software WebGL 2) — full e2e suite, the release
 smoke on the extracted ZIP, a cross-origin sandboxed iframe like itch's player (pointer lock,
 fullscreen, IndexedDB saves), and a 10-minute stress soak. See `STATUS.md` for the evidence.
 
-- **Firefox: not tested in this container** — the network policy blocks the Playwright Firefox
-  download (`cdn.playwright.dev` → 403). The CI `release` job installs Playwright's Firefox and runs
-  the release smoke on it (`RELEASE_FIREFOX=1`); see STATUS.md for whether that run has happened.
+- **Firefox 155 (Playwright build): release smoke passed in CI** (GitHub Actions `release` job:
+  extracted ZIP over HTTP → boot, play, IndexedDB save, reload, Continue; no console errors, no
+  external requests). It runs headed under Xvfb there, because headless Firefox on a GPU-less runner
+  gets no WebGL context (the game then shows its “WebGL 2 is not available” screen). Firefox cannot be
+  installed in this container (network policy), so the 36-test e2e suite runs on Chromium only.
 - **Safari / other browsers:** best effort, untested.
 - **Real-GPU frame rates are not measured** (no GPU in the container; SwiftShader numbers prove
   function and relative cost only). The 30 fps floor on integrated-GPU laptops (Low/Medium) is a
