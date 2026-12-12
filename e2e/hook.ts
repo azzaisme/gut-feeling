@@ -95,6 +95,7 @@ export type AudioInfo = {
 };
 
 export type Hook = {
+  frames(): number;
   audio(): AudioInfo;
   audioBurst(cue: string, n: number): number;
   settings(): Record<string, unknown> & { bindings: Record<string, string[]> };
@@ -112,4 +113,13 @@ declare global {
   interface Window {
     __gf: Hook;
   }
+}
+
+/**
+ * Wait until `n` more frames have rendered (aim, prompts, view syncs and input are processed once
+ * per frame). Replaces fixed wall-clock sleeps, which fail when software rendering slows down.
+ */
+export async function settle(page: import('@playwright/test').Page, n = 3): Promise<void> {
+  const f0 = await page.evaluate(() => window.__gf.frames());
+  await page.waitForFunction(([f, k]) => window.__gf.frames() >= f + k, [f0, n] as [number, number], { timeout: 30_000, polling: 16 });
 }

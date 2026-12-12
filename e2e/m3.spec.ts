@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
  * gameplay predicates. The test bridge (e2e build only) fast-forwards the scripted reference player,
  * grows the collector/digester feed and aims the camera like a player would.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -24,7 +24,7 @@ const game = (page: Page) => page.evaluate(() => window.__gf.game()!);
 async function click(page: Page): Promise<void> {
   await page.mouse.down();
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settle(page);
 }
 
 async function newGame(page: Page): Promise<void> {
@@ -90,7 +90,7 @@ test('fermentation basin: walk in after Stage 2, grow a fermenter chain, vent it
     window.__gf.test.teleport(141, 0, 9, 0);
     window.__gf.test.lookAt(138, 0, 3.5);
   });
-  await page.waitForTimeout(300);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Grow Fermenter');
   await click(page);
   await page.waitForFunction(() => window.__gf.game()!.structures.some((m) => m.defId === 'fermenter'));
@@ -100,7 +100,7 @@ test('fermentation basin: walk in after Stage 2, grow a fermenter chain, vent it
     window.__gf.test.teleport(131, 0, 15, 0);
     window.__gf.test.lookAt(131.3, 0, 10.2);
   });
-  await page.waitForTimeout(300);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Grow Gas Vent');
   await click(page);
   await page.waitForFunction(() => window.__gf.game()!.structures.some((m) => m.defId === 'gasVent'));
@@ -116,11 +116,11 @@ test('fermentation basin: walk in after Stage 2, grow a fermenter chain, vent it
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await game(page)).mode).toBe('link');
   await page.evaluate((id) => window.__gf.test.approachPort(id, 'gasOut'), fer.id);
-  await page.waitForTimeout(250);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Gas out');
   await click(page);
   await page.evaluate((id) => window.__gf.test.lookAtPort(id, 'gasIn'), vent.id);
-  await page.waitForTimeout(250);
+  await settle(page);
   await click(page);
   await page.waitForFunction(([f, v]) => window.__gf.game()!.links.some((l) => l.source === f && l.target === v && l.resource === 'gas'), [fer.id, vent.id]);
   await page.keyboard.press('KeyF');
@@ -160,7 +160,7 @@ test('fermentation basin: walk in after Stage 2, grow a fermenter chain, vent it
     window.__gf.test.teleport(p[0] + 2.5, 0, p[2] + 3.5, 0);
     window.__gf.test.lookAt(p[0], 1.6, p[2] + 1);
   }, vent.id);
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#inspector')).toContainText('Gas Vent');
   await expect(page.locator('#insp-status')).toContainText('outlet clear');

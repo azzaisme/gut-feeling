@@ -423,6 +423,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   }
   flora.count = nf;
   const floraTotal = nf;
+  let floraDetail = 1;
   group.add(flora);
   disposables.push(flora.geometry, flora.material as MeshStandardMaterial);
 
@@ -501,6 +502,9 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
       const h = uniforms.heal.value;
       droop.value = 1 - h;
+      // Foliage density follows healing (spec §12.1): sparse wilted flora → a lush border.
+      const fc = Math.round(floraTotal * floraDetail * (0.35 + 0.65 * h));
+      if (flora.count !== fc) flora.count = fc;
       healMat.opacity = h * 0.5;
       heal.visible = h > 0.02;
       sheetMat.emissive.copy(damagedEmissive).lerp(healedEmissive, h);
@@ -547,7 +551,8 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       fxMat.opacity = 0.2 + mealLevel * 0.22 + h * 0.1 + consoleLevel * 0.08 + (reducedMotion ? 0 : Math.sin(seconds * 1.1) * 0.03);
     },
     applyQuality(p) {
-      flora.count = Math.round(floraTotal * Math.max(0.4, p.detail));
+      floraDetail = Math.max(0.4, p.detail);
+      flora.count = Math.round(floraTotal * floraDetail * (0.35 + 0.65 * uniforms.heal.value));
       const moteCount = Math.round(maxMotes * p.detail);
       if (moteGeo.drawRange.count !== moteCount) moteGeo.setDrawRange(0, moteCount);
     },

@@ -257,7 +257,9 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   // Villus fringe along the wall foot (instanced, swaying in the vertex shader, no collision).
   const villusGeo = gradientCapsule(0.42, 1.2, 4, 8, '#e58a7a', '#8fe0c8');
   villusGeo.translate(0, -0.02, 0);
-  const villusMat = villusSwayMaterial(uniforms, { value: 0 });
+  // The fringe wilts in the damaged niche and stands up, denser, as it heals (spec §12.1).
+  const fringeDroop = { value: 0.75 };
+  const villusMat = villusSwayMaterial(uniforms, fringeDroop);
   const maxVilli = 220;
   const villi = new InstancedMesh(villusGeo, villusMat, maxVilli);
   const dummy = new Object3D();
@@ -340,6 +342,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   let mealTarget = 0;
   let healTarget = 0;
   let buildMode = false;
+  let fringeDetail = preset.detail;
 
   const view: NicheView = {
     scene,
@@ -371,6 +374,9 @@ export function buildNicheView(preset: QualityPreset): NicheView {
         motes.rotation.y = seconds * 0.01;
       }
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
+      fringeDroop.value = 0.75 * (1 - uniforms.heal.value);
+      const vc = Math.round(maxVilli * fringeDetail * (0.55 + 0.45 * uniforms.heal.value));
+      if (villi.count !== vc) villi.count = vc;
       if (gateOpen !== gateTarget) {
         gateOpen += Math.sign(gateTarget - gateOpen) * Math.min(Math.abs(gateTarget - gateOpen), reducedMotion ? 1 : dt * 0.35);
         const s = Math.max(0.001, 1 - gateOpen);
@@ -393,7 +399,8 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       }
     },
     applyQuality(p) {
-      const villiCount = Math.round(maxVilli * p.detail);
+      fringeDetail = p.detail;
+      const villiCount = Math.round(maxVilli * p.detail * (0.55 + 0.45 * uniforms.heal.value));
       if (villi.count !== villiCount) villi.count = villiCount;
       const moteCount = Math.round(maxMotes * p.detail);
       if (moteGeo.drawRange.count !== moteCount) moteGeo.setDrawRange(0, moteCount);

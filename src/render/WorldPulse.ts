@@ -56,6 +56,12 @@ export class WorldPulseDriver {
     return this.current !== null;
   }
 
+  /** The running ring (tests / screenshots), or null. */
+  get ring(): { x: number; z: number; r: number; maxR: number } | null {
+    const c = this.current;
+    return c ? { x: c.x, z: c.z, r: c.r, maxR: c.maxR } : null;
+  }
+
   update(dt: number, reducedMotion: boolean): void {
     if (reducedMotion) {
       if (this.current || this.queue.length) this.clear();

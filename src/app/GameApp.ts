@@ -151,6 +151,8 @@ export class GameApp {
   private readonly cpuTimes = new RollingSamples(600);
   private readonly tickTimes = new RollingSamples(600);
   private lastFrame = 0;
+  /** Frames rendered since boot (tests wait on frames, not on wall-clock time). */
+  private frameCount = 0;
   private fpsFrames = 0;
   private fpsWindowStart = 0;
   private fps = 0;
@@ -996,6 +998,7 @@ export class GameApp {
     root.classList.toggle('reduced-motion', s.reducedMotion);
     const k = (a: Action) => keyLabel(s.bindings[a][0]);
     this.hud.setKeyHints(k);
+    this.screens.setControlsHint(`Mouse look · ${k('forward')}${k('left')}${k('back')}${k('right')} move · ${k('sprint')} sprint${s.toggleSprint ? ' (toggle)' : ''} · ${k('jump')} jump · ${k('link')} link · ${k('catalogue')} grow · ${k('interact')} inspect · Esc pause and release the cursor`);
     this.audio.setMix({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume, neural: s.neuralVolume, ambient: s.ambientVolume, muted: s.muted });
     if (this.input) this.input.bindings = { ...s.bindings };
     this.membraneViews?.setPatterns(s.patterns);
@@ -1059,6 +1062,7 @@ export class GameApp {
     if (!renderer || !world) return;
     try {
       const t0 = performance.now();
+      this.frameCount++;
       const dt = this.lastFrame === 0 ? 0 : Math.max(0, (now - this.lastFrame) / 1000);
       this.lastFrame = now;
       this.elapsed += Math.min(dt, 0.1);
@@ -1172,7 +1176,7 @@ export class GameApp {
     }
     if (menu) {
       this.gatesSeen = -1;
-      p.ambient(dt, 6.5, { x: MICROBE_AT[0], y: 0, z: MICROBE_AT[2], maxR: 34, speed: 7, strength: 0.55, color: '#ffc890' });
+      p.ambient(dt, 6.5, { x: MICROBE_AT[0], y: 0, z: MICROBE_AT[2], maxR: 34, speed: 7, strength: 1.0, color: '#ffc890' });
     } else if (st) {
       const gates = st.progress.gatesCompleted.length;
       if (this.gatesSeen >= 0 && gates > this.gatesSeen) {
@@ -1180,7 +1184,7 @@ export class GameApp {
         if (newest === 5) {
           // Stage 5 payoff (spec §11): the whole world answers — three sweeps through every region.
           const a = DISTAL.arch.center;
-          for (let i = 0; i < 3; i++) p.trigger({ x: a[0], y: 6, z: a[2], maxR: 230, speed: 30, strength: 1.1, color: '#e8c8ff' }, i === 0);
+          for (let i = 0; i < 3; i++) p.trigger({ x: a[0], y: 6, z: a[2], maxR: 230, speed: 30, strength: 0.85, color: '#e8c8ff' }, i === 0);
         } else {
           const c = this.renderer?.camera.position;
           if (c) p.trigger({ x: c.x, y: 0, z: c.z, maxR: 48, speed: 14, strength: 0.8, color: '#ffe0a8' }, true);
@@ -1404,6 +1408,11 @@ export class GameApp {
     if (!this.opts.debug) return;
     const hook = {
       state: () => this.sm.state,
+      /** Frames rendered so far (aim, prompts and view syncs update once per frame). */
+      frames: () => this.frameCount,
+      /** The travelling world-pulse ring, if any (menu living pulse, Stage 5 neural pulse). */
+      pulse: () => this.pulses.ring,
+      pulsesStarted: () => this.pulses.started,
       perf: () => this.perfSnapshot(),
       profile: () => this.renderer?.profileLine() ?? '',
       sim: () => this.session?.sim.view ?? null,

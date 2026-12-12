@@ -16,7 +16,7 @@ export const WORLD_PULSE = { origin: { value: new Vector4(0, 0, 0, -100) }, stre
 const WORLD_PULSE_GLSL = `
 if (uWPStrength > 0.001) {
   float wpD = distance(vWorld, uWPOrigin.xyz);
-  float wpX = (wpD - uWPOrigin.w) * 0.42;
+  float wpX = (wpD - uWPOrigin.w) * 0.36;
   totalEmissiveRadiance += uWPColor * exp(-wpX * wpX) * uWPStrength;
 }`;
 const WORLD_PULSE_UNIFORMS = 'uniform vec4 uWPOrigin;\nuniform float uWPStrength;\nuniform vec3 uWPColor;';

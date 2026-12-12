@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
  * log and the regional map, and complete Stage 2 from gameplay predicates. The test bridge (e2e
  * build only) fast-forwards the scripted reference player and aims the camera like a player would.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -22,7 +22,7 @@ const game = (page: Page) => page.evaluate(() => window.__gf.game()!);
 async function click(page: Page): Promise<void> {
   await page.mouse.down();
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settle(page);
 }
 
 async function newGame(page: Page): Promise<void> {
@@ -85,7 +85,7 @@ test('villus forest: walk in after Stage 1, grow and link a Stage 2 splitter, lo
     window.__gf.test.teleport(44, 0, 1, 0);
     window.__gf.test.lookAt(48, 0, -3.5);
   });
-  await page.waitForTimeout(300);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Grow Adjustable Splitter');
   const before = (await game(page)).structures.length;
   await click(page);
@@ -101,11 +101,11 @@ test('villus forest: walk in after Stage 1, grow and link a Stage 2 splitter, lo
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await game(page)).mode).toBe('link');
   await page.evaluate(() => window.__gf.test.approachPort('v-sock-seep', 'waterOut'));
-  await page.waitForTimeout(250);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Water out');
   await click(page);
   await page.evaluate((id) => window.__gf.test.lookAtPort(id, 'in'), splitter.id);
-  await page.waitForTimeout(250);
+  await settle(page);
   await click(page);
   await page.waitForFunction((id) => window.__gf.game()!.links.some((l) => l.source === 'v-sock-seep' && l.target === id && l.resource === 'water'), splitter.id);
   expect((await game(page)).structures.find((m) => m.id === splitter.id)!.resource).toBe('water');
@@ -117,7 +117,7 @@ test('villus forest: walk in after Stage 1, grow and link a Stage 2 splitter, lo
     window.__gf.test.teleport(p[0] - 3, 0, p[2] + 2.5, 0);
     window.__gf.test.lookAt(p[0] + 0.6, 0.6, p[2] + 0.6);
   }, splitter.id);
-  await page.waitForTimeout(250);
+  await settle(page);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#inspector')).toBeVisible();
   await expect(page.locator('#inspector')).toContainText('Adjustable Splitter');
@@ -165,7 +165,7 @@ test('Stage 2 completes from gameplay predicates; villus factory screenshot', as
   expect(g.results.find((r) => r.id === 'breakfast')?.success).toBe(true);
   const villus = g.structures.filter((m) => m.region === 'villus' && !m.gifted);
   expect(villus.map((m) => m.defId)).toEqual(expect.arrayContaining(['collector', 'digester', 'proteinColony', 'splitter', 'merger', 'waterRecycler', 'vacuole']));
-  await page.waitForTimeout(400);
+  await settle(page);
   // M3: once Stage 2 completes the objective panel moves on to the Stage 3 gate.
   await expect(page.locator('.obj-title')).toContainText('Stage 3 — Biological industry');
   await page.evaluate(() => {

@@ -10,7 +10,7 @@ import { expect, test, type Page } from '@playwright/test';
  * from real resources, dispatches orders, and completes Stage 4 from gameplay predicates. The test
  * bridge exists only in the e2e build.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -64,7 +64,10 @@ test('distal colon: walk in after Stage 3, select the demo beacon, target a patc
   await page.waitForFunction(() => window.__gf.player()!.z > 42.5, null, { timeout: 60_000, polling: 100 });
   await page.keyboard.up('KeyW');
   await page.keyboard.up('ShiftLeft');
-  await page.waitForTimeout(800);
+  await page.waitForFunction(() => {
+    const g = window.__gf.game()!;
+    return g.region === 'distal' && g.distalVisible && g.discoveredNodes.includes('node-distal') && (g.pathogenViews?.patches ?? 0) >= 4;
+  }, null, { timeout: 30_000, polling: 100 });
   const here = await game(page);
   expect(here.region).toBe('distal');
   expect(here.distalVisible).toBe(true);
@@ -78,7 +81,7 @@ test('distal colon: walk in after Stage 3, select the demo beacon, target a patc
     window.__gf.test.teleport(138, 0, 50.5, 0);
     window.__gf.test.lookAt(138, 1.6, 55.5);
   });
-  await page.waitForTimeout(400);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('charge 100%');
   await page.keyboard.press('KeyM');
   await expect(page.locator('#region-map')).toBeVisible();
@@ -98,7 +101,11 @@ test('distal colon: walk in after Stage 3, select the demo beacon, target a patc
   // The cells travel, surround the patch and suppress it (2/s).
   await page.waitForFunction(() => window.__gf.game()!.orders[0]?.phase === 'suppress', null, { timeout: 20_000, polling: 100 });
   expect((await game(page)).pathogenViews!.cells).toBe(3);
-  await page.waitForTimeout(4000);
+  // Suppression is 2/s of simulation time: wait on the patch itself, not on the wall clock.
+  await page.waitForFunction(([id, b]) => {
+    const p = window.__gf.game()!.patches.find((x) => x.id === id);
+    return (p ? p.strength : 0) < b - 4;
+  }, [target.id, before] as [string, number], { timeout: 60_000, polling: 100 });
   const g2 = await game(page);
   const now = g2.patches.find((p) => p.id === target.id);
   expect(now ? now.strength : 0).toBeLessThan(before - 4);
@@ -151,7 +158,10 @@ test('Stage 4 completes from gameplay predicates: the distal factory charges the
     window.__gf.test.teleport(125, 0, 58, 0);
     window.__gf.test.lookAt(110, 0.5, 62);
   });
-  await page.waitForTimeout(1500);
+  await page.waitForFunction(() => {
+    const v = window.__gf.game()!.pathogenViews!;
+    return v.films >= 1 && v.defence >= 1;
+  }, null, { timeout: 30_000, polling: 100 });
   const v = (await game(page)).pathogenViews!;
   expect(v.films).toBeGreaterThanOrEqual(1);
   expect(v.defence).toBeGreaterThanOrEqual(1);

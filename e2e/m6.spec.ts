@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
  * simulation is frozen (setAutoTick(false)), so every assertion waits on simulation time, never on
  * how fast software rendering happens to be.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -49,7 +49,7 @@ async function beginAtConsole(page: Page) {
     window.__gf.test.teleport(127, 0, 97.5, 0);
     window.__gf.test.lookAt(130, 2.6, 100.5);
   });
-  await page.waitForTimeout(400);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Neural console');
   await page.keyboard.press('KeyE');
   await expect(page.locator('#finale-console')).toBeVisible();

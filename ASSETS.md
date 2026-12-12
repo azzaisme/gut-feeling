@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M6)
+## Shipped content (M0–M7)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -29,9 +29,11 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Neural Adaptations panel, regulator rule editor, lore snippets text | `src/ui/Adaptations.ts`, `src/ui/Inspector.ts`, `src/data/lore.ts` | Original | Project's own |
 | UI styling | `src/ui/styles.css` | Original | Project's own |
 | Ending (M6): abstract host silhouettes (walking outside, sharing a meal) and sun glow, inline SVG; nutrient droplet (one sphere mesh); recovery-pulse title animation (CSS); final-test timeline, console and results panels | `src/ui/Screens.ts`, `src/app/Ending.ts`, `src/ui/Hud.ts`, `src/ui/FinaleConsole.ts`, `src/ui/styles.css` | Original | Project's own |
+| **Audio (M7): every sound** — one-shots (germination swell, first-connection glass chime, nutrient ticks, bubble plops, membrane stretch, valve squish, beacon charge shimmer, immune dispatch, engulf gloop, patch-healed bells, UI click, gentle “invalid” two-note, demolish sigh, neural chirps, soft alert bells, six stage motifs, heartbeat), loops (fluid rush, flora shimmer, four region textures, four machine-family loops) and the adaptive generative score (pad, bass pulse, arpeggio, bell melody, high line, final-test drone and pulse) | `src/audio/Synth.ts`, `src/audio/Music.ts`, `src/audio/AudioDirector.ts` | Original, synthesised in code at runtime (additive bells, recursive sines, filtered seeded noise, oscillators) — no sample files | Project's own |
+| M7 visuals: soft bloom post pass, world-pulse ring (menu living pulse, gate pulses, Stage 5 whole-world neural pulse), healing roots around colonies, tissue/machine rim translucency, empty-link dashes, colour-blind stripe patterns, demolition shrink, menu microbe | `src/render/PostFX.ts`, `src/render/WorldPulse.ts`, `src/render/HealSeeds.ts`, `src/render/Materials.ts`, `src/render/MembraneViews.ts`, `src/render/MachineViews.ts`, `src/app/GameApp.ts` | Original, procedural shaders/geometry | Project's own |
 | Fonts | — | System font stack only (no font files shipped or fetched) | n/a |
 
-There are no image, model, audio or font files in `public/assets/` yet.
+There are no image, model, audio or font files in `public/assets/`: all audio is synthesised at runtime from code (no CC0 files were needed).
 
 ## Third-party code bundled in the build
 

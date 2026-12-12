@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
  * M1 first-playable browser tests. They drive the real tools: the test-only bridge (e2e build
  * only) points the camera at a port, then the test presses F / clicks like a player would.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -21,7 +21,7 @@ const game = (page: Page) => page.evaluate(() => window.__gf.game()!);
 async function click(page: Page): Promise<void> {
   await page.mouse.down();
   await page.mouse.up();
-  await page.waitForTimeout(150);
+  await settle(page);
 }
 
 async function newGame(page: Page): Promise<void> {
@@ -54,14 +54,14 @@ test('fresh player: menu → intro → landing → guided first connection → g
 
   // Guided connection with the real link tool: F, click the digester's Sugar output …
   await page.evaluate(() => window.__gf.test.approachPort('start-digester', 'sugarOut'));
-  await page.waitForTimeout(250);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Sugar out');
   await page.keyboard.press('KeyF');
   await expect.poll(async () => (await game(page)).mode).toBe('link');
   await click(page);
   // … then the colony's Sugar input.
   await page.evaluate(() => window.__gf.test.lookAtPort('start-colony', 'sugarIn'));
-  await page.waitForTimeout(250);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Link');
   const before = await game(page);
   await click(page);
@@ -73,16 +73,17 @@ test('fresh player: menu → intro → landing → guided first connection → g
   // Second guided link (click an output in normal mode to start linking): collector Food → digester.
   await page.keyboard.press('KeyF'); // leave link mode
   await page.evaluate(() => window.__gf.test.approachPort('start-collector', 'foodOut'));
-  await page.waitForTimeout(250);
+  await settle(page);
   await click(page);
   await page.evaluate(() => window.__gf.test.lookAtPort('start-digester', 'foodIn'));
-  await page.waitForTimeout(250);
+  await settle(page);
   await click(page);
   await page.waitForFunction(() => window.__gf.game()!.links.some((l) => l.sourcePort === 'foodOut' && l.targetPort === 'foodIn'));
 
   // Growth in real time: the colony is fed and its vitality and population rise.
   const g0 = await game(page);
-  await page.waitForTimeout(6000);
+  // Six seconds of *simulation* time (the wall-clock rate varies with software rendering load).
+  await page.waitForFunction((t) => window.__gf.game()!.time >= t + 6, g0.time, { timeout: 90_000, polling: 100 });
   const g1 = await game(page);
   expect(g1.colony!.feed).toBeGreaterThan(0.9);
   expect(g1.colony!.vitality).toBeGreaterThan(g0.colony!.vitality + 0.5);
@@ -109,7 +110,7 @@ test('Stage 1 gate opens from gameplay predicates; starter factory screenshot', 
   expect(g.ap).toBeGreaterThanOrEqual(3);
   expect(g.openGates).toContain('niche-outlet');
   expect(g.biomassFromColonies).toBeGreaterThan(0);
-  await page.waitForTimeout(400);
+  await settle(page);
   // Stage 1 done: the objective moves on to Stage 2 and the villus forest is open.
   await expect(page.locator('.obj-title')).toContainText('Stage 2');
   expect((await game(page)).unlocked).toContain('villus');
@@ -143,7 +144,7 @@ test('tools: build ghost, rotate, invalid/valid place, catalogue, inspector, dem
   expect((await game(page)).biomass).toBeCloseTo(b0 - 6, 5);
   // Invalid: aim at the vacuole just grown (occupied space) — same validation as the command.
   await page.evaluate(() => window.__gf.test.lookAt(0.5, 0, 2.5));
-  await page.waitForTimeout(200);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText(/Occupied space/);
   // Catalogue (B) opens as a panel and pauses; closing returns to play.
   await page.keyboard.press('KeyB');
@@ -162,7 +163,7 @@ test('tools: build ghost, rotate, invalid/valid place, catalogue, inspector, dem
   await page.keyboard.press('Digit3'); // toggle build off
   await page.keyboard.press('KeyX');
   await page.evaluate(() => window.__gf.test.lookAt(0, 0.8, 2));
-  await page.waitForTimeout(200);
+  await settle(page);
   await expect(page.locator('#hud-prompt')).toContainText('Vacuole');
   const b1 = (await game(page)).biomass;
   await click(page);
@@ -177,7 +178,7 @@ test('tools: build ghost, rotate, invalid/valid place, catalogue, inspector, dem
     window.__gf.test.teleport(-5, 0, -1, 0);
     window.__gf.test.lookAt(-5, 1.2, -6);
   });
-  await page.waitForTimeout(200);
+  await settle(page);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#inspector')).toBeVisible();
   await expect(page.locator('#insp-status')).not.toBeEmpty();

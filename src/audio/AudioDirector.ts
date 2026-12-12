@@ -150,7 +150,11 @@ export class AudioDirector {
     if (this.unlocking) return this.unlocking;
     this.unlocking = (async () => {
       try {
-        if (!this.ctx) this.build();
+        if (!this.ctx) {
+          this.build();
+          // A context created by a gesture starts running; a muted player gets true silence.
+          if (this.mix.muted) await this.ctx!.suspend();
+        }
         if (this.ctx && this.ctx.state !== 'running' && !this.mix.muted && !this.hidden) await this.ctx.resume();
       } catch (err) {
         console.warn('[gut-feeling] audio could not start:', err);

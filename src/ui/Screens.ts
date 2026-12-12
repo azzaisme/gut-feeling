@@ -100,6 +100,7 @@ export class Screens {
   private introStoryBack!: HTMLButtonElement;
   private introBack!: HTMLButtonElement;
   private introSkip!: HTMLButtonElement;
+  private introKeys!: HTMLElement;
   /** Story replay from the main menu: no session is started; ends with "Back to menu". */
   storyOnly = false;
   private settingsForm!: HTMLFormElement;
@@ -219,7 +220,7 @@ export class Screens {
       this.introLine,
       el('div', { class: 'intro-buttons' }, this.introNext, this.introSkip, this.introEnter, this.introStoryBack, this.introBack),
       this.introNotice,
-      el('p', { class: 'fineprint' }, 'Mouse look · WASD move · Shift sprint · Space jump · F link · B grow · E inspect · Esc pause and release the cursor'),
+      (this.introKeys = el('p', { class: 'fineprint', id: 'intro-keys' }, 'Mouse look · WASD move · Shift sprint · Space jump · F link · B grow · E inspect · Esc pause and release the cursor')),
     );
   }
 
@@ -257,6 +258,11 @@ export class Screens {
     this.introSkip.hidden = last;
     if (last) (this.storyOnly ? this.introStoryBack : this.introEnter).focus({ preventScroll: true });
     else this.introTimer = window.setTimeout(() => this.advanceIntro(), 4500);
+  }
+
+  /** Controls line on the opening screen, from the current (remappable) bindings. */
+  setControlsHint(text: string): void {
+    setText(this.introKeys, text);
   }
 
   /** Pointer-lock denial must show a recoverable instruction (spec §13.3). */
