@@ -1,0 +1,11 @@
+# Project decisions (from the owner, 2026-12-12)
+
+These override defaults where the spec is silent. The spec is `docs/SPEC.md` (sections 0–20).
+
+- **Deploy:** GitHub Action deploys to itch.io with butler on push to `main` (plus manual dispatch).
+  Secrets: `ITCH_KEY` (butler API key) and `ITCH_URL` (already `user/game` form). Channel: `html5`.
+- **Release cadence:** merge to `main` (and therefore deploy) at the end of each milestone M0–M8 that passes its acceptance tests.
+- **OpenGame:** quality gate only — use the `opengame-performance` skill and `opengame check` against platform limits. Do **not** deploy to opengame.io.
+- **Performance:** hard floor 30 fps on average laptops (integrated GPU, Low/Medium). Performance beats visual fidelity whenever they conflict. Spec §15.4 targets otherwise apply.
+- **Assets:** original/procedural by default; CC0 assets allowed if reachable, each logged in `ASSETS.md`.
+- **Workflow:** work proceeds in sequential sub-sessions, one per work package; each is reviewed and merged into `claude/laughing-euler-5dhwwo`, then to `main` at milestone end.
