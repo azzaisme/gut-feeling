@@ -29,6 +29,8 @@ import type { WorldState } from '../sim/WorldState';
 import type { SharedUniforms } from './Materials';
 
 const SAMPLES = 24;
+/** Stable per-resource index for the colour-blind stripe patterns. */
+const RESOURCE_INDEX = new Map(Object.keys(RESOURCES).map((id, i) => [id, i] as const));
 const MAX_PACKETS = 3200;
 const PACKETS_PER_LINK = 8;
 
@@ -94,24 +96,42 @@ export class MembraneViews {
   private visibleRegions: ReadonlySet<string> | null = null;
   private lastState: Readonly<WorldState> | null = null;
 
+  /** Colour-blind-safe stripe patterns (spec §13.3): a uniform toggle, same program. */
+  private readonly patternsU = { value: 0 };
+
   constructor(private readonly scene: Scene, uniforms: SharedUniforms) {
     this.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: true, opacity: 0.78, depthWrite: false });
     this.material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       shader.uniforms.uTime = uniforms.time;
+      shader.uniforms.uPatterns = this.patternsU;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aU;\nattribute float aFlow;\nvarying float vU;\nvarying float vFlow;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = aU;\nvFlow = aFlow;');
+        .replace('#include <common>', '#include <common>\nattribute float aU;\nattribute float aFlow;\nattribute float aPat;\nvarying float vU;\nvarying float vFlow;\nvarying float vPat;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvU = aU;\nvFlow = aFlow;\nvPat = aPat;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying float vU;\nvarying float vFlow;')
+        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uPatterns;\nvarying float vU;\nvarying float vFlow;\nvarying float vPat;')
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
           float band = smoothstep(0.55, 1.0, sin(vU * 3.0 - uTime * (1.5 + vFlow * 4.0)) * 0.5 + 0.5);
           totalEmissiveRadiance += diffuseColor.rgb * (0.12 + band * 0.9 * vFlow);
-          diffuseColor.a *= 0.55 + 0.45 * vFlow;`,
+          // Empty link (no transfer): translucent and dashed, so it reads differently from a
+          // flowing link and from an unlinked port (spec §12.2).
+          float empty = 1.0 - step(0.004, vFlow);
+          diffuseColor.a *= (0.55 + 0.45 * vFlow) * mix(1.0, 0.45 + 0.55 * step(0.45, fract(vU * 1.4)), empty);
+          if (uPatterns > 0.5) {
+            // Resource-coded stripes: 1–4 dark bands per 0.9 m, thin or thick by resource group.
+            float n = 1.0 + mod(vPat, 4.0);
+            float w = vPat < 3.5 ? 0.18 : vPat < 7.5 ? 0.32 : 0.1;
+            float f = fract(vU / 0.9);
+            float stripe = 0.0;
+            for (int i = 0; i < 4; i++) { if (float(i) < n) stripe = max(stripe, step(abs(f - (float(i) + 0.5) / 4.5), w * 0.25)); }
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.03, 0.05), stripe * 0.75);
+            totalEmissiveRadiance *= 1.0 - stripe * 0.8;
+            diffuseColor.a = max(diffuseColor.a, stripe * 0.9);
+          }`,
         );
     };
-    this.material.customProgramCacheKey = () => 'membrane-v1';
+    this.material.customProgramCacheKey = () => 'membrane-v2';
     this.mesh = new Mesh(new BufferGeometry(), this.material);
     this.mesh.name = 'membranes';
     this.mesh.frustumCulled = false;
@@ -133,6 +153,10 @@ export class MembraneViews {
     this.pulseMesh = new Mesh(new IcosahedronGeometry(0.28, 2), this.pulseMat);
     this.pulseMesh.visible = false;
     scene.add(this.pulseMesh);
+  }
+
+  setPatterns(on: boolean): void {
+    this.patternsU.value = on ? 1 : 0;
   }
 
   primeForWarmup(on: boolean): void {
@@ -208,6 +232,7 @@ export class MembraneViews {
       const colors = new Float32Array(count * 3);
       const us = new Float32Array(count);
       const flows = new Float32Array(count);
+      const pats = new Float32Array(count).fill(RESOURCE_INDEX.get(it.resource) ?? 0);
       const len = curve.getLength();
       for (let i = 0; i < count; i++) {
         colors[i * 3] = col.r;
@@ -219,6 +244,7 @@ export class MembraneViews {
       tube.setAttribute('color', new BufferAttribute(colors, 3));
       tube.setAttribute('aU', new BufferAttribute(us, 1));
       tube.setAttribute('aFlow', new BufferAttribute(flows, 1));
+      tube.setAttribute('aPat', new BufferAttribute(pats, 1));
       geos.push(tube);
       const samples = new Float32Array((SAMPLES + 1) * 3);
       for (let k = 0; k <= SAMPLES; k++) {

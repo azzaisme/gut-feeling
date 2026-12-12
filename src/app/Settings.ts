@@ -1,4 +1,7 @@
 import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
+import { defaultBindings, sanitizeBindings, type Bindings } from '../player/Keybinds';
+
+export type SubtitleSize = 'small' | 'medium' | 'large';
 
 /** Player settings, persisted separately from game saves (spec §13.3). */
 export interface Settings {
@@ -14,6 +17,26 @@ export interface Settings {
   fov: number;
   headBob: boolean;
   reducedMotion: boolean;
+  /** Volumes 0–1 per bus (spec §13.3 master/music/SFX/neural; §14 ambient bus). */
+  masterVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
+  neuralVolume: number;
+  ambientVolume: number;
+  /** Genuine full mute (every bus silent, audio thread suspended). */
+  muted: boolean;
+  /** Sprint key toggles instead of hold. */
+  toggleSprint: boolean;
+  /** Director caption (subtitle) size. */
+  subtitleSize: SubtitleSize;
+  /** High-contrast port and flow labels. */
+  highContrast: boolean;
+  /** Colour-blind-safe patterns on membranes and ports (stripes per resource, shape-coded glyphs). */
+  patterns: boolean;
+  /** HTML UI scale 0.85–1.25. */
+  uiScale: number;
+  /** Remappable keys (spec §13.3). */
+  bindings: Bindings;
 }
 
 export const SETTINGS_KEY = 'gutfeeling.settings.v1';
@@ -28,6 +51,18 @@ export function defaultSettings(prefersReducedMotion = false): Settings {
     fov: 75,
     headBob: true,
     reducedMotion: prefersReducedMotion,
+    masterVolume: 0.8,
+    musicVolume: 0.6,
+    sfxVolume: 0.8,
+    neuralVolume: 0.8,
+    ambientVolume: 0.7,
+    muted: false,
+    toggleSprint: false,
+    subtitleSize: 'medium',
+    highContrast: false,
+    patterns: false,
+    uiScale: 1,
+    bindings: defaultBindings(),
   };
 }
 
@@ -51,6 +86,18 @@ export function sanitizeSettings(raw: unknown, defaults: Settings): Settings {
     fov: num(r.fov, 65, 100, defaults.fov),
     headBob: bool(r.headBob, defaults.headBob),
     reducedMotion: bool(r.reducedMotion, defaults.reducedMotion),
+    masterVolume: num(r.masterVolume, 0, 1, defaults.masterVolume),
+    musicVolume: num(r.musicVolume, 0, 1, defaults.musicVolume),
+    sfxVolume: num(r.sfxVolume, 0, 1, defaults.sfxVolume),
+    neuralVolume: num(r.neuralVolume, 0, 1, defaults.neuralVolume),
+    ambientVolume: num(r.ambientVolume, 0, 1, defaults.ambientVolume),
+    muted: bool(r.muted, defaults.muted),
+    toggleSprint: bool(r.toggleSprint, defaults.toggleSprint),
+    subtitleSize: r.subtitleSize === 'small' || r.subtitleSize === 'medium' || r.subtitleSize === 'large' ? r.subtitleSize : defaults.subtitleSize,
+    highContrast: bool(r.highContrast, defaults.highContrast),
+    patterns: bool(r.patterns, defaults.patterns),
+    uiScale: num(r.uiScale, 0.85, 1.25, defaults.uiScale),
+    bindings: r.bindings === undefined ? defaults.bindings : sanitizeBindings(r.bindings),
   };
 }
 

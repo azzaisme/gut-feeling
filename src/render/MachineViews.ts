@@ -199,6 +199,21 @@ function hash(s: string): number {
   return (h >>> 0) / 4294967296;
 }
 
+/** A demolished structure shrinking back into the tissue (spec §12.2 demolition effect). */
+interface Dying {
+  key: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  phase: number;
+  /** 1 → 0 over DYING_SECONDS. */
+  t: number;
+  index: number;
+}
+
+const DYING_SECONDS = 0.9;
+
 interface Growing {
   key: string;
   index: number;
@@ -230,6 +245,10 @@ export class MachineViews {
   private moteNext = 0;
   private readonly disposables: { dispose(): void }[] = [];
   private growing: Growing[] = [];
+  private dying: Dying[] = [];
+  /** Last synced placement of every drawn, demolishable machine (to animate its removal). */
+  private readonly last = new Map<string, { key: string; x: number; y: number; z: number; yaw: number; phase: number; seen: number }>();
+  private syncCount = 0;
   private sinceSync = 0;
   private harvestSources: { x: number; y: number; z: number; rate: number }[] = [];
   private moteAccum = 0;
@@ -389,6 +408,17 @@ export class MachineViews {
       }
       if (m.maturation < 1) {
         this.growing.push({ key, index: i, maturation: m.maturation, rate: 1 / Math.max(0.25, def.maturationSeconds), phase, activity, mode });
+      }
+      if (!m.fixed) {
+        const l = this.last.get(m.id);
+        if (l) {
+          l.key = key;
+          l.x = m.position[0];
+          l.y = m.position[1];
+          l.z = m.position[2];
+          l.yaw = m.yaw;
+          l.seen = this.syncCount + 1;
+        } else this.last.set(m.id, { key, x: m.position[0], y: m.position[1], z: m.position[2], yaw: m.yaw, phase, seen: this.syncCount + 1 });
       }
       this.bounds.set(m.id, { x: m.position[0], y: m.position[1], z: m.position[2], r: Math.max(def.footprint[0], def.footprint[1]) * 0.5, h: def.height });
       // Contact shadow.
@@ -553,6 +583,34 @@ export class MachineViews {
       }
     }
     this.drawnMachines = drawn;
+    // Demolished structures: shrink back into the tissue (reverse germination, dimmed) instead of
+    // vanishing — the same instance batches, no extra draw.
+    this.syncCount++;
+    for (const [id, l] of this.last) {
+      if (state.machines[id]) continue;
+      this.last.delete(id);
+      if (l.seen === this.syncCount - 1) this.dying.push({ key: l.key, x: l.x, y: l.y, z: l.z, yaw: l.yaw, phase: l.phase, t: 1, index: -1 });
+    }
+    this.dying = this.dying.filter((d) => d.t > 0.01);
+    for (const d of this.dying) {
+      const b = this.body.get(d.key);
+      const i = counts.get(d.key) ?? 0;
+      if (!b || i >= MAX_PER_MODEL) {
+        d.index = -1;
+        continue;
+      }
+      counts.set(d.key, i + 1);
+      d.index = i;
+      _q.setFromAxisAngle(_up, d.yaw);
+      _m.compose(_p.set(d.x, d.y, d.z), _q, _s.set(1, 1, 1));
+      _c.copy(STATUS_TINT.dormant!);
+      for (const bb of [b, this.sac.get(d.key)]) {
+        if (!bb) continue;
+        bb.mesh.setMatrixAt(i, _m);
+        bb.mesh.setColorAt(i, _c);
+        bb.anim.setXYZW(i, d.phase, 0, d.t, 2);
+      }
+    }
     for (const [key, b] of this.body) {
       const n = counts.get(key) ?? 0;
       this.finish(b, n);
@@ -579,9 +637,24 @@ export class MachineViews {
     b.anim.needsUpdate = true;
   }
 
+  /** Forget demolition state (new session / menu): nothing shrinks on a scene rebuild. */
+  resetTransitions(): void {
+    this.last.clear();
+    this.dying = [];
+  }
+
   /** Per-frame: smooth germination between ticks and biomass motes. Allocation-free. */
   animate(dt: number, reducedMotion: boolean): void {
     this.sinceSync += dt;
+    for (const d of this.dying) {
+      d.t = Math.max(0, d.t - dt / (reducedMotion ? 0.3 : DYING_SECONDS));
+      if (d.index < 0) continue;
+      for (const b of [this.body.get(d.key), this.sac.get(d.key)]) {
+        if (!b) continue;
+        b.anim.setZ(d.index, d.t);
+        b.anim.needsUpdate = true;
+      }
+    }
     for (const g of this.growing) {
       const grown = Math.min(1, g.maturation + g.rate * this.sinceSync);
       for (const b of [this.body.get(g.key), this.sac.get(g.key)]) {

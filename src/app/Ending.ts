@@ -14,6 +14,35 @@ import { RESOURCES } from '../data/resources';
 import { linkRoute } from '../sim/Placement';
 import type { MachineState, Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
+import { REGION_MAP, regionAtPoint } from '../data/world';
+import { NICHE } from '../data/niche';
+import { VILLUS } from '../data/villus';
+import { BASIN } from '../data/basin';
+import { DISTAL } from '../data/distal';
+
+const DOME_HEIGHT = { niche: NICHE.domeHeight, villus: VILLUS.domeHeight, basin: BASIN.domeHeight, distal: DISTAL.domeHeight } as const;
+
+/**
+ * Keep a camera inside its region's chamber (an ellipsoid of the hall's radius and dome height,
+ * shrunk to 80 %) so a pull-back never leaves the hall and shows the outside of walls (the
+ * one-sided tissue shell reads as jagged shards from outside — M6 screenshot defect).
+ */
+export function clampInsideChamber(p: Vector3, minY = 1.4): Vector3 {
+  const region = regionAtPoint(p.x, p.z);
+  const m = REGION_MAP[region];
+  const R = m.radius * 0.8;
+  const H = DOME_HEIGHT[region] * 0.8;
+  const dx = p.x - m.center[0];
+  const dz = p.z - m.center[1];
+  const y = Math.max(minY, p.y);
+  const s = Math.sqrt((dx * dx + dz * dz) / (R * R) + (y * y) / (H * H));
+  if (s > 1) {
+    p.x = m.center[0] + dx / s;
+    p.z = m.center[1] + dz / s;
+    p.y = Math.max(minY, y / s);
+  } else p.y = y;
+  return p;
+}
 
 export interface EndingFrame {
   beat: 'tour' | 'silhouette' | 'title';
@@ -146,6 +175,7 @@ export class EndingDirector {
       const r = 3 + 24 * k;
       const ang = this.orbit0 + 0.9 * k;
       cam.position.set(this.colonyPos.x + Math.sin(ang) * r, this.colonyPos.y + 1.2 + 15 * k, this.colonyPos.z + Math.cos(ang) * r);
+      clampInsideChamber(cam.position);
       cam.lookAt(this.colonyPos);
       return { beat: 'tour', line: null, fade: 0, done: false };
     }
@@ -172,6 +202,7 @@ export class EndingDirector {
       cam.lookAt(this.colonyPos);
     } else {
       cam.position.set(this.colonyPos.x + 18, this.colonyPos.y + 14, this.colonyPos.z + 18);
+      clampInsideChamber(cam.position);
       cam.lookAt(this.colonyPos);
     }
     // Fade to black and back between still shots (overlay opacity), then the silhouette and title.

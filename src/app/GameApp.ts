@@ -48,6 +48,14 @@ import { TRAVEL_NODES } from '../data/world';
 import { FINALE } from '../data/finale';
 import type { ResultsData } from '../ui/Screens';
 import { CONTROL_STATES, StateMachine, type AppState } from './StateMachine';
+import { AudioDirector, type Emitter } from '../audio/AudioDirector';
+import { WorldPulseDriver } from '../render/WorldPulse';
+import { glowMaterial } from '../render/Materials';
+import { Group, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
+import { AudioObserver, musicFor, nearbyEmitters, recoveryOf } from '../audio/AudioObserver';
+import type { CueId } from '../audio/Synth';
+import { defaultBindings, keyLabel, rebind } from '../player/Keybinds';
+import type { Action } from '../player/Input';
 
 export interface GameAppOptions {
   debug: boolean;
@@ -68,12 +76,26 @@ export interface Session {
 const ECOSYSTEM_KEY = 'gut-feeling.ecosystem.v7';
 
 const SPAWN = new Vector3(...NICHE.spawn);
+/** Where the last glowing microbe floats in the menu scene (beside the withered starter colony). */
+const MICROBE_AT: [number, number, number] = [4.9, 1.25, -2.6];
+
+function buildMenuMicrobe(): Group {
+  const g = new Group();
+  g.name = 'menu-microbe';
+  const core = new Mesh(new SphereGeometry(0.16, 14, 10), new MeshBasicMaterial({ color: '#fff0b8' }));
+  const halo = new Mesh(new SphereGeometry(0.42, 14, 10), glowMaterial('#ffc46a', 0.32));
+  halo.renderOrder = 4;
+  g.add(core, halo);
+  g.visible = false;
+  return g;
+}
 
 /** Radians of look per pixel of mouse movement at sensitivity 1. */
 const BASE_LOOK = 0.0022;
 const INTRO_SWEEP_SECONDS = 2.8;
 
 const _eye = new Vector3();
+const _fwd = new Vector3();
 const _q = new Quaternion();
 const _lookTarget = new Vector3(0, 1.2, -5);
 const FOG_NICHE = new Color('#3d1d28');
@@ -148,6 +170,19 @@ export class GameApp {
   private winningSave: string | null = null;
   /** Test bridge only: when false the frame loop does not advance the simulation (runTicks does). */
   autoTick = true;
+  /** Sound (spec §14): created lazily on the first user gesture. */
+  readonly audio = new AudioDirector();
+  private readonly audioObserver = new AudioObserver();
+  private readonly emitterList: Emitter[] = [];
+  private emitterTimer = 0;
+  private emittersOn = false;
+  /** Toggle-sprint latch (spec §13.3). */
+  private sprintLatched = false;
+  /** Shared world-pulse ring: menu living pulse, gate pulses, Stage 5 whole-world neural pulse. */
+  readonly pulses = new WorldPulseDriver();
+  private gatesSeen = -1;
+  /** The single surviving glowing microbe behind the main menu (spec §2 opening). */
+  private menuMicrobe: Group | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly opts: GameAppOptions) {
     const prefersReduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -187,6 +222,19 @@ export class GameApp {
         this.settings.reset();
         this.screens.renderSettings(this.settings.get(), this.settings.lastError);
       },
+      onRebind: (action, code, swap) => {
+        const r = rebind(this.settings.get().bindings, action, code, swap);
+        if (r.ok) this.settings.update({ bindings: r.bindings });
+        this.screens.renderSettings(this.settings.get(), this.settings.lastError);
+        if (r.ok) document.getElementById(`key-${action}`)?.focus({ preventScroll: true });
+        return r;
+      },
+      onResetKeys: () => {
+        this.settings.update({ bindings: defaultBindings() });
+        this.screens.renderSettings(this.settings.get(), this.settings.lastError);
+        document.getElementById('btn-reset-keys')?.focus({ preventScroll: true });
+      },
+      onToggleFullscreen: () => void this.toggleFullscreen(),
       onCredits: () => {
         this.creditsReturn = this.sm.state === 'RESULTS' ? 'results' : 'menu';
         this.screens.show('credits');
@@ -326,6 +374,19 @@ export class GameApp {
       },
     });
     this.perfOverlay = opts.debug ? new PerfOverlay(uiLayer) : null;
+    // Audio: unlock on any gesture (Start/Resume included); soft UI clicks; a gentle cue for
+    // every rejected action (the toast already says why — critical alerts are always visual).
+    const unlock = () => void this.audio.unlock();
+    this.listen(window, 'pointerdown', unlock, true);
+    this.listen(window, 'keydown', unlock, true);
+    this.listen(uiLayer, 'click', (e) => {
+      if ((e.target as HTMLElement | null)?.closest?.('button')) this.audio.cue('ui');
+    });
+    this.hud.onBadToast = () => this.audio.cue('invalid');
+    this.listen(document, 'fullscreenchange', () => {
+      if (this.screens.visible === 'settings') this.screens.renderSettings(this.settings.get(), this.settings.lastError);
+    });
+    this.applyDomSettings(this.settings.get());
     this.sm.onChange((to, from) => this.onStateChange(to, from));
     this.settings.onChange((s) => this.applySettings(s));
 
@@ -340,9 +401,9 @@ export class GameApp {
     this.listen(window, 'unhandledrejection', (e) => console.error('[gut-feeling] unhandled rejection:', (e as PromiseRejectionEvent).reason));
   }
 
-  private listen(t: EventTarget, type: string, fn: (e: Event) => void): void {
-    t.addEventListener(type, fn);
-    this.disposers.push(() => t.removeEventListener(type, fn));
+  private listen(t: EventTarget, type: string, fn: (e: Event) => void, capture = false): void {
+    t.addEventListener(type, fn, capture);
+    this.disposers.push(() => t.removeEventListener(type, fn, capture));
   }
 
   get state(): AppState {
@@ -374,6 +435,8 @@ export class GameApp {
       this.basin = buildBasinView(this.world.scene, this.world.uniforms, renderer.preset);
       this.distal = buildDistalView(this.world.scene, this.world.uniforms, renderer.preset);
       this.pathogenViews = new PathogenViews(this.world.scene);
+      this.menuMicrobe = buildMenuMicrobe();
+      this.world.scene.add(this.menuMicrobe);
       this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
 
       this.screens.setBootProgress(0.55, 'Growing living machines…');
@@ -381,11 +444,13 @@ export class GameApp {
       this.machineViews = new MachineViews(this.world.scene, this.world.uniforms);
       this.machineViews.setDetail(renderer.preset.detail);
       this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
+      this.membraneViews.setPatterns(this.settings.get().patterns);
       this.toolViews = new ToolViews(this.world.scene);
 
       this.screens.setBootProgress(0.75, 'Preparing shaders…');
       await nextFrame();
       this.input = new Input(renderer.canvas);
+      this.input.bindings = { ...this.settings.get().bindings };
       this.input.onPointerLockChange = (locked) => {
         if (!locked) this.pauseIfPlaying();
       };
@@ -459,6 +524,13 @@ export class GameApp {
     this.distal = null;
     this.pathogenViews?.dispose();
     this.pathogenViews = null;
+    this.menuMicrobe?.traverse((o) => {
+      const m = o as Mesh;
+      m.geometry?.dispose();
+      (m.material as MeshBasicMaterial | undefined)?.dispose();
+    });
+    this.menuMicrobe = null;
+    this.pulses.clear();
     this.world?.dispose();
     this.world = null;
     this.collision.clear();
@@ -558,6 +630,7 @@ export class GameApp {
       yaw = node.yaw;
     }
     this.membraneViews?.reset();
+    this.machineViews?.resetTransitions();
     this.hud.resetSession(state);
     const controller = new PlayerController(this.collision, spawn, yaw);
     if (from?.spawn?.pitch !== undefined) controller.pitch = from.spawn.pitch;
@@ -585,6 +658,9 @@ export class GameApp {
     });
     gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     this.session = { sim, controller, gameplay, checkpoint: from?.checkpoint ?? null };
+    gameplay.keyName = (a) => keyLabel(this.settings.get().bindings[a][0]);
+    this.audioObserver.reset();
+    this.sprintLatched = false;
     gameplay.syncViews(true);
     this.clock.reset();
     this.tickTimes.clear();
@@ -761,6 +837,7 @@ export class GameApp {
   private showMenuWorld(): void {
     this.menuState = createNewGame('menu');
     this.membraneViews?.reset();
+    this.machineViews?.resetTransitions();
     this.machineViews?.sync(this.menuState);
     this.membraneViews?.sync(this.menuState);
     this.world?.sync(this.menuState);
@@ -875,7 +952,9 @@ export class GameApp {
         e.preventDefault();
         return;
       }
-      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen) || (e.code === 'KeyN' && this.adaptations.isOpen) || (e.code === 'KeyE' && this.console.isOpen))) {
+      const b = this.settings.get().bindings;
+      const is = (a: Action) => b[a].includes(e.code);
+      if (!typing && ((is('catalogue') && this.catalogue.isOpen) || (is('interact') && this.inspector.isOpen) || (is('journal') && this.journal.isOpen) || (is('map') && this.map.isOpen) || (is('adaptations') && this.adaptations.isOpen) || (is('interact') && this.console.isOpen))) {
         e.preventDefault();
         this.closePanel();
       }
@@ -906,7 +985,34 @@ export class GameApp {
     return this.opts.pinnedAdaptive ?? s.adaptiveResolution;
   }
 
+  /** HTML-side settings: UI scale, subtitle size, high contrast, patterns, key hints, audio mix. */
+  private applyDomSettings(s: Settings): void {
+    const root = document.documentElement;
+    root.style.fontSize = `${(16 * s.uiScale).toFixed(2)}px`;
+    root.style.setProperty('--ui-scale', String(s.uiScale));
+    root.style.setProperty('--subtitle-scale', s.subtitleSize === 'small' ? '0.85' : s.subtitleSize === 'large' ? '1.35' : '1');
+    root.classList.toggle('hc-labels', s.highContrast);
+    root.classList.toggle('cb-patterns', s.patterns);
+    root.classList.toggle('reduced-motion', s.reducedMotion);
+    const k = (a: Action) => keyLabel(s.bindings[a][0]);
+    this.hud.setKeyHints(k);
+    this.audio.setMix({ master: s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume, neural: s.neuralVolume, ambient: s.ambientVolume, muted: s.muted });
+    if (this.input) this.input.bindings = { ...s.bindings };
+    this.membraneViews?.setPatterns(s.patterns);
+  }
+
+  private async toggleFullscreen(): Promise<void> {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch (err) {
+      console.warn('[gut-feeling] fullscreen refused:', err);
+    }
+    if (this.screens.visible === 'settings') this.screens.renderSettings(this.settings.get(), this.settings.lastError);
+  }
+
   private applySettings(s: Settings): void {
+    this.applyDomSettings(s);
     this.screens.reducedMotion = s.reducedMotion;
     const r = this.renderer;
     if (!r) return;
@@ -981,7 +1087,11 @@ export class GameApp {
         const it = this.intent;
         it.moveZ = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
         it.moveX = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
-        it.sprint = input.isDown('sprint');
+        if (s.toggleSprint) {
+          if (input.wasPressed('sprint')) this.sprintLatched = !this.sprintLatched;
+          if (it.moveX === 0 && it.moveZ === 0) this.sprintLatched = false;
+          it.sprint = this.sprintLatched;
+        } else it.sprint = input.isDown('sprint');
         it.jump = input.wasPressed('jump');
         session.controller.update(dt, it);
         if (it.moveX !== 0 || it.moveZ !== 0) this.hud.fadeHint();
@@ -1026,6 +1136,8 @@ export class GameApp {
       renderer.render(world.scene);
 
       if (this.pendingPixelSample) this.samplePixelsNow();
+      this.audioFrame(dt, state);
+      this.updatePulses(dt, state, reducedMotion);
 
       const cpuMs = performance.now() - t0;
       if (dt > 0) {
@@ -1037,6 +1149,84 @@ export class GameApp {
       this.updateFps(now);
     } catch (err) {
       this.fatal(err);
+    }
+  }
+
+  /**
+   * World pulses: the menu's living pulse from the surviving microbe; a pulse from the player at
+   * each stage gate; at Stage 5 three whole-world neural pulses from the healing arch, then a slow
+   * pulse of the recovered network every 24 s; pulses during the ending.
+   */
+  private updatePulses(dt: number, state: AppState, reducedMotion: boolean): void {
+    const p = this.pulses;
+    const st = this.session?.sim.state;
+    const menu = state === 'MENU' || state === 'BOOT';
+    if (this.menuMicrobe) {
+      this.menuMicrobe.visible = menu;
+      if (menu) {
+        const t = this.elapsed;
+        this.menuMicrobe.position.set(MICROBE_AT[0] + Math.sin(t * 0.7) * 0.25, MICROBE_AT[1] + Math.sin(t * 1.3) * (reducedMotion ? 0 : 0.18), MICROBE_AT[2] + Math.cos(t * 0.5) * 0.2);
+        const halo = this.menuMicrobe.children[1];
+        if (halo) halo.scale.setScalar(1 + (reducedMotion ? 0 : 0.18 * Math.sin(t * 2.2)));
+      }
+    }
+    if (menu) {
+      this.gatesSeen = -1;
+      p.ambient(dt, 6.5, { x: MICROBE_AT[0], y: 0, z: MICROBE_AT[2], maxR: 34, speed: 7, strength: 0.55, color: '#ffc890' });
+    } else if (st) {
+      const gates = st.progress.gatesCompleted.length;
+      if (this.gatesSeen >= 0 && gates > this.gatesSeen) {
+        const newest = st.progress.gatesCompleted[st.progress.gatesCompleted.length - 1];
+        if (newest === 5) {
+          // Stage 5 payoff (spec §11): the whole world answers — three sweeps through every region.
+          const a = DISTAL.arch.center;
+          for (let i = 0; i < 3; i++) p.trigger({ x: a[0], y: 6, z: a[2], maxR: 230, speed: 30, strength: 1.1, color: '#e8c8ff' }, i === 0);
+        } else {
+          const c = this.renderer?.camera.position;
+          if (c) p.trigger({ x: c.x, y: 0, z: c.z, maxR: 48, speed: 14, strength: 0.8, color: '#ffe0a8' }, true);
+        }
+      }
+      this.gatesSeen = gates;
+      const recovered = st.progress.gatesCompleted.includes(5);
+      const a = DISTAL.arch.center;
+      p.ambient(dt, state === 'ENDING' ? 5 : 24, recovered || state === 'ENDING' ? { x: a[0], y: 6, z: a[2], maxR: 230, speed: 30, strength: state === 'ENDING' ? 0.8 : 0.45, color: '#e8c8ff' } : null);
+    } else p.ambient(dt, 0, null);
+    p.update(dt, reducedMotion);
+  }
+
+  /** Sound per frame: listener, ambient beds, music scheduling, cues from the simulation, emitters. */
+  private audioFrame(dt: number, state: AppState): void {
+    const a = this.audio;
+    const session = this.session;
+    if (state === 'MENU' || state === 'BOOT' || state === 'INTRO') a.prepareStep();
+    const st = session?.sim.state ?? null;
+    // Cues are observed even while muted so unmuting never releases a burst of stale cues.
+    const cues = st && state !== 'ENDING' ? this.audioObserver.observe(st) : null;
+    if (!a.running) return;
+    const cam = this.renderer?.camera;
+    if (!cam) return;
+    const scene = state === 'MENU' || state === 'BOOT' || state === 'INTRO' || !session ? 'menu' : state === 'ENDING' ? 'ending' : state === 'RESULTS' ? 'results' : state === 'PAUSED' || state === 'PANEL' ? 'paused' : 'game';
+    cam.getWorldDirection(_fwd);
+    a.setListener(cam.position.x, cam.position.y, cam.position.z, _fwd.x, _fwd.y, _fwd.z);
+    const here = regionAtPoint(cam.position.x, cam.position.z);
+    a.update({ scene, region: here, recovery: recoveryOf(st), music: musicFor(st, scene) });
+    if (cues && scene === 'game') {
+      for (const c of cues) {
+        const occluded = c.pos ? regionAtPoint(c.pos.x, c.pos.z) !== here : false;
+        a.cue(c.cue, { ...(c.pos ? { pos: c.pos } : {}), ...(c.variant !== undefined ? { variant: c.variant } : {}), ...(c.gain !== undefined ? { gain: c.gain } : {}), occlusion: occluded ? 1 : 0 });
+      }
+    }
+    this.emitterTimer += dt;
+    if (this.emitterTimer >= 0.25) {
+      this.emitterTimer = 0;
+      if (st && scene === 'game') {
+        nearbyEmitters(st, cam.position.x, cam.position.z, this.emitterList);
+        a.setEmitters(this.emitterList, (e) => regionAtPoint(e.x, e.z) !== here);
+        this.emittersOn = true;
+      } else if (this.emittersOn) {
+        a.clearEmitters();
+        this.emittersOn = false;
+      }
     }
   }
 
@@ -1288,6 +1478,16 @@ export class GameApp {
       /** Samples the canvas right after the next render (test read-back; not for timing runs). */
       samplePixels: () => new Promise<{ distinct: number; width: number; height: number }>((resolve) => (this.pendingPixelSample = resolve)),
       clockStats: () => ({ totalTicks: this.clock.totalTicks, droppedSeconds: this.clock.droppedSeconds }),
+      /** Audio graph inspection (spec §14 evidence): context state, bus gains, voices, output level. */
+      audio: () => ({ ...this.audio.stats(), rms: this.audio.outputRms() }),
+      /** Try to start `n` identical voices of a cue right now; returns how many the caps admitted. */
+      audioBurst: (cue: string, n: number) => {
+        let ok = 0;
+        for (let i = 0; i < n; i++) if (this.audio.cue(cue as CueId, { detune: 0 })) ok++;
+        return ok;
+      },
+      /** Current settings (persisted separately from saves). */
+      settings: () => ({ ...this.settings.get(), bindings: { ...this.settings.get().bindings } }),
       /** Clears the rolling frame stats so a measurement window starts clean. */
       resetFrameStats: () => {
         this.frameTimes.clear();
@@ -1306,6 +1506,7 @@ export class GameApp {
 
   dispose(): void {
     for (const d of this.disposers.splice(0)) d();
+    this.audio.dispose();
     this.teardownRuntime();
   }
 }

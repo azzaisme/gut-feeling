@@ -77,7 +77,27 @@ export type Bridge = {
   portPosition(m: string, p: string): [number, number, number];
 };
 
+export type AudioInfo = {
+  state: string;
+  muted: boolean;
+  buses: Record<'master' | 'music' | 'sfx' | 'neural' | 'ambient', number>;
+  voices: number;
+  voicesByCue: Record<string, number>;
+  peakVoices: number;
+  refused: { gap: number; 'cue-cap': number; 'global-cap': number };
+  started: number;
+  emitters: number;
+  globalCap: number;
+  caps: Record<string, number>;
+  bars: number;
+  mood: string;
+  rms: number;
+};
+
 export type Hook = {
+  audio(): AudioInfo;
+  audioBurst(cue: string, n: number): number;
+  settings(): Record<string, unknown> & { bindings: Record<string, string[]> };
   state(): string;
   perf(): { programs: number; drawCalls: number; ticks: number; simTime: number; tier: string };
   sim(): { tick: number } | null;

@@ -1,6 +1,7 @@
 import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Vector2, WebGLRenderer, type Scene } from 'three';
 import { AdaptiveResolution, type ScaleChange } from './AdaptiveResolution';
 import { QUALITY_PRESETS, effectivePixelRatio, type QualityLevel, type QualityPreset } from './QualityPresets';
+import { PostFX } from './PostFX';
 
 export interface RendererEvents {
   onContextLost(): void;
@@ -19,6 +20,8 @@ export class GameRenderer {
   preset: QualityPreset = QUALITY_PRESETS.medium;
   userScale = 1;
   contextLost = false;
+  /** Soft bloom (Medium/High only). */
+  readonly post = new PostFX();
   private cssWidth = 1;
   private cssHeight = 1;
   private readonly onResize = () => this.resize();
@@ -48,7 +51,8 @@ export class GameRenderer {
     renderer.toneMapping = ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.type = PCFShadowMap;
-    renderer.info.autoReset = true;
+    // Counted per frame (scene + post passes), reset in render().
+    renderer.info.autoReset = false;
     const canvas = renderer.domElement;
     canvas.id = 'game-canvas';
     canvas.tabIndex = -1;
@@ -126,11 +130,17 @@ export class GameRenderer {
   warm(scene: Scene): void {
     this.renderer.compile(scene, this.camera);
     this.renderer.render(scene, this.camera);
+    // The bloom path's three post programs are compiled on every tier (a later switch to Medium
+    // must not compile during play); the scene programs are identical on both paths.
+    this.post.render(this.renderer, scene, this.camera);
+    this.renderer.info.reset();
   }
 
   render(scene: Scene): void {
     if (this.contextLost) return;
-    this.renderer.render(scene, this.camera);
+    this.renderer.info.reset();
+    if (this.preset.bloom) this.post.render(this.renderer, scene, this.camera);
+    else this.renderer.render(scene, this.camera);
   }
 
   dispose(): void {
@@ -138,6 +148,7 @@ export class GameRenderer {
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.renderer.setAnimationLoop(null);
+    this.post.dispose();
     this.renderer.dispose();
     this.canvas.remove();
   }

@@ -13,6 +13,7 @@
  * Healing payoff (spec §11 Stage 3): the basin starts stagnant and dull; with recovery the tissue
  * warms, the veins glow, bubbles rise faster and the chamber liquid turns from murky plum to teal.
  */
+import { updateHealSeeds } from './HealSeeds';
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -435,6 +436,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       padMat.opacity = on ? 0.9 : 0.55;
     },
     sync(state) {
+      updateHealSeeds(uniforms, state, 'basin');
       unlocked = state.regions.basin.unlocked;
       gateTarget = state.progress.openGates.includes('basin-south') ? 1 : 0;
       const r = state.regions.basin;

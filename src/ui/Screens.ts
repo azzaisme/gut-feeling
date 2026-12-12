@@ -1,5 +1,7 @@
-import type { Settings } from '../app/Settings';
+import type { Settings, SubtitleSize } from '../app/Settings';
 import { QUALITY_PRESETS, type QualityLevel } from '../render/QualityPresets';
+import { ACTIONS, ACTION_LABELS, keyLabel, type RebindResult } from '../player/Keybinds';
+import type { Action } from '../player/Input';
 import { button, el, setText } from './dom';
 
 export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credits' | 'error' | 'results' | 'ending' | 'none';
@@ -14,6 +16,10 @@ export interface ScreenCallbacks {
   onCloseSettings(): void;
   onSettingsChange(patch: Partial<Settings>): void;
   onSettingsReset(): void;
+  /** Rebind an action's primary key (swap = take it from the action that has it). */
+  onRebind(action: Action, code: string, swap: boolean): RebindResult;
+  onResetKeys(): void;
+  onToggleFullscreen(): void;
   onCredits(): void;
   onCloseCredits(): void;
   onMainMenu(): void;
@@ -137,6 +143,7 @@ export class Screens {
 
   show(id: ScreenId): void {
     if (this.current === 'intro' && id !== 'intro') this.stopIntroTimer();
+    if (id !== 'settings') this.endCapture();
     this.current = id;
     for (const [pid, p] of this.panels) {
       const on = pid === id;
@@ -320,18 +327,25 @@ export class Screens {
 
   /** Rebuild the settings form from current values (called when the panel opens or values reset). */
   renderSettings(s: Readonly<Settings>, storageError: string | null): void {
+    this.lastSettings = s;
     const f = this.settingsForm;
+    const focusedId = (document.activeElement as HTMLElement | null)?.id ?? '';
     f.replaceChildren();
     const row = (label: string, control: HTMLElement, hint?: string) =>
       el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, label), control, hint ? el('small', {}, hint) : null);
+    const section = (title: string) => el('h3', { class: 'settings-section' }, title);
 
-    const quality = el('select', { id: 'set-quality' });
-    for (const p of Object.values(QUALITY_PRESETS)) {
-      const o = el('option', { value: p.level }, `${p.label} (pixel ratio ≤ ${p.dprCap})`);
-      if (p.level === s.quality) o.selected = true;
-      quality.append(o);
-    }
-    quality.addEventListener('change', () => this.cb.onSettingsChange({ quality: quality.value as QualityLevel }));
+    const select = <T extends string>(id: string, options: readonly (readonly [T, string])[], value: T, key: keyof Settings) => {
+      const sel = el('select', { id });
+      for (const [v, label] of options) {
+        const o = el('option', { value: v }, label);
+        if (v === value) o.selected = true;
+        sel.append(o);
+      }
+      sel.addEventListener('change', () => this.cb.onSettingsChange({ [key]: sel.value } as Partial<Settings>));
+      return sel;
+    };
+    const quality = select<QualityLevel>('set-quality', Object.values(QUALITY_PRESETS).map((p) => [p.level, `${p.label} (pixel ratio ≤ ${p.dprCap}${p.bloom ? ', soft bloom' : ''})`] as const), s.quality, 'quality');
 
     const range = (id: string, min: number, max: number, step: number, value: number, fmt: (v: number) => string, key: keyof Settings) => {
       const input = el('input', { id, type: 'range', min, max, step, value });
@@ -349,19 +363,129 @@ export class Screens {
       input.addEventListener('change', () => this.cb.onSettingsChange({ [key]: input.checked } as Partial<Settings>));
       return input;
     };
+    const pct = (v: number) => `${Math.round(v * 100)}%`;
+    const fsOn = typeof document !== 'undefined' && !!document.fullscreenElement;
+    const fsBtn = button(fsOn ? 'Leave fullscreen' : 'Enter fullscreen', () => this.cb.onToggleFullscreen(), { id: 'set-fullscreen', class: 'btn btn-mini' });
 
     f.append(
-      row('Quality', quality, 'Lower tiers cap pixel density and thin decoration; simulation is unaffected.'),
-      row('Resolution scale', range('set-res', 0.5, 1, 0.05, s.resolutionScale, (v) => `${Math.round(v * 100)}%`, 'resolutionScale')),
+      section('Graphics'),
+      row('Quality', quality, 'Low: no bloom, thinner decoration, pixel ratio 1. Simulation is identical on every tier.'),
+      row('Resolution scale', range('set-res', 0.5, 1, 0.05, s.resolutionScale, pct, 'resolutionScale')),
       row('Adaptive resolution', check('set-adaptive', s.adaptiveResolution, 'adaptiveResolution'), 'Lowers render scale to hold 30 fps.'),
+      row('Fullscreen', fsBtn, 'Browsers only allow fullscreen from a click; Esc leaves it.'),
+      section('Audio'),
+      row('Mute all', check('set-mute', s.muted, 'muted'), 'Genuine silence on every bus. All alerts are also shown on screen.'),
+      row('Master volume', range('set-vol-master', 0, 1, 0.05, s.masterVolume, pct, 'masterVolume')),
+      row('Music', range('set-vol-music', 0, 1, 0.05, s.musicVolume, pct, 'musicVolume')),
+      row('Effects', range('set-vol-sfx', 0, 1, 0.05, s.sfxVolume, pct, 'sfxVolume')),
+      row('Neural voice', range('set-vol-neural', 0, 1, 0.05, s.neuralVolume, pct, 'neuralVolume')),
+      row('Ambience', range('set-vol-ambient', 0, 1, 0.05, s.ambientVolume, pct, 'ambientVolume')),
+      section('Controls'),
       row('Mouse sensitivity', range('set-sens', 0.1, 5, 0.05, s.sensitivity, (v) => v.toFixed(2), 'sensitivity')),
       row('Invert Y', check('set-invert', s.invertY, 'invertY')),
       row('Field of view', range('set-fov', 65, 100, 1, s.fov, (v) => `${v}°`, 'fov')),
+      row('Toggle sprint', check('set-toggle-sprint', s.toggleSprint, 'toggleSprint'), 'Press sprint once to run, again (or stop) to walk.'),
+      section('Accessibility'),
+      row('Reduced motion', check('set-motion', s.reducedMotion, 'reducedMotion'), 'Disables bob, sway, particles, flashes, fades and camera sweeps.'),
       row('Camera bob', check('set-bob', s.headBob, 'headBob')),
-      row('Reduced motion', check('set-motion', s.reducedMotion, 'reducedMotion'), 'Disables bob, sway, fades and camera sweeps.'),
+      row('Subtitle size', select<SubtitleSize>('set-subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], s.subtitleSize, 'subtitleSize')),
+      row('High-contrast labels', check('set-contrast', s.highContrast, 'highContrast'), 'Port, flow and status labels on solid dark plates with bright text.'),
+      row('Colour-blind-safe patterns', check('set-patterns', s.patterns, 'patterns'), 'Membranes carry a stripe pattern per resource; port labels always show a shape glyph.'),
+      row('UI scale', range('set-ui-scale', 0.85, 1.25, 0.05, s.uiScale, pct, 'uiScale')),
+      section('Keys'),
+      this.keyTable(s),
     );
     this.settingsError.hidden = !storageError;
     if (storageError) setText(this.settingsError, `Settings could not be stored: ${storageError}`);
+    if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
+  }
+
+  private keyNotice!: HTMLElement;
+  private lastSettings: Readonly<Settings> | null = null;
+  private capture: { action: Action; button: HTMLButtonElement } | null = null;
+
+  /** Remappable keys: click a key, press the new one; conflicts offer Swap / Cancel (spec §13.3). */
+  private keyTable(s: Readonly<Settings>): HTMLElement {
+    this.keyNotice = el('p', { class: 'notice key-notice', id: 'key-notice', role: 'status', 'aria-live': 'polite' });
+    this.keyNotice.hidden = true;
+    const table = el('div', { class: 'key-table', id: 'key-table', role: 'group', 'aria-label': 'Key bindings' });
+    for (const a of ACTIONS) {
+      const keys = s.bindings[a];
+      const b = button(keyLabel(keys[0]), () => this.beginCapture(a, b), { id: `key-${a}`, class: 'btn btn-mini key-btn', 'aria-label': `${ACTION_LABELS[a]}: ${keyLabel(keys[0])}. Activate to change.` });
+      table.append(el('div', { class: 'key-row' }, el('span', { class: 'key-action' }, ACTION_LABELS[a]), b, el('span', { class: 'key-alt' }, keys[1] ? `or ${keyLabel(keys[1])}` : '')));
+    }
+    table.append(el('div', { class: 'key-row' }, el('span', { class: 'key-action' }, 'Quick slots / pause'), el('span', { class: 'key-fixed' }, '1–8 · Esc (fixed)'), el('span', {})));
+    return el('div', { class: 'keys' }, table, this.keyNotice, button('Reset keys', () => this.cb.onResetKeys(), { id: 'btn-reset-keys', class: 'btn btn-mini' }));
+  }
+
+  private beginCapture(action: Action, b: HTMLButtonElement): void {
+    this.endCapture();
+    this.capture = { action, button: b };
+    b.classList.add('capturing');
+    setText(b, 'Press a key…');
+    this.showKeyNotice(`Press the new key for “${ACTION_LABELS[action]}” — Esc cancels.`);
+    window.addEventListener('keydown', this.onCaptureKey, true);
+  }
+
+  private endCapture(): void {
+    window.removeEventListener('keydown', this.onCaptureKey, true);
+    const c = this.capture;
+    if (c) {
+      c.button.classList.remove('capturing');
+      setText(c.button, keyLabel(this.lastSettings?.bindings[c.action][0]));
+    }
+    this.capture = null;
+  }
+
+  /** True while the settings panel is waiting for a key (Esc then cancels the capture only). */
+  get capturingKey(): boolean {
+    return this.capture !== null;
+  }
+
+  private readonly onCaptureKey = (e: KeyboardEvent): void => {
+    const c = this.capture;
+    if (!c) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.code === 'Escape') {
+      this.endCapture();
+      this.showKeyNotice('Unchanged.');
+      return;
+    }
+    const action = c.action;
+    this.endCapture();
+    const r = this.cb.onRebind(action, e.code, false);
+    if (r.ok) {
+      this.showKeyNotice(`${ACTION_LABELS[action]}: ${keyLabel(e.code)}.`);
+      return;
+    }
+    if (r.reason === 'reserved') {
+      this.showKeyNotice(r.message);
+      return;
+    }
+    // Conflict: offer Swap / Cancel; nothing changes until the player chooses.
+    const code = e.code;
+    const swap = button(`Swap with “${ACTION_LABELS[r.other]}”`, () => {
+      this.cb.onRebind(action, code, true);
+      this.showKeyNotice(`${ACTION_LABELS[action]}: ${keyLabel(code)} · ${ACTION_LABELS[r.other]} took the old key.`);
+    }, { id: 'btn-key-swap', class: 'btn btn-mini' });
+    const cancel = button('Cancel', () => {
+      this.showKeyNotice('Unchanged.');
+      document.getElementById(`key-${action}`)?.focus({ preventScroll: true });
+    }, { id: 'btn-key-cancel', class: 'btn btn-mini' });
+    this.keyNotice.replaceChildren(el('span', { id: 'key-conflict' }, r.message), ' ', swap, ' ', cancel);
+    this.keyNotice.hidden = false;
+    swap.focus({ preventScroll: true });
+  };
+
+  private showKeyNotice(text: string): void {
+    // The table is re-rendered by the settings change; re-find the notice after it.
+    queueMicrotask(() => {
+      const n = document.getElementById('key-notice');
+      if (!n) return;
+      n.textContent = text;
+      n.hidden = false;
+    });
   }
 
   // ---------- credits ----------

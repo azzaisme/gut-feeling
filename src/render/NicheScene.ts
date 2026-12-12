@@ -3,6 +3,7 @@
  * lumen, the giant outlet ring landmark (sealed until Stage 1) and the gold food-inlet beam.
  * Static structure is merged into one tissue mesh; repeated scenery is instanced; no shadows.
  */
+import { updateHealSeeds } from './HealSeeds';
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -351,6 +352,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       padMat.opacity = on ? 0.9 : 0.55;
     },
     sync(state) {
+      updateHealSeeds(uniforms, state, 'niche');
       gateTarget = state.progress.openGates.includes('niche-outlet') ? 1 : 0;
       const ev = state.host.event;
       mealTarget = ev?.phase === 'active' ? 1 : ev?.phase === 'forecast' ? 0.35 : state.host.quiet ? 0.15 : 0.05;

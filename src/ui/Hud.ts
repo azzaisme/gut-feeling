@@ -268,7 +268,17 @@ export class Hud {
     if (this.prompt.className !== cls) this.prompt.className = cls;
   }
 
+  /** Called for every "bad" toast (invalid build, rejected link…): the app plays a gentle cue. */
+  onBadToast: (() => void) | null = null;
+
+  /** Rebuild the controls hint from the current key bindings (spec §13.3 remappable keys). */
+  setKeyHints(k: (a: 'forward' | 'left' | 'back' | 'right' | 'link' | 'catalogue' | 'interact' | 'demolish' | 'undo' | 'diagnostics' | 'journal' | 'map') => string): void {
+    const move = `${k('forward')}${k('left')}${k('back')}${k('right')}`;
+    setText(this.hint, `${move.length === 4 ? move : `${k('forward')}/${k('left')}/${k('back')}/${k('right')}`} move · ${k('link')} link · ${k('catalogue')} catalogue · 1–8 grow · ${k('interact')} inspect · ${k('demolish')} remove · ${k('undo')} undo · ${k('diagnostics')} diagnostics · ${k('journal')} log · ${k('map')} map · Esc pause`);
+  }
+
   showToast(text: string, bad: boolean, now: number): void {
+    if (bad) this.onBadToast?.();
     setText(this.toast, text);
     this.toast.className = `hud-toast${bad ? ' bad' : ''}`;
     this.toast.hidden = false;

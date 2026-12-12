@@ -8,6 +8,7 @@
  * Region visibility culling: the whole group is hidden while the region is locked, and while the
  * camera is in the niche and the corridor portal is outside the view frustum.
  */
+import { updateHealSeeds } from './HealSeeds';
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -408,6 +409,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       padMat.opacity = on ? 0.9 : 0.55;
     },
     sync(state) {
+      updateHealSeeds(uniforms, state, 'villus');
       unlocked = state.regions.villus.unlocked;
       eastTarget = state.progress.openGates.includes('villus-east') ? 1 : 0;
       const r = state.regions.villus;

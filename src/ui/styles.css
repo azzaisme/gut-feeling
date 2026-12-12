@@ -418,3 +418,25 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .panel-credits { overflow-y: auto; }
 .panel-credits p { max-width: 40rem; text-align: center; }
 .disclaimer { font-weight: 700; color: #ffe0a8; }
+
+/* ---------- M7 settings: sections, key table ---------- */
+.settings-section { margin: 0.9rem 0 0.1rem; color: var(--accent); font-size: 0.95rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.panel-settings { max-height: 100%; padding-bottom: 4rem; }
+.keys { display: grid; gap: 0.5rem; padding: 0.6rem 0.9rem; border-radius: 0.6rem; background: var(--panel); border: 1px solid var(--line); }
+.key-table { display: grid; gap: 0.25rem; }
+.key-row { display: grid; grid-template-columns: 1fr 7.5rem 5.5rem; gap: 0.6rem; align-items: center; font-size: 0.88rem; }
+.key-btn { min-width: 6.5rem; font-variant-numeric: tabular-nums; }
+.key-btn.capturing { background: var(--accent); color: var(--accent-ink); }
+.key-alt, .key-fixed { color: var(--ink-dim); font-size: 0.8rem; }
+.key-notice:not([hidden]) { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0; }
+
+/* ---------- M7 accessibility: high-contrast labels ---------- */
+.hc-labels .hud-prompt, .hc-labels .hud-prompt-sub { background: #000; color: #fff; text-shadow: none; padding: 0.1rem 0.5rem; border-radius: 0.3rem; border: 2px solid #fff; }
+.hc-labels .hud-prompt.bad { border-color: #ff9d9d; color: #ffd9d9; }
+.hc-labels .hud-prompt.ok { border-color: #9dffb8; }
+.hc-labels .flow-label { background: #000; color: #fff; font-size: 0.82rem; border: 2px solid #fff; border-left-width: 6px; border-left-color: var(--flow, #fff); }
+.hc-labels .hud-toast { background: #000; color: #fff; border: 2px solid #fff; }
+.hc-labels .hud-toast.bad { border-color: #ff9d9d; }
+.hc-labels .hud-caption { background: #000; border-color: #fff; }
+.hc-labels .caption-text { color: #fff; }
+.reduced-motion *, .reduced-motion *::before, .reduced-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }

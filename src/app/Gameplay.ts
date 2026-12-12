@@ -140,6 +140,8 @@ export class Gameplay {
   /** Acid exposure (spec §5): seconds spent in a flooded zone, and nodes already reported. */
   private acidFor = 0;
   private nodeCheck = 0;
+  /** Label of an action's current key (remappable keys, spec §13.3) for prompts. */
+  keyName: (a: 'interact' | 'link') => string = (a) => (a === 'interact' ? 'E' : 'F');
 
   constructor(readonly d: GameplayDeps) {
     d.membranes.reset();
@@ -552,7 +554,7 @@ export class Gameplay {
       case 'none': {
         if (aim.kind === 'port') {
           tools.showRing(aim.point, seconds, aim.direction === 'out' ? '#7dffb0' : '#ffd27a');
-          this.d.hud.setPrompt(portLabel(s, aim.machineId, aim.portId), aim.direction === 'out' ? 'Click (or F) to link from here · E inspect' : 'E inspect', '');
+          this.d.hud.setPrompt(portLabel(s, aim.machineId, aim.portId), aim.direction === 'out' ? `Click (or ${this.keyName('link')}) to link from here · ${this.keyName('interact')} inspect` : `${this.keyName('interact')} inspect`, '');
           if (left && aim.direction === 'out') {
             this.setMode('link');
             const why = this.link.pick(s, aim);
@@ -565,7 +567,7 @@ export class Gameplay {
           tools.showRing(null, seconds);
           const m = s.machines[aim.machineId];
           if (m?.beacon) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: charge ${Math.floor(m.beacon.charge)}%${m.beacon.cooldown > 0 ? ` · cooling ${Math.ceil(m.beacon.cooldown)} s` : ''}`, 'E: choose a patch for immune support · M: pick on the map', m.beacon.charge >= 100 ? 'ok' : '');
-          else if (m) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: ${statusSentence(m)}`, 'E inspect', m.status.code === 'blocked' ? 'bad' : '');
+          else if (m) this.d.hud.setPrompt(`${MACHINES[m.defId]?.name ?? ''}: ${statusSentence(m)}`, `${this.keyName('interact')} inspect`, m.status.code === 'blocked' ? 'bad' : '');
         } else if (aim.kind === 'link') {
           tools.showRing(null, seconds);
           const l = s.links[aim.linkId];

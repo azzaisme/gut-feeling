@@ -13,6 +13,7 @@
  * regions already compile (tissue, MeshStandard transparent, MeshBasic additive/transparent, Points,
  * villus sway). No shadows.
  */
+import { updateHealSeeds } from './HealSeeds';
 import {
   AdditiveBlending,
   BufferAttribute,
@@ -477,6 +478,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       padMat.opacity = on ? 0.9 : 0.55;
     },
     sync(state) {
+      updateHealSeeds(uniforms, state, 'distal');
       unlocked = state.regions.distal.unlocked;
       const r = state.regions.distal;
       healTarget = Math.max(0, Math.min(1, (r.barrier - 25) / 55)) * Math.max(0.25, 1 - r.pathogen / 100);
