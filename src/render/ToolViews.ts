@@ -85,7 +85,7 @@ export class ToolViews {
     scene.add(this.ghost, this.outline, this.preview, this.ring, this.beacon, this.target);
     this.ghostPoolMat = new MeshBasicMaterial({ color: VALID, transparent: true, opacity: 0.35, depthWrite: false });
     this.markMat = new MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.8, depthWrite: false, blending: AdditiveBlending });
-    this.neuralMat = new LineDashedMaterial({ color: '#e8c8ff', dashSize: 0.35, gapSize: 0.3, transparent: true, opacity: 0.85, depthWrite: false });
+    this.neuralMat = new LineDashedMaterial({ color: '#f6e6ff', dashSize: 0.4, gapSize: 0.25, transparent: true, opacity: 1, depthWrite: false, depthTest: false });
     const ng = new BufferGeometry();
     ng.setAttribute('position', new BufferAttribute(new Float32Array(ToolViews.NEURAL_MAX * 2 * 3), 3));
     ng.setAttribute('lineDistance', new BufferAttribute(new Float32Array(ToolViews.NEURAL_MAX * 2), 1));
@@ -154,6 +154,11 @@ export class ToolViews {
       m.scale.set(s, s, s);
       m.visible = true;
     }
+  }
+
+  /** Dotted neural line segments drawn now (0 when hidden). */
+  get neuralCount(): number {
+    return this.neural.visible ? this.neural.geometry.drawRange.count / 2 : 0;
   }
 
   /** Dotted regulator → valve lines (diagnostics only). `null` hides them. */

@@ -233,3 +233,42 @@ main-thread budget the skill cites; triangles ≤ 330k. What M4 added and how it
   orders, halos and cells on screen.
 - Region culling gained the basin↔distal portal (40 m range like the others).
 **Not measured:** real integrated-GPU frame rate (no GPU in the container).
+
+## 9. M5 measurements (2026-12-12)
+
+Stress scene at the full spec §15.4 scale (`node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=150 --campaign5 --links=250 --view=<v>`,
+e2e build): Stage 1–5 reference campaign (real commands: vaults, mixer, two regulators), stress
+structures through real commands on every pad, then the dense-link fixture (`densify`: small relays in
+the gaps and real water links between free compatible ports ≤ 17 m apart) → **281 structures (niche 74,
+villus 70, basin 80, distal 57 incl. fixed sockets), 247 links**, then `pathogenStress(12)` → **12
+patches, two immune orders** (both suppressing at the end). 1280×720, DPR 1, adaptive off, SwiftShader on
+4 Xeon cores (function only).
+
+| Viewpoint | Draw calls | Triangles | Programs | CPU p95 | Tick p95 (browser) | Heap | Machines drawn | Membrane meshes drawn |
+|---|---|---|---|---|---|---|---|---|
+| Distal factory | 94 | 189,618 | 31 | 26.4 ms | 7.9 ms | 57.5 MB | 57 | 1 / 4 |
+| Niche automation cluster | 74 | 201,598 | 31 | 18.0 ms | 5.3 ms | 57.5 MB | 74 | 1 / 4 |
+| Basin factory | 83 | 214,336 | 31 | 37.8 ms | 8.9 ms | 57.5 MB | 80 | 1 / 4 |
+
+Headless tick (Vitest `TickPerf` M5 case — the budget measurement: 259 structures, 250 links, 10
+regulated valves, ≥ 12 patches, two orders on 1174/1200 ticks): p50 2.84 ms, **p95 3.93 ms**, p99
+4.64 ms (budget 8 ms). In the same session the unmodified M4 commit measured p95 3.37 ms for its M4
+case (vs 2.22 ms during M4), i.e. the container was ~1.5× slower; the browser tick and CPU columns are
+wall-clock inside 200–900 ms software-rasterised frames on the same cores and overstate both.
+
+What M5 changed to keep the frame bounded:
+- **Links: one merged membrane mesh per region** (was one mesh for the whole world, always drawn and
+  never frustum-culled). Each region mesh has a bounding sphere for frustum culling and follows region
+  culling; only a region whose link set changed is rebuilt; tube segments scale with length (8–24), so
+  short links cost a third of the vertices. Same material/program as before. At every bookmark 1 of 4
+  membrane meshes is drawn.
+- Sim hot paths found while scaling: transport status no longer scans every link per machine (one
+  outflow map per tick), valve threshold evaluation no longer scans every link per valve.
+- New Stage 5 models are 4 more instanced body/sac batches (drawn only when present); live fills,
+  orbs, signals and the forecast indicator reuse the existing shared fill batch (no new draw).
+- Dotted neural lines (diagnostics only): one `LineSegments` with a fixed 64-segment buffer, hidden
+  unless Tab is open. It is the only new program (30 → 31), compiled in the boot warm-up; e2e asserts
+  the program count after a full regulator session equals the count at play start.
+- The final-test console crown is one additive mesh in the distal group, visible only once the
+  console is awake.
+**Not measured:** real integrated-GPU frame rate (no GPU in the container).

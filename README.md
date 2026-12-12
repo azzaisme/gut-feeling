@@ -5,18 +5,20 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M4 Recovery and immunity** — the basin's south ring now opens onto the **Distal
-Colon**: a dark mauve, badly damaged hall that heals to rose and green under a massive healing
-membrane arch with a travelling neural pulse, and beyond it the **Waste Outlet** (“Point of No
-Return”) with its signposted drain. Residual pathogens are a full patch model (opportunist blobs,
-invasive filaments, biofilm islands; growth, decay, waste bonus, spread with cooldowns and shared-gate
-rules). Stage 4 machines: **mucus gland** (feeds each region's mucus repair socket: a pearly film that
-heals the barrier and coats patches), **defensive colony** (crowds out patches within 10 m),
-**immune beacon** (charges from real enzyme + sugar; E or the map to send 3 white blood cells at a
-patch) and **relief outlet**. A precharged demo beacon teaches the first order; an emergency
-director-assisted dispatch (H) is offered as a labelled safety net. Machine integrity, repair, an acid
-seep in the niche, Residual bloom and Dry afternoon, fast-travel landing nodes found on foot, and the
-Stage 4 gate (basin and distal barrier ≥ 65, pathogens ≤ 25 for 90 s). M1–M3 content is unchanged.
+**Current milestone: M5 Automation** — Stage 5 (Symbiosis) adds the **reserve vault** (100 units,
+an emergency reserve that only its Emergency out may draw, a priority-fill threshold, 3/s ports), the
+**nutrient mixer** (sugar + amino + fibre + water → *mixed nutrient*, a pale-rainbow resource every
+beneficial guild can eat instead of its own feed) and the **regulator**: a synapse that watches a
+buffer in its region and opens, closes or throttles up to four routing valves (threshold, hysteresis
+5, checked once a second, ≥ 3 s between changes, manual override until Resume, plain-language preview,
+editable presets). **Reinforced membranes** (R in the link tool) carry 3/s. The **Neural Adaptations**
+menu (N) spends AP on twelve optional upgrades (one-time reset before the finale). Stress signal and
+Mixed dinner complete the 11 host events. Stage 5 asks for every region at recovery ≥ 65, all three
+guilds viable and 30 water + 30 mixed nutrient in storage for 15 s; then the **adaptive regulator**
+(switches presets on forecasts) unlocks and the final-test console in the Waste Outlet wakes with a
+readiness checklist (the six-minute test itself is M6). The map zooms, pans, filters overlays and takes
+a free waypoint; the neural log adds readiness, reminders and lore. An untended distal colon now
+plateaus (P ≈ 65, B ≥ 20) instead of collapsing. M1–M4 content is unchanged.
 
 ## Requirements
 
@@ -60,12 +62,15 @@ node scripts/screenshot-m3.mjs     # docs/screenshots/m3-basin-factory.png, m3-d
 # M4: Stage 1–4 campaign, ~150 structures in four regions, 12 patches, two immune orders; view distal|distal-gate
 node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=80 --campaign4 --view=distal
 node scripts/screenshot-m4.mjs     # m4-distal-arrival, m4-map-patches, m4-immune-dispatch, m4-distal-factory, m4-waste-outlet
+# M5: Stage 1–5 campaign, stress structures, dense links (~250), 12 patches, two orders; view distal|niche|basin
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=150 --campaign5 --links=250 --view=distal
+node scripts/screenshot-m5.mjs     # m5-niche-automation, m5-diagnostics-neural-lines, m5-regulator-inspector, m5-adaptations, m5-map, m5-final-console
 ```
 
 OpenGame quality gate (no login, no deploy):
 
 ```bash
-npm i -g @opengamehq/cli
+npm i -g @opengamehq/cli          # or: npx -y @opengamehq/cli@0.13.19 check . --build --json
 opengame check . --build --json
 ```
 
@@ -85,14 +90,16 @@ opengame check . --build --json
 | Look | Mouse (sensitivity, invert Y and FOV in Settings) |
 | Sprint | Shift |
 | Jump | Space |
-| Link / membrane tool | F (then click an output port, then a matching input; right-click cancels) — clicking an output port also starts a link |
+| Link / membrane tool | F (then click an output port, then a matching input; right-click cancels) — clicking an output port also starts a link; from Stage 5, R toggles reinforced membranes (3/s, +1 Biomass per 5 m) |
 | Grow (quick slots) | 1–8 or mouse wheel; R rotates 45°; left click grows; right click cancels (new structures join empty slots when a stage unlocks) |
 | Build catalogue | B |
 | Inspect | E (aim at a structure or port) |
 | Remove (demolish / unlink) | X, then click; linked or storing structures ask for a second click |
 | Undo last build / link / removal (10 s) | Z |
 | Neural log (forecast, past events, objectives, warnings, signals) | J |
-| Regional map (regions, collector sites, local supply, recovery, bubble pools, pathogen patches, fast travel, top bottlenecks → waypoint; with a beacon aimed/inspected: click a ✹ patch to send immune support) | M |
+| Regional map (regions, collector sites, local supply, recovery, storage, bubble pools, pathogen patches, fast travel, top bottlenecks → waypoint; with a beacon aimed/inspected: click a ✹ patch to send immune support). Wheel / ＋ − / `+` `-` zoom, drag / arrows pan, `0` whole world, overlay filters, click empty map for a waypoint | M |
+| Neural Adaptations (spend AP; confirm each purchase; one-time reset from Stage 6) | N |
+| Teach a regulator (Stage 5) | E on the regulator → pick a preset, the watched buffer, the valve and the threshold → Add rule. A regulated valve's inspector shows who controls it; changing it by hand is a manual override until **Resume** |
 | Immune beacon: choose a patch (inspector target list) | E on the beacon |
 | Accept the director-assisted emergency dispatch (safety net, when offered) | H |
 | Diagnostics overlay (per-region causes, trends, one recommendation, top bottlenecks) | Tab (stays in the world; Tab again closes) |
@@ -134,6 +141,19 @@ only above/below a threshold (e.g. let gas through only above 6). Enzyme glands 
 into enzymes that speed a digester to 1.8 food/s. Stage 3 completes after 35 SCFA have been produced
 from Stage 3 on while the basin’s pressure stays below 60 for 90 s. Stage 3 also raises every site’s
 quiet supply (0.9 food / 0.55 water per site), so earlier digesters may need new outlets.
+
+### How to play Stage 5
+
+Stage 5 asks the whole body to work together: every region at recovery ≥ 65 (each needs a fed, viable
+beneficial colony — a defensive colony alone does not count), a generalist, a fibre and a protein
+colony viable somewhere, and 30 water plus 30 mixed nutrient held in vacuoles or reserve vaults, all at
+once for 15 s. Grow a **reserve vault** on a water line and give it a reserve; a **nutrient mixer**
+fed with surplus sugar, amino and fibre (overflow splitters keep the old sinks) makes mixed nutrient —
+store it in a vault. Then teach the valves: a **regulator** (E) with the preset “Fill reserve first”
+keeps a branch closed until the vault holds 30. Tab shows its dotted neural line. The Neural
+Adaptations menu (N) turns saved AP into optional upgrades. When Stage 5 completes the final-test
+console in the Waste Outlet wakes (readiness checklist; the test itself arrives with M6) and the
+adaptive regulator unlocks.
 
 The game pauses (and freezes the simulation) whenever the window loses focus, the tab is hidden or
 the mouse capture is lost. Click **Resume** to recapture the mouse; browsers refuse recapture for

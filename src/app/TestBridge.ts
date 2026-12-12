@@ -147,6 +147,58 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       resync();
       return { patches: st.patches.length, orders: st.immune.orders.length, results };
     },
+    /**
+     * Stress fixture (spec §15.4 "250 links"): add real water links between free compatible ports of
+     * nearby structures in the same region (through ConnectPorts validation) until `targetLinks`.
+     */
+    densify(targetLinks = 250) {
+      const s = need();
+      const st = s.sim.state;
+      const used = new Set<string>();
+      for (const l of Object.values(st.links)) {
+        used.add(`${l.source}/${l.sourcePort}`);
+        used.add(`${l.target}/${l.targetPort}`);
+      }
+      // Small relays in the gaps give the dense network enough ports (≤ 48, ≤ 4 per pad).
+      let relays = 0;
+      const open = (['niche', 'villus', 'basin', 'distal'] as const).filter((r) => st.regions[r].unlocked);
+      for (const pad of [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads, ...DISTAL.pads].filter((p) => open.includes(p.region as (typeof open)[number]))) {
+        let onPad = 0;
+        for (let x = pad.minX + 0.75; x <= pad.maxX - 0.75 && onPad < 6 && relays < 72; x += 1.5) {
+          for (let z = pad.minZ + 0.75; z <= pad.maxZ - 0.75 && onPad < 6 && relays < 72; z += 1.5) {
+            if (s.gameplay.command({ type: 'PlaceMachine', defId: 'relay', position: [Math.round(x * 2) / 2, pad.y, Math.round(z * 2) / 2], yaw: 0 }, true)[0]?.ok) {
+              onPad++;
+              relays++;
+            }
+          }
+        }
+      }
+      for (let i = 0; i < 12; i++) s.sim.tick();
+      const ms = Object.values(st.machines).filter((m) => !m.fixed && m.maturation >= 1);
+      const waterish = (m: (typeof ms)[number], res: string) => res === 'water' || (res === 'config' && (m.settings.resource === 'water' || (m.settings.resource === null && !!getDef(m).configurable?.includes('water'))));
+      for (const a of ms) {
+        if (Object.keys(st.links).length >= targetLinks) break;
+        for (const ap of getDef(a).ports) {
+          if (ap.direction !== 'out' || used.has(`${a.id}/${ap.id}`) || !waterish(a, ap.resource)) continue;
+          const cands = ms
+            .filter((b) => b.id !== a.id && b.region === a.region && Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]) < 17)
+            .sort((b, c) => Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]) - Math.hypot(c.position[0] - a.position[0], c.position[2] - a.position[2]));
+          for (const b of cands) {
+            const bp = getDef(b).ports.find((p) => p.direction === 'in' && !used.has(`${b.id}/${p.id}`) && waterish(b, p.resource));
+            if (!bp) continue;
+            if (a.settings.resource === null && getDef(a).configurable) s.gameplay.command({ type: 'SetMachineConfig', id: a.id, resource: 'water' }, true);
+            const r = s.gameplay.command({ type: 'ConnectPorts', source: a.id, sourcePort: ap.id, target: b.id, targetPort: bp.id }, true);
+            if (r[0]?.ok) {
+              used.add(`${a.id}/${ap.id}`);
+              used.add(`${b.id}/${bp.id}`);
+              break;
+            }
+          }
+        }
+      }
+      resync();
+      return { links: Object.keys(st.links).length, machines: Object.keys(st.machines).length };
+    },
     /** Machines near a world point (for aiming at things the test just grew). */
     machinesNear(x: number, z: number, r = 1) {
       return Object.values(need().sim.state.machines)
@@ -164,7 +216,7 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       const basinOpen = s.sim.state.regions.basin.unlocked;
       const distalOpen = s.sim.state.regions.distal.unlocked;
       const defs = distalOpen
-        ? ['vacuole', 'mucusGland', 'splitter', 'defensiveColony', 'fermenter', 'immuneBeacon', 'relay', 'enzymeGland', 'merger', 'proteinColony', 'distributor', 'fibreColony', 'routingValve', 'waterRecycler', 'generalistColony']
+        ? ['vacuole', 'mucusGland', 'splitter', 'defensiveColony', 'fermenter', 'immuneBeacon', 'relay', 'enzymeGland', 'merger', 'proteinColony', 'distributor', 'fibreColony', 'routingValve', 'waterRecycler', 'generalistColony', 'reserveVault', 'nutrientMixer', 'regulator']
         : basinOpen
         ? ['vacuole', 'fermenter', 'splitter', 'routingValve', 'proteinColony', 'enzymeGland', 'relay', 'fibreColony', 'merger', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony']
         : villusOpen

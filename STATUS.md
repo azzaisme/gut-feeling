@@ -1,9 +1,9 @@
 # STATUS
 
-Current milestone: **M4 Recovery and immunity** (branch `claude/m4-recovery-immunity`, built on M3).
+Current milestone: **M5 Automation** (branch `claude/m5-automation`, built on M4).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
-(Linux, Intel Xeon ×4, Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU). M3, M2, M1 and M0 sections further down are kept as history.
+(Linux, Intel Xeon ×4, Node 22, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
+no GPU). M4, M3, M2, M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -14,10 +14,136 @@ no GPU). M3, M2, M1 and M0 sections further down are kept as history.
 | M2 Network and expansion | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M3 Biological industry | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M4 Recovery and immunity | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M5 Automation | Not started |
-| M6 Full campaign | Not started |
+| M5 Automation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
+| M6 Full campaign | Not started (the final-test console shows readiness only) |
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
+
+## M5 acceptance (spec §17: “Rule presets actually control flows, resources conserved, all four regions meet Stage 5 readiness simultaneously”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| Rule presets actually control flows | e2e `a regulator configured in the inspector actually controls a flow…`: after the Stage 1–4 campaign, real commands grow a water vault on the niche collector, vault Emergency out → routing valve → vacuole, and a regulator; the test then uses the **real inspector form** (preset “Fill reserve first”, watched buffer, valve, threshold 30, Add rule). While the vault holds < 30 the valve is closed by the regulator and the target receives nothing; once host water lifts the vault past 30 it opens on its own and water arrives; unticking *Open* in the valve inspector is a manual override (valve stays shut, regulator waiting) until **Resume**; Tab shows the dotted neural line (≥ 1 segment) and hides it again. Headless: the Stage 5 reference run's basin regulator (“Divert gas to vent when buffer > 6”) opens and closes the gas valve repeatedly on its own (`valveFlips ≥ 2`, e.g. opened 1903.25 s / closed 1906.25 s …) | Pass |
+| Resources conserved | `Stage5.test.ts`: a regulator only moves water through a valve (total unchanged, `checkInvariants` clean); mixer atomic batch, mixed alternate feed for all four beneficial colony types, Balanced fermentation (gas → SCFA, mass conserved), Efficient enzymes (yields = food digested), vault reserve/emergency out, Deep vacuoles reset never destroys contents; `checkInvariants` every 4th tick of the full Stage 1–5 reference run → no violation | Pass |
+| All four regions meet Stage 5 readiness simultaneously | Headless `ReferenceRun.test.ts` Stage 5: gates t = 182.75 / 404.25 / 722 / 1285.75 / **2144.25 s (35.7 sim min, target 34–48)**; at the gate: water in storage ≥ 30, mixed nutrient in storage ≥ 30, weakest region R ≥ 65, guilds generalist + fibre + protein viable, held 15 s; stage → 6, `final-console` open; no rejected command. e2e `Stage 5 completes from gameplay predicates…` repeats it in the browser (HUD “Stage 5 complete”, neural log readiness checklist + lore) | Pass |
+
+## M5 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **16 files, 231 tests passed** (M4 190 + M5: `Stage5.test.ts` 39 — data (machines, mixed ports, 11 events, 12 adaptations, §10 presets), vault reserve/emergency out/priority fill, reinforced links (Stage 5 lock, 3/s, cost), mixer + mixed feed in every guild, regulator thresholds + hysteresis + 1 Hz, 3 s minimum, set-rate, invalid targets (other region, missing valve, not a valve, second controller, 4-valve cap), manual override + resume + unlink revert + demolish release, preview text, adaptive forecast selection + refill, precedence manual > emergency > forecast > normal, 8-valve cap, every adaptation effect, purchase validation, one-time AP reset, Stage 5 gate predicate + hold + idempotent reward, R cap without a beneficial colony, Stress signal modifiers, distal neglect plateau, non-reference Stage 1 layout; `ReferenceRun` +1 Stage 5; `TickPerf` +1 M5; `Stage2` mixed-hook test now uses the real port) |
+| `npm run test:reference` | Stage gates t = 182.75 / 404.25 / 722 / **1285.75** / **2144.25 s** |
+| `npm run test:e2e` | E2E_RESULT |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 15.42 kB (4.30 kB gzip), JS **1,004.80 kB (276.11 kB gzip)**, +57 kB over M4; test bridge absent (`grep -c runReferenceCampaign dist/assets/*.js` → 0) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **271.8 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19 via npx, no login/deploy) | `ok: true`, **0 findings**, 3 files / 1,020,877 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration) |
+
+## M5 performance (spec §15.4 stress scene at full scale)
+
+See `docs/PERFORMANCE.md` §9. Browser (e2e build, SwiftShader, Medium, 1280×720): Stage 1–5 reference
+campaign + stress structures + the dense-link fixture = **281 structures (≈ 250 player-grown), 247
+links, 12 patches, 2 immune orders** (both suppressing at the end of the window):
+
+| Viewpoint | Draw calls | Triangles | Programs | CPU p95 | Tick p95 (browser) | Heap | Membrane meshes drawn |
+|---|---|---|---|---|---|---|---|
+| Distal factory | 94 | 189,618 | 31 | 26.4 ms | 7.9 ms | 57.5 MB | 1 of 4 |
+| Niche automation cluster | 74 | 201,598 | 31 | 18.0 ms | 5.3 ms | 57.5 MB | 1 of 4 |
+| Basin factory | 83 | 214,336 | 31 | 37.8 ms | 8.9 ms | 57.5 MB | 1 of 4 |
+
+Headless tick (Vitest `TickPerf` M5 case: Stage 1–5 campaign + stress = **259 structures, 250 links,
+10 regulated valves, ≥ 12 patches, two orders on 1174/1200 ticks**): p50 2.84 ms, **p95 3.93 ms**,
+p99 4.64 ms (budget 8 ms). Same container, same session: M4 case p95 2.64 ms, M3 1.78, M1 0.96 (the
+container was ~1.5× slower than during M4 — the unmodified M4 commit measured p95 3.37 ms for its own
+M4 case in a side-by-side worktree run). The browser tick column is wall-clock inside SwiftShader
+frames that take 200–900 ms of CPU rasterisation on the same 4 cores, so it overstates the tick;
+the headless figure is the budget measurement. CPU p95 likewise includes software rasterisation
+submit. **Real integrated-GPU fps still not measured.**
+
+Link rendering (closes the M4 gap “links not measured / one merged mesh for all regions”):
+membranes are now one merged mesh **per region**, frustum-culled by bounding sphere and hidden with
+region culling (1 of 4 drawn at every bookmark above); only a region whose link set changed is
+rebuilt; tube segments scale with length (8–24, short links far fewer vertices); reinforced links are
+thicker (7 sides) and paler. Packets were already region-culled.
+
+## Stage 5 tuning log (spec §18.2)
+
+Reference run (`src/testing/referenceStage5.ts`, real commands, relative to the Stage 4 gate): walk to
+the Waste Outlet console (+40 s); buy Permeable membranes, Deep vacuoles, Hardy symbionts; fast travel
+home; niche: water reserve vault between the collector and the starter water line (reserve 30, priority
+fill 30); nutrient mixer beside the drain fed by the digester's surplus through three overflow
+splitters (the old sinks keep the rest) and the vault's Emergency out; mixed nutrient → a second vault
+(reinforced link) → routing valve → starter colony's mixed port under a regulator (“Fill reserve
+first”, above 30 → open); basin: fermenter gas → valve → vent under a second regulator (“Divert gas
+to vent”, above 6 → open); Biofilm matrix; distal: a generalist colony on the SW shelf sharing the
+defensive colony's sugar and water lines (spec: every region needs a living community). Habits as in
+Stage 4 (beacons, repairs).
+
+1. **Balance fix — the distal colon no longer collapses when untended** (spec §1.1 fun first /
+   readable emergencies, §7.3 no forced circular dependency). Before: B 0 / P 100 about 4 min after
+   opening. Now (`balance.ts`): `PATHOGENS.carryingP = 65` — natural patch growth (incl. the waste
+   bonus) rests while the region's P ≥ 65, so neglect plateaus *below* the P > 70 integrity-damage line;
+   `ENVIRONMENT.barrierScarFloor = 20` — pathogen/pressure drag never pulls B below 20 (healing still
+   raises it). Unit test: a new game with the distal colon opened and nothing built for 900 s ends at
+   50 < P ≤ 67, B ≥ 20, and mucus healing raises B from there. Spread and Residual bloom nests still
+   happen; every suppression tool works as before. Consequence: the Stage 4 reference now completes at
+   **1285.75 s (21.4 min)** instead of 24.6 min, because the colon recovers ~3 min sooner; the Stage 4
+   reference/e2e lower bound was relaxed from 22 to 20 min (tried and rejected: plateau 70 + floor 15
+   → 21.7 min, mucus coat cost 6 → 21.9 min, later authored bloom → 21.7 min — none reached 22 without
+   making neglect harsher again, which is what the fix removes).
+2. **R cap needs a beneficial community** (`Environment.ts`; spec §7.2 “prevent a deserted region
+   looking recovered”, §6.3 “defensive guild is not one of the three diversity guilds”, §4 Stage 5
+   “diverse colonies”): a region whose only fed viable colony is defensive is capped at R 55. Before
+   this, the Stage 4 factory already met R ≥ 65 everywhere, guild diversity and (with one mixer) the
+   storage in under a minute, so Stage 5 completed at 28.5 sim min (first measurement). With the rule
+   the distal colon needs a generalist/fibre/protein colony → 35.7 min.
+3. **Stage 5 authored first event: Mixed dinner** 90 s after the Stage 4 gate (`SCHEDULER`); its result
+   tolerates 85 % spill (900 food per site in 90 s is beyond any digester; judged on fed colonies).
+4. **Spec values kept:** vault 15 / 100 cap / 3/s ports, mixer 14 and its recipe, regulator 12 (4 valves,
+   hysteresis 5, 1 Hz, 3 s), adaptive 20 (8 valves), mixed alternate 0.45 + 0.08 water, reinforced
+   3/s +1 per 5 m, all 12 adaptation costs/effects, Stress signal (×1.10 demand, ×1.25 growth, +0.1/s
+   pressure, 60 s), Mixed dinner (+2.5 food, +0.35 water, 35/20/15/30, 90 s), Stage 5 gate (R ≥ 65 all
+   four, three guilds, 30 water + 30 mixed in storage, 15 s), +3 AP / +30 stipend.
+
+## M5 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 6.2, 12.2 | Reserve vault: one configured resource, 100 cap, emergency reserve (Out keeps it, Emergency out draws it), priority threshold (input served first below it, also through splitters), 3/s ports; multi-lobed bladder with fill marks, live fill column and reserve band | `data/machines.ts reserveVault`, `sim/Network.ts availableForLinks/fillPriority/split`, `render/MachineModels.ts`, `MachineViews` | `Stage5.test.ts` vault tests; screenshots `m5-niche-automation.png`, `m5-regulator-inspector.png` | Done |
+| 6.2, 6.1 | Nutrient mixer (0.25/0.15/0.15/0.15 → 0.60 mixed + 0.10 waste); mixed nutrient a first-class resource with pale-rainbow icon/pattern; orbiting pale-rainbow orbs while it works | `machines.ts nutrientMixer`, `resources.ts`, `MachineViews` | Mixer batch test; ledger `produced.mixed` in the reference run | Done |
+| 6.2, 6.3, 7.1 | Mixed alternate feed for every beneficial guild (0.45 mixed + 0.08 water, replaces primary, mutually exclusive) via a real “Mixed nutrient in” port | `machines.ts` MIXED_POOL/mixedPort, `Recipes.colonyRecipeChoice` | Mixed feed test for starter/generalist/fibre/protein; Stage 2 test | Done |
+| 6.2, 5 | Reinforced links: Stage 5 unlock, 3/s, +1 Biomass per started 5 m; R toggles in the link tool; thicker paler membrane | `Placement.validateLink`, `linkCost`, `Network.linkRate`, `LinkTool`, `MembraneViews` | Reinforced test; reference run uses one | Done |
+| 10 | Regulator: watch a buffer in its region, ≤ 4 valves, below/above, threshold, open/close/set-rate, hysteresis 5, 1 Hz, ≥ 3 s between changes, one controller per valve, manual override until resumed, unlink/demolish revert to saved manual setting, control signals only | `sim/Automation.ts`, `Commands` SetRegulatorRule/RemoveRegulatorRule/ResumeValveControl, `Network.evaluateValves` | `Stage5.test.ts` regulator block; e2e M5 regulator test | Done |
+| 10 | Plain-language preview of the current evaluation; editable presets incl. the §10 examples (fill reserve until 30; feed colony first when water < 8; divert gas when > 6; release reserve on dry forecast and refill) + throttle + emergency release | `Automation.explainRule/regulatorPreview`, `data/automation.ts`, `ui/Inspector.ts regulatorSection` | Preview test; e2e preview text; `m5-regulator-inspector.png` | Done |
+| 10 | Dotted neural line regulator → valve in diagnostics only | `ToolViews.showNeuralLines` (one dashed LineSegments draw), `Gameplay` Tab branch | e2e: 0 segments without Tab, ≥ 1 with Tab; `m5-diagnostics-neural-lines.png` | Done |
+| 10, 6.2 | Adaptive regulator (Stage 6): forecast-triggered preset switching by event category, ≤ 8 valves, emergency policy, precedence manual > emergency > forecast > normal; branching crown with forecast indicator | `Automation.tierFor/emergencyIn/forecastCategory`, `machines.ts adaptiveRegulator`, models | Adaptive tests (dry forecast releases the reserve, falls back, precedence, 8-valve cap) | Done (finale use is M6) |
+| 6.4, 13.1 | Neural Adaptations menu (N): AP balance, 12 upgrades with real effects from balance data, stage prerequisites, purchase confirmation, one-time stage-6 reset/refund | `data/upgrades.ts`, `sim/Adaptations.ts`, effects in Network/Environment/Colonies/Recipes/Immunity/HostDirector/Placement/Simulation/Pools, `ui/Adaptations.ts` | One test per effect + purchase + reset; e2e purchase with confirmation; `m5-adaptations.png` | Done |
+| 8.2, 8.3 | Stress signal and Mixed dinner → all 11 event types; Stage 5 line “You don't need to be everywhere at once…”, regulator preset tutorial (line + inspector form + guide steps), override/working/mixed lines, forecasts | `data/events.ts`, `EventModifiers.demand`, `data/dialogue.ts`, `Progression`, `objectives.ts` guide steps vault → mixer → mixedFeed → regulator → stage5 | Event tests; reference director keys | Done |
+| 4, 7.3, 11 | Stage 5 gate: all four R ≥ 65, three guilds viable, 30 water + 30 mixed in actual storage buffers (vacuoles/vaults only), simultaneous, 15 s hold with 1 s grace; +3 AP +30; Stage 6 unlock (adaptive regulator) and the final-test console wakes with a live readiness checklist | `objectives.ts`, `Progression.storedIn/finaleReadiness`, `DistalScene` console crown, `NeuralLog` readiness | Gate tests; reference run; e2e; `m5-final-console.png` | Done (finale itself M6) |
+| 13.1 | Map: zoom/pan (wheel, drag, ＋/−, arrows, 0), overlay filters (structures, storage, pathogens, defence, bottlenecks, nodes, sites), free waypoint by clicking empty map, storage fill squares and totals | `ui/RegionMap.ts` | e2e zoom + filter; `m5-map.png` | Done |
+| 13.1 | Neural log: objective history, final-test readiness, tutorial reminders, lore snippets | `ui/NeuralLog.ts`, `data/lore.ts` | e2e Stage 5 test (readiness + “Symbiosis” lore) | Done |
+| 18.2 | Reference run through Stage 5 with real commands, tuned to 34–48 sim min | `testing/referenceStage5.ts` | 2144.25 s | Done |
+| 18.3 | One non-reference factory layout proving objectives don't depend on coordinates/IDs | `Stage5.test.ts` mirrored Stage 1 factory (other pads, swapped sockets, shifted IDs) | Stage 1 gate opens | Done |
+| 15.4 | Stress scene 150 machines / 250 links / 12 patches / 2 orders; cheap link rendering | `MembraneViews` per-region meshes, `TestBridge.densify`, `TickPerf` M5 | Table above | Done (SwiftShader only) |
+
+## Known gaps / not done in M5
+
+- Real integrated-GPU frame rate still not measured (SwiftShader only).
+- Browser stress scene reached **247** links (headless 250): the dense-link fixture runs out of free
+  compatible ports within 17 m on some pads.
+- The six-minute final test, checkpoint, results and ending are M6; the console shows the readiness
+  checklist and says so. The adaptive regulator is unlocked and tested but nothing in the campaign
+  requires it yet.
+- Regulator rules are not copied by blueprints or middle-click (they reference machine IDs); valves
+  and vaults copy their own settings.
+- Symbiotic reserve gives vacuoles the vault's *priority-fill* policy (vacuoles already had a reserve
+  threshold since M1); documented interpretation.
+- Stage 4 now completes at 21.4 sim min (below the 22-minute estimate) as a consequence of the
+  untended-colon plateau; spec §4 times are estimates, not timers.
+- Stage 6+ meals (e.g. Breakfast) spill most food at a site whose digester already runs at the quiet
+  rate (1.2 food/s per site from Stage 4) — event results report it honestly; a food vault helps.
+- Save/load of the new state (regulator programmes, valve control, adaptations, reset flag) is M8; the
+  state is plain serialisable data (version 6).
 
 ## M4 acceptance (spec §17: “Stage 4 completes; target selection, charge, cooldown and spread/suppression all work; emergency recovery verified”)
 

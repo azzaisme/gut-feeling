@@ -17,7 +17,10 @@ const headed = process.argv.includes('--headed');
 const stressArg = process.argv.find((a) => a.startsWith('--stress'));
 const stress = stressArg ? Number(stressArg.split('=')[1] ?? 40) : 0;
 const seconds = Number(secondsArg);
-const campaign4 = process.argv.includes('--campaign4');
+const campaign5 = process.argv.includes('--campaign5');
+const campaign4 = campaign5 || process.argv.includes('--campaign4');
+const linksArg = process.argv.find((a) => a.startsWith('--links='));
+const targetLinks = linksArg ? Number(linksArg.split('=')[1]) : 0;
 const campaign3 = campaign4 || process.argv.includes('--campaign3');
 const campaign = campaign3 || process.argv.includes('--campaign');
 const patchArg = process.argv.find((a) => a.startsWith('--patches='));
@@ -41,11 +44,13 @@ await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
 let stressInfo = null;
 if (stress > 0) {
   // Real gameplay first (reference factory), then the stress layout on every pad.
-  if (campaign4) await page.evaluate(() => window.__gf.test.runReferenceCampaign4(2400));
+  if (campaign5) await page.evaluate(() => window.__gf.test.runReferenceCampaign5(3600));
+  else if (campaign4) await page.evaluate(() => window.__gf.test.runReferenceCampaign4(2400));
   else if (campaign3) await page.evaluate(() => window.__gf.test.runReferenceCampaign3(1500));
   else if (campaign) await page.evaluate(() => window.__gf.test.runReferenceCampaign(900));
   else await page.evaluate(() => window.__gf.test.runReferenceStage1(400));
   stressInfo = await page.evaluate((n) => window.__gf.test.stress(n), stress);
+  if (targetLinks > 0) stressInfo.densified = await page.evaluate((n) => window.__gf.test.densify(n), targetLinks);
   await page.evaluate(() => window.__gf.test.runTicks(40));
   await page.evaluate((v) => {
     if (v === 'distal') {
@@ -139,5 +144,6 @@ const out = {
   ordersAtEnd: game?.orders ? game.orders.map((o) => `${o.region}:${o.phase}`) : null,
   pathogenViews: game?.pathogenViews ?? null,
   machinesDrawn: game?.drawnMachines ?? null,
+  membraneMeshesDrawn: game?.membraneMeshes ?? null,
 };
 console.log(JSON.stringify(out, null, 2));

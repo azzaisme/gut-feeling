@@ -111,6 +111,7 @@ export function valveWatched(state: WorldState, valve: MachineState): number {
 
 /** Evaluate every routing valve's open state for this tick (manual, above or below threshold). */
 export function evaluateValves(state: WorldState): void {
+  let inbound: Map<string, LinkState> | null = null;
   for (const m of Object.values(state.machines)) {
     if (!getDef(m).valve) continue;
     const st = m.settings;
@@ -124,7 +125,14 @@ export function evaluateValves(state: WorldState): void {
       m.passing = true;
       continue;
     }
-    const v = valveWatched(state, m);
+    if (!inbound) {
+      inbound = new Map();
+      for (const l of Object.values(state.links)) inbound.set(l.target, l);
+    }
+    const inl = inbound.get(m.id);
+    const src = inl ? state.machines[inl.source] : undefined;
+    const sp = src && inl ? portDef(getDef(src), inl.sourcePort) : undefined;
+    const v = src && sp ? amount(src, sp.pool) : amount(m, 'pass');
     if (st.mode === 'above') m.passing = m.passing ? v > st.threshold - VALVE_HYSTERESIS : v >= st.threshold;
     else m.passing = m.passing ? v < st.threshold + VALVE_HYSTERESIS : v <= st.threshold;
   }

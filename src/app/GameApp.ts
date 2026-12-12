@@ -1029,6 +1029,7 @@ export class GameApp {
           regulators: Object.values(s.machines).filter((m) => m.regulator).map((m) => ({ id: m.id, rules: m.regulator!.rules.length, tier: m.regulator!.tier })),
           buffers: Object.fromEntries(Object.values(s.machines).filter((m) => !m.fixed).map((m) => [m.id, { ...m.buffers }])),
           membraneMeshes: this.membraneViews?.drawnMeshes ?? 0,
+          neuralLines: this.toolViews?.neuralCount ?? 0,
         };
       },
       player: () => {

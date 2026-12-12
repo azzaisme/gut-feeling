@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M4)
+## Shipped content (M0–M5)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -25,6 +25,8 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Pre-story silhouettes (host, treatment, fading microbe lights, engineer) | `src/ui/Screens.ts` (inline SVG) | Original | Project's own |
 | Resource glyphs (Unicode symbols ⬢ ▲ ● ≋ 💧 ❖ …) | `src/data/resources.ts` | System fonts, no font files | n/a |
 | Distal colon + Waste Outlet scenery (healing arch, neural pulse beads, crypts, flora, drain, signpost glyph geometry), pathogen silhouettes, mucus films/coats, white blood cells, Stage 4 machine models, acid seep (M4) | `src/render/DistalScene.ts`, `src/render/PathogenViews.ts`, `src/render/MachineModels.ts`, `src/render/NicheScene.ts` | Original procedural geometry (three.js primitives, lathes, merged parts) | Project's own |
+| Stage 5 machine models (M5): reserve vault (multi-lobed bladder, fill marks, live fill column and reserve band), nutrient mixer (interleaved lobes, orbiting pale-rainbow orbs), regulator (synapse cluster with a directional light signal), adaptive regulator (branching crown with a forecast indicator); reinforced membranes; dotted neural lines; final-test console crown | `src/render/MachineModels.ts`, `src/render/MachineViews.ts`, `src/render/MembraneViews.ts`, `src/render/ToolViews.ts`, `src/render/DistalScene.ts` | Original, procedural composites | Project's own |
+| Neural Adaptations panel, regulator rule editor, lore snippets text | `src/ui/Adaptations.ts`, `src/ui/Inspector.ts`, `src/data/lore.ts` | Original | Project's own |
 | UI styling | `src/ui/styles.css` | Original | Project's own |
 | Fonts | — | System font stack only (no font files shipped or fetched) | n/a |
 

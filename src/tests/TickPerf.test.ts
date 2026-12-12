@@ -1,4 +1,5 @@
 import { runReferenceCampaign4 } from '../testing/referenceStage4';
+import { runReferenceCampaign5 } from '../testing/referenceStage5';
 import { DISTAL } from '../data/distal';
 import { REGIONS } from '../data/regions';
 import { seedPatch } from '../sim/Pathogens';
@@ -250,6 +251,114 @@ describe('tick cost with four regions populated (M4 stress scene)', () => {
     console.info(`tick cost (M4): ${machines} structures (niche ${by('niche')}, villus ${by('villus')}, basin ${by('basin')}, distal ${by('distal')}), ${links} links, ≥ 12 patches (now ${sim.state.patches.length}), two orders on ${orderTicks}/1200 ticks → p50 ${p50.toFixed(3)} ms, p95 ${p95.toFixed(3)} ms, p99 ${p99.toFixed(3)} ms`);
     expect(machines).toBeGreaterThanOrEqual(145);
     expect(by('distal')).toBeGreaterThanOrEqual(25);
+    expect(orderTicks).toBeGreaterThan(900);
+    expect(p95).toBeLessThan(8);
+  });
+});
+
+describe('tick cost at the full §15.4 stress scale (M5: 150+ structures, 250 links, ≥ 12 patches, 2 orders, regulators)', () => {
+  it('stays below the 8 ms p95 budget', () => {
+    const sim = new Simulation(createNewGame('tick-perf-m5'));
+    runReferenceCampaign5(sim, 3600);
+    expect(sim.state.stage).toBe(6);
+    earnBiomass(sim.state, 'event', 8000);
+    const defs = ['vacuole', 'distributor', 'merger', 'relay', 'splitter', 'reserveVault', 'routingValve', 'generalistColony', 'immuneBeacon', 'merger', 'fibreColony', 'distributor', 'proteinColony', 'vacuole', 'nutrientMixer', 'regulator'];
+    let placed = 0;
+    for (const pad of [...DISTAL.pads, ...BASIN.pads, ...VILLUS.pads, ...NICHE.pads]) {
+      let onPad = 0;
+      for (let x = pad.minX + 1.5; x <= pad.maxX - 1.5 && placed < 140 && onPad < 16; x += 2.5) {
+        for (let z = pad.minZ + 1.5; z <= pad.maxZ - 1.5 && placed < 140 && onPad < 16; z += 2.5) {
+          sim.enqueue({ type: 'PlaceMachine', defId: defs[placed % defs.length]!, position: [Math.round(x * 2) / 2, pad.y, Math.round(z * 2) / 2], yaw: 0 });
+          if (sim.applyPending()[0]?.ok) {
+            placed++;
+            onPad++;
+          }
+        }
+      }
+    }
+    // Small relays (membrane knots) in the gaps: more ports for the dense 250-link network.
+    let relays = 0;
+    for (const pad of [...DISTAL.pads, ...BASIN.pads, ...VILLUS.pads, ...NICHE.pads]) {
+      let onPad = 0;
+      for (let x = pad.minX + 0.75; x <= pad.maxX - 0.75 && onPad < 4 && relays < 48; x += 1.5) {
+        for (let z = pad.minZ + 0.75; z <= pad.maxZ - 0.75 && onPad < 4 && relays < 48; z += 1.5) {
+          sim.enqueue({ type: 'PlaceMachine', defId: 'relay', position: [Math.round(x * 2) / 2, pad.y, Math.round(z * 2) / 2], yaw: 0 });
+          if (sim.applyPending()[0]?.ok) {
+            onPad++;
+            relays++;
+          }
+        }
+      }
+    }
+    for (let i = 0; i < 40; i++) sim.tick();
+    // Dense water network: every free water-capable output to the nearest free water-capable input.
+    const st = sim.state;
+    const used = new Set<string>();
+    for (const l of Object.values(st.links)) {
+      used.add(`${l.source}/${l.sourcePort}`);
+      used.add(`${l.target}/${l.targetPort}`);
+    }
+    const ms = Object.values(st.machines).filter((m) => !m.fixed && m.maturation >= 1);
+    const waterish = (m: (typeof ms)[number], res: string) => res === 'water' || (res === 'config' && (m.settings.resource === 'water' || (m.settings.resource === null && !!MACHINES[m.defId]!.configurable?.includes('water'))));
+    for (const a of ms) {
+      if (Object.keys(st.links).length >= 250) break;
+      for (const ap of MACHINES[a.defId]!.ports) {
+        if (ap.direction !== 'out' || used.has(`${a.id}/${ap.id}`) || !waterish(a, ap.resource)) continue;
+        const cands = ms.filter((b) => b.id !== a.id && b.region === a.region).sort((b, c) => Math.hypot(b.position[0] - a.position[0], b.position[2] - a.position[2]) - Math.hypot(c.position[0] - a.position[0], c.position[2] - a.position[2]));
+        for (const b of cands.slice(0, 40)) {
+          const bp = MACHINES[b.defId]!.ports.find((p) => p.direction === 'in' && !used.has(`${b.id}/${p.id}`) && waterish(b, p.resource));
+          if (!bp) continue;
+          if (a.settings.resource === null && MACHINES[a.defId]!.configurable) sim.enqueue({ type: 'SetMachineConfig', id: a.id, resource: 'water' });
+          sim.enqueue({ type: 'ConnectPorts', source: a.id, sourcePort: ap.id, target: b.id, targetPort: bp.id });
+          if (sim.applyPending().some((r) => r.type === 'ConnectPorts' && r.ok)) {
+            used.add(`${a.id}/${ap.id}`);
+            used.add(`${b.id}/${bp.id}`);
+            break;
+          }
+        }
+      }
+    }
+    // Regulators on valves in their regions (control signals evaluated every second).
+    for (const reg of Object.values(st.machines).filter((m) => m.regulator)) {
+      const valves = Object.values(st.machines).filter((v) => v.defId === 'routingValve' && v.region === reg.region && !v.control && !Object.values(st.machines).some((r) => r.regulator?.rules.some((q) => q.valve === v.id)));
+      const watch = Object.values(st.machines).find((w) => w.region === reg.region && MACHINES[w.defId]!.storage);
+      for (const v of valves.slice(0, 4)) if (watch) sim.enqueue({ type: 'SetRegulatorRule', id: reg.id, rule: { watch: { machine: watch.id, pool: 'store' }, valve: v.id, compare: 'above', threshold: 5, action: 'open' } });
+      sim.applyPending();
+    }
+    const machines = Object.keys(st.machines).length;
+    const links = Object.keys(st.links).length;
+    const by = (r: string) => Object.values(st.machines).filter((m) => m.region === r).length;
+    for (let i = 0; i < 200; i++) sim.tick();
+    const beacons = Object.values(st.machines).filter((m) => m.beacon && m.maturation >= 1);
+    const reissue = () => {
+      for (const r of ['distal', 'basin', 'villus'] as const) for (const a of REGIONS[r].anchors) if (st.patches.length < 12) seedPatch(st, a.id, 60);
+      (['distal', 'basin'] as const).forEach((r, i) => {
+        const b = beacons[i];
+        if (!b || st.immune.orders.some((o) => o.region === r)) return;
+        const p = st.patches.filter((x) => x.region === r).sort((a, c) => c.strength - a.strength)[0];
+        if (!p) return;
+        b.beacon!.charge = 100;
+        b.beacon!.cooldown = 0;
+        sim.enqueue({ type: 'SendImmuneOrder', beacon: b.id, patch: p.id });
+      });
+    };
+    let orderTicks = 0;
+    const samples: number[] = [];
+    for (let i = 0; i < 1200; i++) {
+      reissue();
+      const t0 = performance.now();
+      sim.tick();
+      if (st.immune.orders.length >= 2) orderTicks++;
+      samples.push(performance.now() - t0);
+    }
+    samples.sort((a, b) => a - b);
+    const p50 = samples[Math.floor(samples.length * 0.5)]!;
+    const p95 = samples[Math.floor(samples.length * 0.95)]!;
+    const p99 = samples[Math.floor(samples.length * 0.99)]!;
+    const controlled = Object.values(st.machines).filter((m) => m.control).length;
+    console.info(`tick cost (M5): ${machines} structures (niche ${by('niche')}, villus ${by('villus')}, basin ${by('basin')}, distal ${by('distal')}), ${links} links, ${controlled} regulated valves, ≥ 12 patches (now ${st.patches.length}), two orders on ${orderTicks}/1200 ticks → p50 ${p50.toFixed(3)} ms, p95 ${p95.toFixed(3)} ms, p99 ${p99.toFixed(3)} ms`);
+    expect(machines - Object.values(st.machines).filter((m) => m.fixed).length).toBeGreaterThanOrEqual(150);
+    expect(links).toBeGreaterThanOrEqual(250);
     expect(orderTicks).toBeGreaterThan(900);
     expect(p95).toBeLessThan(8);
   });

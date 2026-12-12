@@ -159,7 +159,7 @@ export class RegionMap {
     const h = EXTENT.h / this.zoom;
     const minX = this.center[0] - w / 2;
     const minZ = this.center[1] - h / 2;
-    const root = svg('svg', { viewBox: `${minX} ${minZ} ${w} ${h}`, class: 'map-svg', role: 'img', 'aria-label': 'Map of the regions', id: 'map-svg', 'data-zoom': this.zoom.toFixed(2) });
+    const root = svg('svg', { viewBox: `${minX} ${minZ} ${w} ${h}`, class: 'map-svg', role: 'img', 'aria-label': 'Map of the regions', id: 'map-svg', 'data-zoom': this.zoom.toFixed(2), style: `--map-zoom:${this.zoom}` });
     const toWorld = (ev: MouseEvent): [number, number] => {
       const r = root.getBoundingClientRect();
       return [minX + ((ev.clientX - r.left) / Math.max(1, r.width)) * w, minZ + ((ev.clientY - r.top) / Math.max(1, r.height)) * h];

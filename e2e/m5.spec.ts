@@ -81,7 +81,7 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   await page.evaluate(([x, z]) => {
     window.__gf.test.teleport(x, 0, z + 3.5, 0);
     window.__gf.test.lookAt(x, 1.0, z);
-  }, [rp.x, rp.z]);
+  }, [rp.x, rp.z] as [number, number]);
   await page.waitForTimeout(300);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#inspector')).toBeVisible();
@@ -114,7 +114,7 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   expect(g.valves.find((v) => v.id === valve)!.open).toBe(true);
   expect(g.buffers[sink]!.store!).toBeGreaterThan(sink0 + 0.5);
   // The preview explains the live evaluation in plain language.
-  await page.evaluate(([x, z]) => window.__gf.test.lookAt(x, 1.0, z), [rp.x, rp.z]);
+  await page.evaluate(([x, z]) => window.__gf.test.lookAt(x, 1.0, z), [rp.x, rp.z] as [number, number]);
   await page.waitForTimeout(250);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#insp-reg-preview')).toContainText(/Reserve Vault water holds \d+\.\d — is above 30/);
@@ -125,7 +125,7 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   await page.evaluate(([x, z]) => {
     window.__gf.test.teleport(x, 0, z + 3, 0);
     window.__gf.test.lookAt(x, 0.6, z);
-  }, [vp.x, vp.z]);
+  }, [vp.x, vp.z] as [number, number]);
   await page.waitForTimeout(300);
   await page.keyboard.press('KeyE');
   await expect(page.locator('#insp-control')).toContainText('Controlled by Regulator');
@@ -136,7 +136,7 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   await page.evaluate(() => window.__gf.test.runTicks(40));
   g = await game(page);
   expect(g.valves.find((v) => v.id === valve)).toMatchObject({ override: true, passing: false });
-  await page.evaluate(([x, z]) => window.__gf.test.lookAt(x, 0.6, z), [vp.x, vp.z]);
+  await page.evaluate(([x, z]) => window.__gf.test.lookAt(x, 0.6, z), [vp.x, vp.z] as [number, number]);
   await page.waitForTimeout(250);
   await page.keyboard.press('KeyE');
   await page.locator('#btn-insp-resume').click();
@@ -146,10 +146,14 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   g = await game(page);
   expect(g.valves.find((v) => v.id === valve)).toMatchObject({ override: false, open: true, passing: true });
   // Tab diagnostics shows the overlay (the dotted neural lines are drawn only then).
+  expect((await game(page)).neuralLines).toBe(0);
   await page.keyboard.press('Tab');
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(800);
   expect((await game(page)).diagnosticsOpen).toBe(true);
+  expect((await game(page)).neuralLines).toBeGreaterThanOrEqual(1);
   await page.keyboard.press('Tab');
+  await page.waitForTimeout(400);
+  expect((await game(page)).neuralLines).toBe(0);
   // Map: zoom in and toggle an overlay filter (keyboard + buttons).
   await page.keyboard.press('KeyM');
   await expect(page.locator('#region-map')).toBeVisible();

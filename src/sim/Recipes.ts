@@ -93,6 +93,9 @@ function regionBucket(res: RecipeTickResult, region: string) {
 }
 
 const owns = (state: WorldState, id: AdaptationId) => state.adaptations.includes(id);
+const outFlowBy = new Map<string, number>();
+/** Valves held per regulator this tick (filled lazily on the first regulator). */
+const controlledBy = new Map<string, number>();
 
 /** Colony feed demand multiplier this tick (Stress signal ×1.10, spec §8.2). */
 let tickDemand = 1;
@@ -101,6 +104,10 @@ export function runRecipes(state: WorldState): RecipeTickResult {
   const dt = SIM.dt;
   const result: RecipeTickResult = { colonies: [], absorbed: new Map(), gas: new Map() };
   tickDemand = activeModifiers(state).demand;
+  // Outgoing flow per machine, computed once (transport status used to scan every link per machine).
+  outFlowBy.clear();
+  for (const l of Object.values(state.links)) outFlowBy.set(l.source, (outFlowBy.get(l.source) ?? 0) + l.flow);
+  controlledBy.clear();
   for (const m of Object.values(state.machines)) {
     const def = getDef(m);
     if (m.maturation < 1) {
@@ -142,15 +149,17 @@ function leakGas(state: WorldState, m: MachineState, leak: { pool: string; rate:
 /** A regulator has no recipe: it is working while it holds at least one valve, idle otherwise. */
 function regulatorStatus(state: WorldState, m: MachineState, op: number): void {
   if (op === 0) return setStatus(m, 'damaged', null, null);
-  let holds = 0;
-  for (const v of Object.values(state.machines)) if (v.control?.by === m.id) holds++;
+  if (controlledBy.size === 0) {
+    controlledBy.set('', 0);
+    for (const v of Object.values(state.machines)) if (v.control) controlledBy.set(v.control.by, (controlledBy.get(v.control.by) ?? 0) + 1);
+  }
+  const holds = controlledBy.get(m.id) ?? 0;
   m.activity = holds > 0 ? 1 : 0;
   setStatus(m, holds > 0 ? 'working' : 'idle', null, null);
 }
 
 function transportStatus(state: WorldState, m: MachineState, def: MachineDef): void {
-  let outFlow = 0;
-  for (const l of Object.values(state.links)) if (l.source === m.id) outFlow += l.flow;
+  const outFlow = outFlowBy.get(m.id) ?? 0;
   m.activity = Math.min(1, outFlow / 2);
   if (def.hostIntake) {
     const food = amount(m, def.hostIntake.foodPool);
