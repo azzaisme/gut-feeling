@@ -33,3 +33,23 @@ export function button(label: string, onClick: () => void, attrs: Attrs = {}): H
 export function setText(node: Node, text: string): void {
   if (node.textContent !== text) node.textContent = text;
 }
+
+/**
+ * Move keyboard focus for keyboard navigation — except inside a cross-origin iframe (itch.io) that
+ * the player has not interacted with yet, where browsers forbid programmatic focus without a user
+ * activation (and log a permissions-policy violation). The first click inside the frame enables it.
+ */
+export function focusSafely(node: HTMLElement | null | undefined): void {
+  if (!node) return;
+  let framed = false;
+  try {
+    framed = window.self !== window.top;
+  } catch {
+    framed = true;
+  }
+  if (framed && !document.hasFocus()) {
+    const ua = (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation;
+    if (!ua?.isActive) return;
+  }
+  node.focus({ preventScroll: true });
+}

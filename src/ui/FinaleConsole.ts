@@ -7,7 +7,7 @@ import { FINALE, FINALE_PHASES } from '../data/finale';
 import { DIRECTOR_LINES } from '../data/dialogue';
 import { finaleReadinessRows, finaleStartProblem } from '../sim/Finale';
 import type { WorldState } from '../sim/WorldState';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 export interface FinaleConsoleCallbacks {
   onBegin(): void;
@@ -39,7 +39,7 @@ export class FinaleConsole {
     this.confirming = false;
     this.root.hidden = false;
     this.render(state);
-    this.root.querySelector<HTMLElement>('#btn-finale-begin:not([disabled]), button')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('#btn-finale-begin:not([disabled]), button'));
   }
 
   close(): void {
@@ -84,7 +84,7 @@ export class FinaleConsole {
       if (!this.confirming) {
         this.confirming = true;
         this.render(s);
-        this.root.querySelector<HTMLElement>('#btn-finale-begin')?.focus({ preventScroll: true });
+        focusSafely(this.root.querySelector<HTMLElement>('#btn-finale-begin'));
         return;
       }
       this.confirming = false;

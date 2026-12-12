@@ -54,3 +54,26 @@ jobs:
           name: playwright-report
           path: playwright-report
           retention-days: 7
+
+  # Release smoke (spec §16, §19): build → Gut_Feeling_itch.zip → extract to a temp dir → serve over
+  # HTTP → play, save, reload, Continue on Chromium and Firefox; no console errors, no external requests.
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run test:release
+        env:
+          RELEASE_FIREFOX: '1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report-release
+          path: playwright-report-release
+          retention-days: 7

@@ -13,7 +13,7 @@ import { LORE } from '../data/lore';
 import { GUIDE_STEPS } from '../data/objectives';
 import { finaleReadiness } from '../sim/Progression';
 import type { WorldState } from '../sim/WorldState';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 export interface NeuralLogCallbacks {
   onClose(): void;
@@ -47,7 +47,7 @@ export class NeuralLog {
   open(state: Readonly<WorldState>): void {
     this.root.hidden = false;
     this.render(state);
-    this.root.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('button'));
   }
 
   close(): void {

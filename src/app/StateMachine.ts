@@ -20,10 +20,11 @@ export type AppState =
 
 const TRANSITIONS: Readonly<Record<AppState, readonly AppState[]>> = {
   BOOT: ['MENU', 'ERROR'],
-  MENU: ['INTRO', 'PLAYING', 'SANDBOX', 'ERROR'],
+  // A loaded save resumes in the state it was saved in: play, a running final test, its results.
+  MENU: ['INTRO', 'PLAYING', 'FINALE', 'SANDBOX', 'RESULTS', 'ERROR'],
   INTRO: ['PLAYING', 'MENU', 'ERROR'],
   PLAYING: ['PAUSED', 'PANEL', 'FINALE', 'ERROR'],
-  PAUSED: ['PLAYING', 'FINALE', 'SANDBOX', 'PANEL', 'MENU', 'ERROR'],
+  PAUSED: ['PLAYING', 'FINALE', 'SANDBOX', 'PANEL', 'MENU', 'RESULTS', 'ERROR'],
   PANEL: ['PLAYING', 'FINALE', 'SANDBOX', 'PAUSED', 'ERROR'],
   FINALE: ['PAUSED', 'PANEL', 'RESULTS', 'ENDING', 'ERROR'],
   ENDING: ['RESULTS', 'ERROR'],

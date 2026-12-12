@@ -23,7 +23,7 @@ import { REGULATOR_PRESETS, presetById } from '../data/automation';
 import { FORECAST_TIERS, TIER_LABEL, regulatorPreview, type RuleInput } from '../sim/Automation';
 import { poolDef } from '../sim/Pools';
 import type { RuleTier } from '../sim/types';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 const GUILD_NAME: Record<string, string> = { generalist: 'Generalist', fibre: 'Fibre', protein: 'Protein', defensive: 'Defensive' };
 
@@ -84,7 +84,7 @@ export class Inspector {
     this.confirmDemolish = false;
     this.root.hidden = false;
     this.render(state);
-    this.root.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('button'));
   }
 
   close(): void {

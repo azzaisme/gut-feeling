@@ -9,3 +9,4 @@ blob-report/
 .DS_Store
 .opengame/
 dist-e2e/
+playwright-report-release/

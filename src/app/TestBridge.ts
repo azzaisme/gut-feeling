@@ -23,6 +23,7 @@ import type { Vec3 } from '../sim/types';
 import { STAGE1_SCRIPT, runScript } from '../testing/referenceStage1';
 import { runReferenceToFinale } from '../testing/referenceFinale';
 import { Vector3 } from 'three';
+import { encodeSave } from '../sim/SaveCodec';
 import type { Session } from './GameApp';
 
 const _v = new Vector3();
@@ -69,6 +70,13 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       const run = runReferenceToFinale(s.sim, { undersized, begin: false });
       resync();
       return { time: s.sim.state.time, gate5: run.gate5, log: run.log.filter((l) => l.time >= (run.gate5 ?? 0)).map((l) => ({ label: l.label, results: l.results })) };
+    },
+    /** The current state encoded as a save file, with the player's pose (screenshot fixtures). */
+    saveText() {
+      const s = need();
+      const f = s.controller.getFeet(new Vector3());
+      s.sim.state.player = { position: [f.x, f.y, f.z], yaw: s.controller.yaw, pitch: Math.max(-1.55, Math.min(1.55, s.controller.pitch)) };
+      return encodeSave(s.sim.state, new Date().toISOString());
     },
     teleport(x: number, y: number, z: number, yaw = 0) {
       need().controller.teleport(new Vector3(x, y, z), yaw);
