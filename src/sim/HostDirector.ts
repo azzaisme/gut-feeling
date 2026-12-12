@@ -120,7 +120,7 @@ export function runHost(state: WorldState): void {
     state.host.quiet = true;
   } else {
     // Result: the ecosystem buffered the event if a colony in the region is fed and viable.
-    const ok = Object.values(state.machines).some((m) => m.region === 'niche' && m.colony && isFedViable(m.colony));
+    const ok = Object.values(state.machines).some((m) => m.region === 'niche' && m.colony && (def.success === 'colonyViable' ? isFedViable(m.colony) : !m.colony.dormant && m.colony.feed >= 0.5));
     const first = ok && !state.host.succeeded.includes(ev.id);
     if (first) {
       state.host.succeeded.push(ev.id);
@@ -132,7 +132,7 @@ export function runHost(state: WorldState): void {
       id: ev.id,
       time: state.time,
       success: ok,
-      summary: ok ? `${def.name} buffered: a colony stayed fed and viable${first ? ' (+1 AP)' : ''}.` : `${def.name}: no fed, viable colony at the end. No penalty — store food during meals.`,
+      summary: ok ? `${def.name} buffered: the colony stayed fed${first ? ' (+1 AP)' : ''}.` : `${def.name}: no colony was fed at the end. No penalty — store food during meals.`,
     });
     state.host.event = null;
   }

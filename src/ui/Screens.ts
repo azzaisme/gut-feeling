@@ -6,6 +6,7 @@ export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credi
 
 export interface ScreenCallbacks {
   onNewGame(): void;
+  onStory(): void;
   onEnterWorld(): void;
   onIntroBack(): void;
   onResume(): void;
@@ -19,6 +20,25 @@ export interface ScreenCallbacks {
   onRetryBoot(): void;
   onReload(): void;
 }
+
+/**
+ * Stylised pre-story silhouettes (spec §2): host illness, treatment, microbial lights fading, the
+ * tiny engineer. Original inline SVG (trusted constants), no graphic illness.
+ */
+const HOST = '<path d="M150 40a18 18 0 1 1 0 .1M122 72q28-14 56 0l8 70h-14l-4 68h-16l-2-50h-8l-2 50h-16l-4-68h-14z" fill="#3a1a28" stroke="#ffb86b" stroke-opacity=".35"/>';
+const lights = (n: number, dim: number) =>
+  Array.from({ length: 14 }, (_, i) => {
+    const x = 128 + ((i * 37) % 46);
+    const y = 98 + ((i * 23) % 40);
+    const on = i < n;
+    return `<circle cx="${x}" cy="${y}" r="${on ? 3.2 : 2}" fill="${on ? '#9dffcf' : '#6b4a55'}" opacity="${on ? 1 - dim * (i / 14) : 0.5}"><animate attributeName="opacity" values="${on ? '1;.5;1' : '.5;.3;.5'}" dur="${2 + (i % 5) * 0.4}s" repeatCount="indefinite"/></circle>`;
+  }).join('');
+const INTRO_ART = [
+  `<svg viewBox="0 0 300 220" role="img" aria-label="A host silhouette with an unsettled, glowing gut">${HOST}<ellipse cx="150" cy="118" rx="26" ry="22" fill="#ff6a5a" opacity=".35"><animate attributeName="opacity" values=".2;.5;.2" dur="1.6s" repeatCount="indefinite"/></ellipse>${lights(14, 0)}</svg>`,
+  `<svg viewBox="0 0 300 220" role="img" aria-label="Treatment washes through and the microbial lights fade">${HOST}<rect x="206" y="82" width="34" height="14" rx="7" fill="#f4efe6" opacity=".8"/><path d="M206 89h34" stroke="#c9b2ff"/>${lights(5, 0.6)}</svg>`,
+  `<svg viewBox="0 0 300 220" role="img" aria-label="Only a few microbes still glow">${HOST}${lights(2, 0.2)}</svg>`,
+  `<svg viewBox="0 0 300 220" role="img" aria-label="A tiny engineer beside a single surviving glowing microbe"><circle cx="150" cy="110" r="70" fill="#2a1420" stroke="#ffb86b" stroke-opacity=".3"/><circle cx="128" cy="120" r="9" fill="#ffd27a"><animate attributeName="r" values="8;11;8" dur="2.4s" repeatCount="indefinite"/></circle><path d="M168 98a7 7 0 1 1 0 .1M160 108h16l-2 22h-4l-1 18h-3l-1-18h-4z" fill="#ffe4cf"/><path d="M118 150q30-12 64 0" stroke="#9dffcf" stroke-width="3" fill="none" opacity=".6"/></svg>`,
+];
 
 const INTRO_LINES = [
   'A human host has just fought off a nasty gut infection.',
@@ -43,6 +63,12 @@ export class Screens {
   private introEnter!: HTMLButtonElement;
   private introNext!: HTMLButtonElement;
   private introNotice!: HTMLElement;
+  private introArt!: HTMLElement;
+  private introStoryBack!: HTMLButtonElement;
+  private introBack!: HTMLButtonElement;
+  private introSkip!: HTMLButtonElement;
+  /** Story replay from the main menu: no session is started; ends with "Back to menu". */
+  storyOnly = false;
   private settingsForm!: HTMLFormElement;
   private settingsError!: HTMLElement;
   private readonly contextOverlay: HTMLElement;
@@ -120,32 +146,31 @@ export class Screens {
         button('New Game', () => this.cb.onNewGame(), { id: 'btn-new-game' }),
         button('Settings', () => this.cb.onOpenSettings(), { id: 'btn-settings' }),
         button('Credits', () => this.cb.onCredits(), { id: 'btn-credits' }),
+        button('Story', () => this.cb.onStory(), { id: 'btn-story' }),
       ),
-      el('p', { class: 'fineprint' }, 'Saves arrive with the persistence milestone; Continue appears once a valid save exists.'),
+      el('p', { class: 'fineprint' }, 'This build has no save slots yet; Continue appears once a valid save exists.'),
     );
   }
 
   // ---------- intro ----------
   private buildIntro(): HTMLElement {
     this.introLine = el('p', { class: 'intro-line', 'aria-live': 'polite' });
+    this.introArt = el('div', { class: 'intro-art', 'aria-hidden': 'false' });
+    this.introStoryBack = button('Back to menu', () => this.cb.onIntroBack(), { id: 'btn-story-back', class: 'btn btn-primary' });
     this.introNext = button('Next', () => this.advanceIntro(), { id: 'btn-intro-next' });
     this.introEnter = button('Click to enter the niche', () => this.cb.onEnterWorld(), { id: 'btn-enter', class: 'btn btn-primary' });
     this.introNotice = el('p', { class: 'notice', role: 'alert' });
     this.introNotice.hidden = true;
+    this.introSkip = button('Skip story', () => this.setIntroStep(INTRO_LINES.length - 1), { id: 'btn-skip' });
+    this.introBack = button('Back', () => this.cb.onIntroBack(), { id: 'btn-intro-back' });
     return el(
       'section',
       { class: 'panel panel-intro', 'aria-label': 'Opening' },
+      this.introArt,
       this.introLine,
-      el(
-        'div',
-        { class: 'intro-buttons' },
-        this.introNext,
-        button('Skip story', () => this.setIntroStep(INTRO_LINES.length - 1), { id: 'btn-skip' }),
-        this.introEnter,
-        button('Back', () => this.cb.onIntroBack(), { id: 'btn-intro-back' }),
-      ),
+      el('div', { class: 'intro-buttons' }, this.introNext, this.introSkip, this.introEnter, this.introStoryBack, this.introBack),
       this.introNotice,
-      el('p', { class: 'fineprint' }, 'Mouse look · WASD move · Shift sprint · Space jump · Esc pause and release the cursor'),
+      el('p', { class: 'fineprint' }, 'Mouse look · WASD move · Shift sprint · Space jump · F link · B grow · E inspect · Esc pause and release the cursor'),
     );
   }
 
@@ -170,14 +195,18 @@ export class Screens {
     this.introStep = step;
     const last = step >= INTRO_LINES.length - 1;
     setText(this.introLine, INTRO_LINES[step] ?? '');
+    this.introArt.innerHTML = INTRO_ART[step] ?? '';
     if (!this.reducedMotion) {
       this.introLine.classList.remove('fade-in');
       void this.introLine.offsetWidth;
       this.introLine.classList.add('fade-in');
     }
     this.introNext.hidden = last;
-    this.introEnter.hidden = !last;
-    if (last) this.introEnter.focus({ preventScroll: true });
+    this.introEnter.hidden = !last || this.storyOnly;
+    this.introStoryBack.hidden = !this.storyOnly || !last;
+    this.introBack.hidden = this.storyOnly && last;
+    this.introSkip.hidden = last;
+    if (last) (this.storyOnly ? this.introStoryBack : this.introEnter).focus({ preventScroll: true });
     else this.introTimer = window.setTimeout(() => this.advanceIntro(), 4500);
   }
 
@@ -280,7 +309,7 @@ export class Screens {
     };
 
     f.append(
-      row('Quality', quality, 'Low disables shadows and thins decoration; simulation is unaffected.'),
+      row('Quality', quality, 'Lower tiers cap pixel density and thin decoration; simulation is unaffected.'),
       row('Resolution scale', range('set-res', 0.5, 1, 0.05, s.resolutionScale, (v) => `${Math.round(v * 100)}%`, 'resolutionScale')),
       row('Adaptive resolution', check('set-adaptive', s.adaptiveResolution, 'adaptiveResolution'), 'Lowers render scale to hold 30 fps.'),
       row('Mouse sensitivity', range('set-sens', 0.1, 5, 0.05, s.sensitivity, (v) => v.toFixed(2), 'sensitivity')),

@@ -1,19 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-type Hook = {
-  state(): string;
-  perf(): { programs: number; drawCalls: number; ticks: number; simTime: number };
-  sim(): { tick: number } | null;
-  player(): { x: number; y: number; z: number; grounded: boolean } | null;
-  pointerLocked(): boolean;
-  samplePixels(): Promise<{ distinct: number; width: number; height: number }>;
-};
-
-declare global {
-  interface Window {
-    __gf: Hook;
-  }
-}
+import './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];

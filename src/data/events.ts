@@ -15,6 +15,11 @@ export interface HostEventDef {
   readonly composition: Readonly<Record<FoodComponent, number>>;
   readonly forecastText: string;
   readonly description: string;
+  /**
+   * Result predicate (spec §8.2 "evaluate relevant state"): 'colonyFed' = a colony in the region
+   * is fed (≥ 50 %) and not dormant at the end; 'colonyViable' additionally needs viability.
+   */
+  readonly success: 'colonyFed' | 'colonyViable';
 }
 
 export const EVENTS: Readonly<Record<string, HostEventDef>> = {
@@ -31,6 +36,7 @@ export const EVENTS: Readonly<Record<string, HostEventDef>> = {
     composition: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
     forecastText: 'First meal incoming',
     description: 'The host eats again: 90 food and 55 water reach the collector over 60 seconds. Digest it and keep the colony fed.',
+    success: 'colonyFed',
   },
 };
 
