@@ -193,6 +193,10 @@ such a machine and record the result here.
 
 ## CI
 
+GitHub Actions run 48987202487 (`CI`, commit 7e66480, branch `claude/m1-first-playable`): job `check` (npm ci, typecheck, unit tests, build, zip) **success**; job `e2e` (all 10 Playwright tests on the e2e build) **success**. <https://github.com/azzaisme/gut-feeling/actions/runs/48987202487>
+
+M0:
+
 GitHub Actions run 48982843893 (`CI`, commit 506b853, branch `claude/m0-foundation`): job `check`
 (npm ci, typecheck, unit tests, build, zip) **success**; job `e2e` (Playwright smoke tests on the
 runner's own Chromium) **success**. <https://github.com/azzaisme/gut-feeling/actions/runs/48982843893>
