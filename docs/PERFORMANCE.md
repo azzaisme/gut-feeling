@@ -116,3 +116,32 @@ resolution was observed stepping 1.0 → 0.9 → 0.8 under this load and logging
 
 **Not yet measured:** frame rate on a real integrated-GPU laptop (no such hardware is reachable
 from the development container). This is an open item in `STATUS.md`.
+
+## 5. M1 measurements (2026-12-12)
+
+Same container (Intel Xeon @ 2.10 GHz ×4, no GPU, SwiftShader). Stress-ish case: Stage 1 reference
+factory plus 40 player structures grown through real commands (`--stress=40`, e2e build):
+50 structures incl. sockets, 38 membrane links, packets flowing. 1280×720, DPR 1, adaptive off.
+
+| Tier | Draw calls | Triangles | Programs | CPU p95 (frame fn incl. render submit) | Tick p95 (browser) | Median frame* | Heap |
+|---|---|---|---|---|---|---|---|
+| Low | 34 | 132,652 | 19 | 6.7 ms | 2.9 ms | 150 ms* | 22.0 MB |
+| Medium | 34 | 142,156 | 19 | 7.9 ms | 2.0 ms | 183 ms* | 29.8 MB |
+
+Headless tick (Vitest `TickPerf.test.ts`, same layout, no rendering): p50 0.20 ms, p95 0.43 ms,
+p99 0.90 ms. \* Software rasteriser frame times, not GPU numbers.
+
+How M1 keeps the frame cheap:
+
+- **Draw calls by type, not by count:** one InstancedMesh per machine model (body + optional sac),
+  shared ones for port buds/collars, colony bacteria, vacuole fills, contact shadows and status
+  icons; all links are one merged tube mesh rebuilt only when the link set changes; packets are one
+  InstancedMesh whose matrices are written directly (no allocation).
+- **Simulation-rate updates:** instance matrices/colours/`aAnim` attributes are rewritten at 4 Hz
+  from canonical state; per frame only germinating instances, packets and motes move. Breathing,
+  peristalsis and blocked/dormant patterns run in the vertex/fragment shader from one time uniform.
+- **No realtime shadows** at any tier (binding decision); soft contact-shadow decals instead.
+- **No compiles during play:** every material (machines, sacs, membranes, packets, ghosts, icons,
+  highlights) is made drawable once and compiled in the boot warm-up; e2e asserts the program
+  count at play equals the menu.
+- HUD text is written compare-first at ~8 Hz; panels pause the simulation.

@@ -5,8 +5,9 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M0 Foundation** — engine, input, state machine, fixed simulation clock,
-tests and deploy pipeline, with a small test arena to walk around. Gameplay arrives in M1+.
+**Current milestone: M1 First playable** — the Safe Niche: land after a skippable pre-story, wake
+the starter digester, grow living machines, link them with membranes, feed the starter colony
+through the First meal, earn Biomass and open the Stage 1 gate. Later regions arrive in M2+.
 
 ## Requirements
 
@@ -20,9 +21,12 @@ npm ci                 # install exact locked dependencies
 npm run dev            # dev server at http://localhost:5173 (perf overlay on; F3 toggles it)
 npm run typecheck      # TypeScript strict, no emit
 npm test               # Vitest unit tests (headless, no GPU needed)
-npm run test:e2e       # Playwright smoke tests against the production build (builds + serves it)
-npm run build          # production build into dist/ (relative paths, index.html at root)
+npm run test:e2e       # Playwright e2e against the e2e build (builds dist-e2e/ with the test bridge + serves it)
+npm run test:reference # headless Stage 1 reference factory run with its timeline printed
+npm run build          # production build into dist/ (relative paths, index.html at root, no test bridge)
+npm run build:e2e      # production build + test-only command bridge into dist-e2e/ (never shipped)
 npm run preview        # serve dist/ at http://localhost:4173
+npm run preview:e2e    # serve dist-e2e/ at http://localhost:4173
 npm run zip            # package dist/ into Gut_Feeling_itch.zip (dist contents at archive root)
 ```
 
@@ -34,6 +38,10 @@ Perf measurement of the production build (see `docs/PERFORMANCE.md`):
 ```bash
 npm run build && npm run preview
 node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 [--headed]
+# ~40-machine stress layout grown through real commands (needs the e2e build's bridge):
+npm run build:e2e && npm run preview:e2e
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=40
+node scripts/screenshot-m1.mjs     # docs/screenshots/m1-starter-factory.png
 ```
 
 OpenGame quality gate (no login, no deploy):
@@ -47,7 +55,7 @@ opengame check . --build --json
 
 | Flag | Effect |
 |---|---|
-| `?debug` | Shows the performance overlay (fps, frame ms p50/p95/p99, CPU p95, draw calls, triangles, programs, tick p95, tier/scale) and exposes a read-only `window.__gf` inspection hook used by the e2e tests. Always on in `npm run dev`. |
+| `?debug` | Shows the performance overlay (fps, frame ms p50/p95/p99, CPU p95, draw calls, triangles, programs, tick p95, tier/scale) and exposes a read-only `window.__gf` inspection hook used by the e2e tests. Always on in `npm run dev`. The mutating test bridge `__gf.test` exists only in the e2e build. |
 | `?quality=low\|medium\|high` | Pins the quality tier for benchmarking (not saved). |
 | `?adaptive=0` | Pins adaptive resolution off for benchmarking (not saved). |
 
@@ -59,7 +67,21 @@ opengame check . --build --json
 | Look | Mouse (sensitivity, invert Y and FOV in Settings) |
 | Sprint | Shift |
 | Jump | Space |
+| Link / membrane tool | F (then click an output port, then a matching input; right-click cancels) — clicking an output port also starts a link |
+| Grow (quick slots) | 1–8 or mouse wheel; R rotates 45°; left click grows; right click cancels |
+| Build catalogue | B |
+| Inspect | E (aim at a structure or port) |
+| Remove (demolish / unlink) | X, then click; linked or storing structures ask for a second click |
+| Undo last build / link / removal (10 s) | Z |
 | Pause / release cursor | Esc |
+
+### How to play Stage 1
+
+Land, then follow the neural captions and the objective panel: link the digester’s amber **Sugar**
+output to the colony (F, click, click), feed the digester from the collector’s **Food** output
+before the meal arrives, and give the digester’s amino, lipid and fibre lobes somewhere to go
+(uptake sockets and the fibre overflow) so it never jams. Deliver 25 Sugar to colonies/uptake and
+raise a colony to vitality 60 to open the outlet gate.
 
 The game pauses (and freezes the simulation) whenever the window loses focus, the tab is hidden or
 the mouse capture is lost. Click **Resume** to recapture the mouse; browsers refuse recapture for
@@ -86,15 +108,24 @@ HTML game on itch.io (“This file will be played in the browser”).
 src/
   main.ts            boot
   app/               GameApp (lifecycle, frame loop), StateMachine, Settings, PerfStats
-  sim/               pure TypeScript simulation: WorldState, Simulation (tick order),
-                     FixedClock (4 Hz), Random (seeded sfc32), CommandQueue, types
-  player/            Input (pointer lock, key state), Controller (capsule FPS controller)
-  world/             CollisionWorld (Octree), TestArena (M0 test floor layout)
-  render/            GameRenderer (WebGL2, DPR caps, context loss), QualityPresets,
-                     AdaptiveResolution, SceneBuilder (procedural scene)
-  ui/                Screens (boot/menu/intro/pause/settings/credits/error), Hud, PerfOverlay
-  tests/             Vitest unit tests
-  (data/, audio/, persistence/ are added by later milestones, spec §15.1)
+  app/Gameplay.ts    per-session tool modes, hotbar, aim, prompts, guided beacon, view sync
+  app/TestBridge.ts  test-only command bridge (compiled into the e2e build only)
+  data/              all tuning and content: resources, machines (ports/pools/recipes), balance,
+                     regions, events, objectives, dialogue, niche (layout)
+  sim/               pure TypeScript simulation: WorldState, Simulation (tick order), Network
+                     (snapshot transfers), Recipes (atomic batches), Colonies, Environment (H/N/B/P/G/R),
+                     HostDirector (opening, events, supply), Progression (gates, director lines),
+                     Commands, Placement (shared validation), Pools (food sub-ledgers), ResourceLedger
+                     (conservation), Entities (New Game), FixedClock, Random, CommandQueue, types
+  player/            Input, Controller, Interactor (aim), BuildTool, LinkTool
+  world/             CollisionWorld (Octree), NicheLayout (niche collision), TestArena (controller tests)
+  render/            GameRenderer, QualityPresets, AdaptiveResolution, NicheScene, MachineModels,
+                     MachineViews (instanced), MembraneViews (links + packets), ToolViews, Materials,
+                     GeometryKit
+  ui/                Screens, Hud, Catalogue, Inspector, StatusText, PerfOverlay
+  testing/           referenceStage1.ts — scripted reference player (real commands)
+  tests/             Vitest unit, invariant, reference-run and tick-cost tests
+  (audio/, persistence/ are added by later milestones, spec §15.1)
 e2e/                 Playwright smoke tests
 scripts/             zip.mjs (itch ZIP), measure-perf.mjs
 public/assets/       bundled local assets (none yet; everything is procedural)
@@ -107,4 +138,5 @@ public/assets/       bundled local assets (none yet; everything is procedural)
 - Verified: Chromium 158 (Playwright, headless, SwiftShader WebGL). Firefox and Safari not yet
   verified. Real-GPU frame rates not yet measured (see `STATUS.md`).
 - No saves yet (persistence is milestone M8 scope per spec §16); there is no Continue button.
-- No audio yet.
+- No audio yet (M7).
+- Only the Safe Niche (Stage 1) exists; the outlet opens onto a short tunnel (villus forest is M2).

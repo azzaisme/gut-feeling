@@ -5,7 +5,7 @@
  * - All key state is cleared on blur, visibility change and pointer-lock loss, so no key sticks.
  * - When a UI panel has focus (`enabled = false`), nothing leaks into gameplay.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'link' | 'catalogue' | 'rotate' | 'demolish' | 'undo';
 
 export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -14,15 +14,25 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   right: ['KeyD', 'ArrowRight'],
   sprint: ['ShiftLeft', 'ShiftRight'],
   jump: ['Space'],
+  interact: ['KeyE'],
+  link: ['KeyF'],
+  catalogue: ['KeyB'],
+  rotate: ['KeyR'],
+  demolish: ['KeyX'],
+  undo: ['KeyZ'],
 };
 
-const GAME_KEYS = new Set(Object.values(DEFAULT_BINDINGS).flat());
+export const SLOT_KEYS: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];
+
+const GAME_KEYS = new Set([...Object.values(DEFAULT_BINDINGS).flat(), ...SLOT_KEYS]);
 
 export class Input {
   private readonly down = new Set<string>();
   private pressedThisFrame = new Set<string>();
   private mouseDx = 0;
   private mouseDy = 0;
+  private buttonsPressed = 0;
+  private wheel = 0;
   private locked = false;
   private readonly disposers: (() => void)[] = [];
   /** Gameplay input is only read while enabled (PLAYING state, no panel open). */
@@ -41,6 +51,17 @@ export class Input {
       if (doc.visibilityState !== 'visible') this.clear();
     });
     this.listen(doc, 'mousemove', (e) => this.onMouseMove(e as MouseEvent));
+    this.listen(doc, 'mousedown', (e) => {
+      if (!this.locked || !this.enabled) return;
+      const b = (e as MouseEvent).button;
+      if (b === 0) this.buttonsPressed |= 1;
+      else if (b === 2) this.buttonsPressed |= 2;
+      else if (b === 1) this.buttonsPressed |= 4;
+    });
+    this.listen(doc, 'wheel', (e) => {
+      if (!this.locked || !this.enabled) return;
+      this.wheel += Math.sign((e as WheelEvent).deltaY);
+    });
     this.listen(doc, 'pointerlockchange', () => {
       const now = doc.pointerLockElement === this.target;
       if (now === this.locked) return;
@@ -124,6 +145,28 @@ export class Input {
     return false;
   }
 
+  /** A physical key (by code) went down this frame. */
+  wasCodePressed(code: string): boolean {
+    return this.enabled && this.pressedThisFrame.has(code);
+  }
+
+  isCodeDown(code: string): boolean {
+    return this.enabled && this.down.has(code);
+  }
+
+  /** Mouse button pressed this frame: 0 left, 2 right, 1 middle. */
+  wasButtonPressed(button: 0 | 1 | 2): boolean {
+    const bit = button === 0 ? 1 : button === 2 ? 2 : 4;
+    return this.enabled && (this.buttonsPressed & bit) !== 0;
+  }
+
+  /** Wheel steps since last call (+1 = down). */
+  consumeWheel(): number {
+    const w = this.wheel;
+    this.wheel = 0;
+    return this.enabled ? w : 0;
+  }
+
   /** Read and reset the accumulated mouse delta. */
   consumeMouse(out: { x: number; y: number }): { x: number; y: number } {
     out.x = this.mouseDx;
@@ -135,11 +178,14 @@ export class Input {
 
   endFrame(): void {
     if (this.pressedThisFrame.size) this.pressedThisFrame.clear();
+    this.buttonsPressed = 0;
   }
 
   clear(): void {
     this.down.clear();
     this.pressedThisFrame.clear();
+    this.buttonsPressed = 0;
+    this.wheel = 0;
     this.mouseDx = 0;
     this.mouseDy = 0;
   }

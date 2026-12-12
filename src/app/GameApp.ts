@@ -1,18 +1,27 @@
 import { Quaternion, Vector3 } from 'three';
+import { NICHE } from '../data/niche';
 import { PlayerController, type MoveIntent } from '../player/Controller';
 import { Input } from '../player/Input';
 import { GameRenderer } from '../render/GameRenderer';
+import { MachineViews } from '../render/MachineViews';
+import { MembraneViews } from '../render/MembraneViews';
+import { buildNicheView, type NicheView } from '../render/NicheScene';
 import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
-import { buildWorldView, type WorldView } from '../render/SceneBuilder';
+import { ToolViews } from '../render/ToolViews';
+import { createNewGame } from '../sim/Entities';
 import { FixedClock } from '../sim/FixedClock';
 import { Simulation } from '../sim/Simulation';
-import { createWorldState } from '../sim/WorldState';
+import type { WorldState } from '../sim/WorldState';
+import { Catalogue } from '../ui/Catalogue';
 import { Hud } from '../ui/Hud';
+import { Inspector } from '../ui/Inspector';
 import { PerfOverlay, type PerfSnapshot } from '../ui/PerfOverlay';
 import { Screens } from '../ui/Screens';
 import { CollisionWorld } from '../world/CollisionWorld';
-import { ARENA_SPAWN, ARENA_SPAWN_YAW, buildArenaCollision } from '../world/TestArena';
+import { buildNicheCollision } from '../world/NicheLayout';
+import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
+import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { CONTROL_STATES, StateMachine, type AppState } from './StateMachine';
 
@@ -23,10 +32,13 @@ export interface GameAppOptions {
   pinnedAdaptive: boolean | null;
 }
 
-interface Session {
+export interface Session {
   sim: Simulation;
   controller: PlayerController;
+  gameplay: Gameplay;
 }
+
+const SPAWN = new Vector3(...NICHE.spawn);
 
 /** Radians of look per pixel of mouse movement at sensitivity 1. */
 const BASE_LOOK = 0.0022;
@@ -34,7 +46,7 @@ const INTRO_SWEEP_SECONDS = 2.8;
 
 const _eye = new Vector3();
 const _q = new Quaternion();
-const _lookTarget = new Vector3(0, 1.5, 0);
+const _lookTarget = new Vector3(0, 1.2, -5);
 
 /**
  * Owns the screen/state machine, the fixed simulation clock, the render loop and the lifecycle
@@ -45,7 +57,14 @@ export class GameApp {
   readonly settings: SettingsStore;
   readonly clock = new FixedClock();
   private renderer: GameRenderer | null = null;
-  private world: WorldView | null = null;
+  private world: NicheView | null = null;
+  private machineViews: MachineViews | null = null;
+  private membraneViews: MembraneViews | null = null;
+  private toolViews: ToolViews | null = null;
+  private readonly catalogue: Catalogue;
+  private readonly inspector: Inspector;
+  private gateCollisionOpen = false;
+  private menuState: WorldState = createNewGame('menu');
   private readonly collision = new CollisionWorld();
   private input: Input | null = null;
   private readonly screens: Screens;
@@ -84,9 +103,22 @@ export class GameApp {
     root.append(uiLayer);
     this.hud = new Hud(uiLayer);
     this.screens = new Screens(uiLayer, {
-      onNewGame: () => this.go('INTRO'),
+      onNewGame: () => {
+        this.screens.storyOnly = false;
+        this.go('INTRO');
+      },
+      onStory: () => {
+        // Replay the pre-story without starting a run (stays in MENU state).
+        this.screens.storyOnly = true;
+        this.screens.show('intro');
+      },
       onEnterWorld: () => void this.enterWorld(),
-      onIntroBack: () => this.go('MENU'),
+      onIntroBack: () => {
+        if (this.screens.storyOnly) {
+          this.screens.storyOnly = false;
+          this.screens.show('menu');
+        } else this.go('MENU');
+      },
       onResume: () => void this.enterWorld(),
       onOpenSettings: () => this.openSettings(),
       onCloseSettings: () => this.closeSettings(),
@@ -102,6 +134,39 @@ export class GameApp {
       onReload: () => window.location.reload(),
     });
     this.screens.reducedMotion = this.settings.get().reducedMotion;
+    this.catalogue = new Catalogue(uiLayer, {
+      onBuild: (defId) => {
+        const g = this.session?.gameplay;
+        if (!g) return;
+        const slot = g.slots.indexOf(defId);
+        if (slot >= 0) g.selectSlot(slot);
+        else {
+          g.setMode('build');
+          g.build.select(defId);
+        }
+        this.closePanel();
+      },
+      onAssign: (defId, slot) => {
+        this.session?.gameplay.assignSlot(defId, slot);
+        this.hud.setHotbar(this.session?.gameplay.slots ?? [], this.session?.gameplay.selected ?? -1, this.session?.sim.state.biomass ?? 0, this.session?.sim.state.stage ?? 1);
+      },
+      onClose: () => this.closePanel(),
+    });
+    this.inspector = new Inspector(uiLayer, {
+      onRemoveLink: (id) => this.panelCommand({ type: 'RemoveLink', id }),
+      onSetResource: (id, resource) => this.panelCommand({ type: 'SetMachineConfig', id, resource }),
+      onSetReserve: (id, reserve) => this.panelCommand({ type: 'SetMachineConfig', id, reserve }),
+      onRepair: (id) => this.panelCommand({ type: 'Repair', id }),
+      onDemolish: (id) => {
+        this.panelCommand({ type: 'DemolishMachine', id });
+        this.closePanel();
+      },
+      onPin: (id) => {
+        if (this.session) this.session.gameplay.pinned = id;
+        this.closePanel();
+      },
+      onClose: () => this.closePanel(),
+    });
     this.perfOverlay = opts.debug ? new PerfOverlay(uiLayer) : null;
     this.sm.onChange((to, from) => this.onStateChange(to, from));
     this.settings.onChange((s) => this.applySettings(s));
@@ -144,19 +209,34 @@ export class GameApp {
       renderer.camera.fov = s.fov;
       renderer.camera.updateProjectionMatrix();
 
-      this.screens.setBootProgress(0.35, 'Growing the landing niche…');
+      this.screens.setBootProgress(0.3, 'Growing the landing niche…');
       await nextFrame();
-      this.world = buildWorldView(renderer.preset);
-      this.collision.build(buildArenaCollision());
+      this.world = buildNicheView(renderer.preset);
+      this.setGateCollision(false);
 
-      this.screens.setBootProgress(0.7, 'Preparing shaders…');
+      this.screens.setBootProgress(0.55, 'Growing living machines…');
+      await nextFrame();
+      this.machineViews = new MachineViews(this.world.scene, this.world.uniforms);
+      this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
+      this.toolViews = new ToolViews(this.world.scene);
+
+      this.screens.setBootProgress(0.75, 'Preparing shaders…');
       await nextFrame();
       this.input = new Input(renderer.canvas);
       this.input.onPointerLockChange = (locked) => {
         if (!locked) this.pauseIfPlaying();
       };
       this.placeMenuCamera(0);
+      // Warm every program the session can use (machines, membranes, packets, ghosts, icons) so
+      // nothing compiles during play.
+      this.machineViews.primeForWarmup(true);
+      this.membraneViews.primeForWarmup(true);
+      this.toolViews.primeForWarmup(true);
       renderer.warm(this.world.scene);
+      this.machineViews.primeForWarmup(false);
+      this.membraneViews.primeForWarmup(false);
+      this.toolViews.primeForWarmup(false);
+      this.showMenuWorld();
 
       this.screens.setBootProgress(1, 'Ready');
       console.info(renderer.profileLine('boot'));
@@ -189,6 +269,12 @@ export class GameApp {
     this.session = null;
     this.input?.dispose();
     this.input = null;
+    this.machineViews?.dispose();
+    this.machineViews = null;
+    this.membraneViews?.dispose();
+    this.membraneViews = null;
+    this.toolViews?.dispose();
+    this.toolViews = null;
     this.world?.dispose();
     this.world = null;
     this.collision.clear();
@@ -211,11 +297,20 @@ export class GameApp {
         input.releaseLock();
       }
     }
-    this.hud.setVisible(controlling);
+    this.hud.setVisible(controlling || to === 'PANEL');
+    if (to !== 'PANEL') {
+      this.catalogue.close();
+      this.inspector.close();
+    }
+    if (!controlling) this.toolViews?.hideAll();
     switch (to) {
       case 'MENU':
         this.session = null; // the previous run stops ticking and is released
+        this.showMenuWorld();
         this.screens.show('menu');
+        break;
+      case 'PANEL':
+        this.screens.show('none');
         break;
       case 'INTRO':
         this.startSession();
@@ -243,12 +338,69 @@ export class GameApp {
   }
 
   private startSession(): void {
-    const state = createWorldState(`run-${Date.now().toString(36)}`);
+    const state = createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
-    const controller = new PlayerController(this.collision, ARENA_SPAWN, ARENA_SPAWN_YAW);
-    this.session = { sim, controller };
+    this.setGateCollision(false);
+    const controller = new PlayerController(this.collision, SPAWN, NICHE.spawnYaw);
+    const world = this.world;
+    if (!world || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
+    const gameplay = new Gameplay({
+      sim,
+      controller,
+      hud: this.hud,
+      machines: this.machineViews,
+      membranes: this.membraneViews,
+      tools: this.toolViews,
+      niche: world,
+      collision: this.collision,
+      openCatalogue: () => this.openPanel('catalogue'),
+      openInspector: (id) => this.openPanel('inspector', id),
+    });
+    gameplay.onGateOpened = () => this.setGateCollision(true);
+    this.session = { sim, controller, gameplay };
     this.clock.reset();
     this.tickTimes.clear();
+  }
+
+  /** Static niche collision; the sealed outlet membrane disappears once the Stage 1 gate opens. */
+  private setGateCollision(open: boolean): void {
+    if (this.gateCollisionOpen === open && this.collision.triangleCount > 0) return;
+    this.gateCollisionOpen = open;
+    this.collision.build(buildNicheCollision(open));
+  }
+
+  /** The menu shows the withered starter niche (not ticking). */
+  private showMenuWorld(): void {
+    this.menuState = createNewGame('menu');
+    this.membraneViews?.reset();
+    this.machineViews?.sync(this.menuState);
+    this.membraneViews?.sync(this.menuState);
+    this.world?.sync(this.menuState);
+    this.world?.setBuildMode(false);
+    this.setGateCollision(false);
+  }
+
+  private openPanel(kind: 'catalogue' | 'inspector', id?: string): void {
+    const s = this.session;
+    if (!s || !CONTROL_STATES.has(this.sm.state)) return;
+    this.go('PANEL');
+    if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass);
+    else if (id) this.inspector.open(id, s.sim.state);
+  }
+
+  /** Commands from panels validate at a paused transaction boundary (spec §15.2). */
+  private panelCommand(c: Parameters<Gameplay['command']>[0]): void {
+    const s = this.session;
+    if (!s) return;
+    s.gameplay.command(c, true);
+    if (this.inspector.isOpen) this.inspector.render(s.sim.state);
+    s.gameplay.afterTicks(1, this.elapsed);
+  }
+
+  private closePanel(): void {
+    this.catalogue.close();
+    this.inspector.close();
+    if (this.sm.state === 'PANEL') void this.enterWorld();
   }
 
   private pauseIfPlaying(): void {
@@ -261,7 +413,7 @@ export class GameApp {
     if (!input || this.lockPending) return;
     if (this.renderer?.contextLost) return;
     const from = this.sm.state;
-    if (from !== 'INTRO' && from !== 'PAUSED') return;
+    if (from !== 'INTRO' && from !== 'PAUSED' && from !== 'PANEL') return;
     this.lockPending = true;
     const ok = await input.requestLock();
     this.lockPending = false;
@@ -271,7 +423,10 @@ export class GameApp {
     } else {
       const msg = 'The browser did not capture the mouse. Click again — browsers refuse for about a second after Esc.';
       if (from === 'INTRO') this.screens.showIntroNotice(msg);
-      else this.screens.setPauseNotice(msg);
+      else {
+        if (from === 'PANEL') this.go('PAUSED');
+        this.screens.setPauseNotice(msg);
+      }
     }
   }
 
@@ -291,13 +446,33 @@ export class GameApp {
       this.perfOverlay.toggle();
       return;
     }
+    if (this.sm.state === 'PANEL') {
+      const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox';
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        this.catalogue.close();
+        this.inspector.close();
+        this.go('PAUSED');
+        return;
+      }
+      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen))) {
+        e.preventDefault();
+        this.closePanel();
+      }
+      return;
+    }
     if (e.code !== 'Escape') return;
     // The browser itself releases pointer lock on Esc; pointerlockchange drives the pause.
     // Here Esc only navigates back inside menus, so it is never handled twice.
     const screen = this.screens.visible;
     if (screen === 'settings') this.closeSettings();
     else if (screen === 'credits') this.screens.show('menu');
-    else if (screen === 'intro') this.go('MENU');
+    else if (screen === 'intro') {
+      if (this.screens.storyOnly) {
+        this.screens.storyOnly = false;
+        this.screens.show('menu');
+      } else this.go('MENU');
+    }
     else if (CONTROL_STATES.has(this.sm.state)) this.go('PAUSED');
   }
 
@@ -370,6 +545,7 @@ export class GameApp {
           this.tickTimes.push(performance.now() - ts);
         }
       }
+      if (session && (CONTROL_STATES.has(state) || state === 'PANEL')) session.gameplay.afterTicks(dt, this.elapsed);
 
       const cam = renderer.camera;
       if (session && CONTROL_STATES.has(state) && this.input) {
@@ -384,6 +560,7 @@ export class GameApp {
         session.controller.update(dt, it);
         if (it.moveX !== 0 || it.moveZ !== 0) this.hud.fadeHint();
         this.placePlayerCamera(session.controller, dt, s.headBob && !reducedMotion);
+        session.gameplay.frame(input, dt, this.elapsed);
         input.endFrame();
       } else if (state === 'MENU' || state === 'BOOT') {
         this.placeMenuCamera(reducedMotion ? 0 : this.elapsed);
@@ -397,7 +574,9 @@ export class GameApp {
         cam.quaternion.slerpQuaternions(this.intro.fromQ, _q, e);
       }
 
-      world.animate(this.elapsed, reducedMotion);
+      world.animate(this.elapsed, dt, reducedMotion);
+      this.machineViews?.animate(dt, reducedMotion);
+      this.membraneViews?.animate(this.elapsed, dt, reducedMotion);
       renderer.render(world.scene);
 
       if (this.pendingPixelSample) this.samplePixelsNow();
@@ -418,8 +597,8 @@ export class GameApp {
   private placeMenuCamera(t: number): void {
     const cam = this.renderer?.camera;
     if (!cam) return;
-    const a = 0.6 + t * 0.05;
-    cam.position.set(Math.cos(a) * 15, 5.2 + Math.sin(t * 0.21) * 0.4, Math.sin(a) * 15);
+    const a = 1.2 + t * 0.04;
+    cam.position.set(Math.cos(a) * 14, 4.6 + Math.sin(t * 0.21) * 0.4, -5 + Math.sin(a) * 14);
     cam.lookAt(_lookTarget);
   }
 
@@ -501,6 +680,28 @@ export class GameApp {
       perf: () => this.perfSnapshot(),
       profile: () => this.renderer?.profileLine() ?? '',
       sim: () => this.session?.sim.view ?? null,
+      /** Compact read-only gameplay summary for tests. */
+      game: () => {
+        const s = this.session?.sim.state;
+        if (!s) return null;
+        const col = Object.values(s.machines).find((m) => m.colony);
+        return {
+          stage: s.stage,
+          time: s.time,
+          biomass: s.biomass,
+          ap: s.adaptationPoints,
+          machines: Object.keys(s.machines).length,
+          links: Object.values(s.links).map((l) => ({ id: l.id, source: l.source, sourcePort: l.sourcePort, target: l.target, targetPort: l.targetPort, resource: l.resource, flow: l.flow, gifted: l.gifted })),
+          colony: col?.colony ? { vitality: col.colony.vitality, population: col.colony.population, feed: col.colony.feed, dormant: col.colony.dormant, harvested: col.colony.harvested } : null,
+          sugarDelivered: s.progress.sugarDelivered.niche,
+          gates: s.progress.gatesCompleted.slice(),
+          openGates: s.progress.openGates.slice(),
+          director: s.director.messages.map((m) => m.id),
+          caption: this.hud.captionShown,
+          mode: this.session?.gameplay.mode ?? 'none',
+          biomassFromColonies: s.ledger.biomassEarned.colony ?? 0,
+        };
+      },
       player: () => {
         const c = this.session?.controller;
         if (!c) return null;
@@ -518,6 +719,8 @@ export class GameApp {
       },
     };
     (window as unknown as { __gf: typeof hook }).__gf = hook;
+    // Test-only command bridge: compiled in only for the e2e build (VITE_TEST_BRIDGE=1).
+    if (import.meta.env.VITE_TEST_BRIDGE === '1') installTestBridge(hook as unknown as Record<string, unknown>, () => this.session);
   }
 
   dispose(): void {

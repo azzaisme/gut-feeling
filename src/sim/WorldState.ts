@@ -1,22 +1,117 @@
 import { hashSeed, type RngState } from './Random';
-import { REGION_IDS, type EntityId, type LinkState, type MachineState, type RegionId, type RegionState } from './types';
+import { REGION_IDS, type EntityId, type FoodLedger, type LinkState, type MachineState, type PathogenPatch, type RegionId, type RegionState } from './types';
+import { ENVIRONMENT, SIM } from '../data/balance';
+import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 1;
+export const WORLD_STATE_VERSION = 2;
+
+/**
+ * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
+ *   stock(r) = sources(r) − sinks(r) + produced(r) − consumed(r)
+ * Food additionally keeps per-component counters so composition is conserved through digestion.
+ * Biomass is a documented currency yield with its own identity.
+ */
+export interface Ledger {
+  /** `${kind}:${resource}` — host inputs and gifts. */
+  sources: Record<string, number>;
+  /** `${kind}:${resource}` — uptake, overflow, drain, spill, dismantle. */
+  sinks: Record<string, number>;
+  consumed: Record<string, number>;
+  produced: Record<string, number>;
+  foodIn: FoodLedger;
+  foodOut: FoodLedger;
+  foodDigested: FoodLedger;
+  biomassStart: number;
+  biomassEarned: Record<string, number>;
+  biomassSpent: Record<string, number>;
+  biomassRefunded: number;
+}
+
+export type EventPhase = 'forecast' | 'active' | 'recovery';
+
+export interface ActiveEvent {
+  id: string;
+  phase: EventPhase;
+  /** Simulation seconds remaining in the current phase. */
+  remaining: number;
+  deliveredFood: number;
+  deliveredWater: number;
+}
+
+export interface EventResult {
+  id: string;
+  time: number;
+  success: boolean;
+  summary: string;
+}
+
+export interface HostState {
+  event: ActiveEvent | null;
+  /** Quiet baseline supply runs once the opening meal has begun. */
+  quiet: boolean;
+  /** Event types that have been succeeded at least once (first-success AP). */
+  succeeded: string[];
+  results: EventResult[];
+  /** Food spilled from full collectors during the last tick (for warnings). */
+  spilling: boolean;
+}
+
+export interface OpeningState {
+  arrived: boolean;
+  dropletDone: boolean;
+  guidedSugarDone: boolean;
+  mealScheduled: boolean;
+}
+
+export interface DirectorMessage {
+  seq: number;
+  id: string;
+  text: string;
+  time: number;
+}
+
+export interface DirectorState {
+  /** Last time each line was shown. */
+  shown: Record<string, number>;
+  /** When each line's condition started holding (persist timer). */
+  since: Record<string, number>;
+  messages: DirectorMessage[];
+  seq: number;
+}
+
+export interface ProgressState {
+  /** Actual sugar consumed by colonies + tissue uptake per region (spec §7.3). */
+  sugarDelivered: Record<RegionId, number>;
+  /** Highest stage gate completed (0 = none). */
+  gatesCompleted: number[];
+  gateTimes: Record<string, number>;
+  holds: Record<string, number>;
+  firstBiomassAt: number | null;
+  /** Sealed gates that have opened (never relock). */
+  openGates: string[];
+}
+
+export type UndoEntry =
+  | { kind: 'place'; time: number; machineId: EntityId; cost: number }
+  | { kind: 'link'; time: number; linkId: EntityId; cost: number }
+  | { kind: 'demolish'; time: number; machine: MachineState; links: LinkState[]; refund: number };
+
+export interface Stats {
+  structuresGrown: number;
+  linksGrown: number;
+  materialDelivered: number;
+}
 
 /**
  * Serializable canonical game state. Everything the simulation needs to reproduce an outcome
- * lives here (time, RNG state, next ID, ...). Render/DOM objects never appear in it.
+ * lives here (time, RNG state, next ID, rolling windows ...). Render/DOM objects never appear in it.
  */
 export interface WorldState {
   version: number;
   seed: string;
-  /** Number of completed fixed ticks. */
   tick: number;
-  /** Simulation seconds elapsed (tick * dt, kept explicitly for clarity in saves). */
   time: number;
-  /** Simulation RNG state, persisted so restores reproduce outcomes. */
   rng: RngState;
-  /** Next numeric suffix for stable entity IDs. */
   nextId: number;
   stage: number;
   biomass: number;
@@ -24,24 +119,56 @@ export interface WorldState {
   regions: Record<RegionId, RegionState>;
   machines: Record<EntityId, MachineState>;
   links: Record<EntityId, LinkState>;
+  patches: PathogenPatch[];
+  ledger: Ledger;
+  host: HostState;
+  opening: OpeningState;
+  director: DirectorState;
+  progress: ProgressState;
+  undo: UndoEntry | null;
+  stats: Stats;
 }
 
-function initialRegion(id: RegionId): RegionState {
+export function emptyFood(): FoodLedger {
+  return { sugar: 0, amino: 0, lipid: 0, fibre: 0 };
+}
+
+function windowArray(seconds: number): number[] {
+  return new Array<number>(Math.round(seconds / SIM.dt)).fill(0);
+}
+
+export function initialRegion(id: RegionId): RegionState {
+  const d = REGIONS[id].initial;
   return {
     id,
     unlocked: id === 'niche',
-    hydration: 0.4,
-    nutrients: 0.3,
-    barrier: 0.3,
-    pressure: 0.2,
-    pathogen: 0,
+    hydration: d.hydration,
+    nutrients: d.nutrients,
+    barrier: d.barrier,
+    pressure: d.pressure,
+    pathogen: d.pathogen,
     recovery: 0,
+    recoveryTrend: 0,
+    windows: {
+      cursor: 0,
+      feedDelivered: windowArray(ENVIRONMENT.feedWindowSeconds),
+      feedDesired: windowArray(ENVIRONMENT.feedWindowSeconds),
+      waterDelivered: windowArray(ENVIRONMENT.feedWindowSeconds),
+      waterDesired: windowArray(ENVIRONMENT.feedWindowSeconds),
+      absorb: windowArray(ENVIRONMENT.sinkWindowSeconds),
+      heal: windowArray(ENVIRONMENT.sinkWindowSeconds),
+      mucus: windowArray(ENVIRONMENT.sinkWindowSeconds),
+    },
+    derived: { F: 0, W: 0, a: 0, s: 0, m: 0, V: 0 },
   };
 }
 
+/** An empty world (no machines). New games are built by `createNewGame` in NewGame.ts. */
 export function createWorldState(seed = 'gut-feeling'): WorldState {
   const regions = {} as Record<RegionId, RegionState>;
   for (const id of REGION_IDS) regions[id] = initialRegion(id);
+  const sugarDelivered = {} as Record<RegionId, number>;
+  for (const id of REGION_IDS) sugarDelivered[id] = 0;
   return {
     version: WORLD_STATE_VERSION,
     seed,
@@ -55,6 +182,26 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     regions,
     machines: {},
     links: {},
+    patches: [],
+    ledger: {
+      sources: {},
+      sinks: {},
+      consumed: {},
+      produced: {},
+      foodIn: emptyFood(),
+      foodOut: emptyFood(),
+      foodDigested: emptyFood(),
+      biomassStart: 0,
+      biomassEarned: {},
+      biomassSpent: {},
+      biomassRefunded: 0,
+    },
+    host: { event: null, quiet: false, succeeded: [], results: [], spilling: false },
+    opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
+    director: { shown: {}, since: {}, messages: [], seq: 0 },
+    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [] },
+    undo: null,
+    stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0 },
   };
 }
 

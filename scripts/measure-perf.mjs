@@ -1,7 +1,9 @@
 // Bare timing run of the production build: boots, enters play, walks a fixed route and reports
 // frame-time tails, CPU time, tick p95, draws and the renderer profile line.
 // Usage: npm run build && npm run preview  (in another shell), then
-//   node scripts/measure-perf.mjs [baseUrl] [quality] [seconds] [--headed]
+//   node scripts/measure-perf.mjs [baseUrl] [quality] [seconds] [--headed] [--stress=N]
+// --stress=N needs the e2e build (npm run build:e2e && npm run preview:e2e): it grows N machines
+// with links through real commands via the test bridge, then measures looking over the factory.
 // Note: in a headless container WebGL runs on SwiftShader (CPU). Such numbers prove function only;
 // real FPS must be measured on target hardware (see docs/PERFORMANCE.md).
 import { chromium } from '@playwright/test';
@@ -9,6 +11,8 @@ import os from 'node:os';
 
 const [base = 'http://127.0.0.1:4173/', quality = 'medium', secondsArg = '10'] = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const headed = process.argv.includes('--headed');
+const stressArg = process.argv.find((a) => a.startsWith('--stress'));
+const stress = stressArg ? Number(stressArg.split('=')[1] ?? 40) : 0;
 const seconds = Number(secondsArg);
 const url = `${base}?debug&quality=${quality}&adaptive=0`;
 
@@ -24,8 +28,21 @@ await page.click('#btn-new-game');
 await page.click('#btn-skip');
 await page.click('#btn-enter');
 await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
-await page.keyboard.down('KeyW');
-await page.waitForTimeout(3000); // warm-up
+let stressInfo = null;
+if (stress > 0) {
+  // Real gameplay first (reference Stage 1 factory), then the stress layout on every pad.
+  await page.evaluate(() => window.__gf.test.runReferenceStage1(400));
+  stressInfo = await page.evaluate((n) => window.__gf.test.stress(n), stress);
+  await page.evaluate(() => window.__gf.test.runTicks(40));
+  await page.evaluate(() => {
+    window.__gf.test.teleport(2, 0, 13);
+    window.__gf.test.lookAt(-2, 0, -6);
+  });
+  await page.waitForTimeout(3000); // warm-up, standing still over the factory
+} else {
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(3000); // warm-up
+}
 await page.evaluate(() => window.__gf.resetFrameStats());
 // Collect every presented frame's interval from rAF in the page for the measured window.
 const result = await page.evaluate(async (ms) => {
@@ -44,7 +61,8 @@ const result = await page.evaluate(async (ms) => {
   const p = window.__gf.perf();
   return { frames, perf: p, profile: window.__gf.profile() };
 }, seconds * 1000);
-await page.keyboard.up('KeyW');
+if (!stress) await page.keyboard.up('KeyW');
+const game = await page.evaluate(() => (window.__gf.game ? window.__gf.game() : null));
 await browser.close();
 
 const f = result.frames.slice(1).sort((a, b) => a - b);
@@ -68,5 +86,8 @@ const out = {
   programs: result.perf.programs,
   heapMB: result.perf.heapMB === null ? null : +result.perf.heapMB.toFixed(1),
   profile: result.profile,
+  stress: stressInfo,
+  machines: game?.machines ?? null,
+  links: game ? game.links.length : null,
 };
 console.log(JSON.stringify(out, null, 2));

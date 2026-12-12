@@ -34,15 +34,17 @@ describe('Simulation skeleton', () => {
         return null;
       },
     };
-    const sim = new Simulation(createWorldState(), { handlers });
+    const st = createWorldState();
+    st.biomass = 100; // above the emergency-reserve cap so only the handler changes it
+    const sim = new Simulation(st, { handlers });
     sim.enqueue({ type: 'Add', n: 2 } as never);
     sim.enqueue({ type: 'Add', n: -5 } as never);
     sim.enqueue({ type: 'Nope' });
     sim.enqueue({ type: 'Add', n: 3 } as never);
-    expect(sim.state.biomass).toBe(0); // not applied until the tick
+    expect(sim.state.biomass).toBe(100); // not applied until the tick
     const view = sim.tick();
     expect(applied).toEqual([2, 3]);
-    expect(sim.state.biomass).toBe(5);
+    expect(sim.state.biomass).toBe(105);
     expect(view.lastCommandResults).toEqual([
       { seq: 1, type: 'Add', ok: true },
       { seq: 2, type: 'Add', ok: false, reason: 'negative amounts are rejected' },
@@ -126,16 +128,19 @@ describe('Simulation skeleton', () => {
 });
 
 describe('sim/ independence (spec §7.1)', () => {
-  it('imports nothing from three, the DOM layer, audio or rendering', () => {
-    const dir = join(__dirname, '..', 'sim');
+  it('imports nothing from three, the DOM layer, audio or rendering (sim/ and data/)', () => {
+    for (const sub of ['sim', 'data']) {
+    const dir = join(__dirname, '..', sub);
     for (const file of readdirSync(dir)) {
       // Strip comments so documentation may mention what the code must not use.
       const src = readFileSync(join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       const imports = [...src.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((m) => m[1] ?? '');
       for (const spec of imports) {
-        expect(spec.startsWith('./'), `${file} imports ${spec}`).toBe(true);
+        const allowed = spec.startsWith('./') || (sub === 'sim' && spec.startsWith('../data/')) || (sub === 'data' && spec === '../sim/types');
+        expect(allowed, `${sub}/${file} imports ${spec}`).toBe(true);
       }
       expect(src, file).not.toMatch(/\b(document|window|requestAnimationFrame|Math\.random)\b/);
+    }
     }
   });
 });

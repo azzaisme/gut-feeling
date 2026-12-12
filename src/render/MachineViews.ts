@@ -1,0 +1,509 @@
+/**
+ * Machine views (spec §12.2): every structure of one model shares an InstancedMesh, so the draw
+ * count depends on model types, not on how many machines exist. Per-instance state (activity,
+ * germination, blocked/dormant mode) lives in an `aAnim` attribute written at simulation rate;
+ * the vertex shader animates breathing/peristalsis from one shared time uniform.
+ * State is shown by motion, colour tint and a floating status icon (not colour alone).
+ */
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  DataTexture,
+  Group,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Points,
+  PointsMaterial,
+  Quaternion,
+  ShaderMaterial,
+  SphereGeometry,
+  Vector3,
+  type Material,
+  type Scene,
+} from 'three';
+import { MACHINES, machineDef } from '../data/machines';
+import { RESOURCES } from '../data/resources';
+import { portResource, portWorld } from '../sim/Pools';
+import type { MachineState, Vec3 } from '../sim/types';
+import type { WorldState } from '../sim/WorldState';
+import { mergeParts } from './GeometryKit';
+import { MODEL_BUILDERS, bacteriumGeometry, portGeometries } from './MachineModels';
+import { machineBodyMaterial, machineSacMaterial, type SharedUniforms } from './Materials';
+
+export const MAX_PER_MODEL = 160;
+const MAX_BACTERIA = 1600;
+const MAX_PORTS = 900;
+const BACTERIA_PER_COLONY = 30;
+
+interface Batch {
+  mesh: InstancedMesh;
+  anim: InstancedBufferAttribute;
+}
+
+function makeBatch(geometry: BufferGeometry, material: Material, capacity: number, name: string): Batch {
+  const anim = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+  geometry.setAttribute('aAnim', anim);
+  const mesh = new InstancedMesh(geometry, material, capacity);
+  mesh.name = name;
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  // Create instanceColor up front: its presence is part of the shader key (warm-up compiles it).
+  mesh.setColorAt(0, new Color(1, 1, 1));
+  return { mesh, anim };
+}
+
+const STATUS_TINT: Record<string, Color> = {
+  working: new Color(1, 1, 1),
+  idle: new Color(0.92, 0.9, 0.92),
+  socket: new Color(1, 1, 1),
+  waiting: new Color(0.78, 0.8, 0.9),
+  blocked: new Color(1, 0.72, 0.66),
+  reserved: new Color(0.9, 0.95, 1),
+  dormant: new Color(0.55, 0.52, 0.55),
+  damaged: new Color(0.7, 0.55, 0.5),
+  building: new Color(0.85, 1, 0.85),
+};
+
+/** Status icon atlas column: 0 none, 1 waiting, 2 blocked, 3 dormant, 4 building, 5 reserved. */
+function iconIndex(m: MachineState): number {
+  switch (m.status.code) {
+    case 'waiting':
+      return m.colony && m.colony.feed > 0.2 ? 0 : 1;
+    case 'blocked':
+      return 2;
+    case 'dormant':
+      return 3;
+    case 'building':
+      return 4;
+    case 'reserved':
+      return 5;
+    default:
+      return m.colony?.dormant ? 3 : 0;
+  }
+}
+
+function modeOf(m: MachineState): number {
+  if (m.status.code === 'blocked') return 1;
+  if (m.status.code === 'dormant' || m.colony?.dormant || (!m.awake && !m.fixed)) return 2;
+  return 0;
+}
+
+function iconAtlas(): CanvasTexture | DataTexture {
+  if (typeof document === 'undefined') return new DataTexture(new Uint8Array(4), 1, 1);
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 64;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const glyphs = ['', '…', '!', 'z', '✿', '▣'];
+    const fills = ['', '#ffd27a', '#ff6a5a', '#b8c4ff', '#8dffb0', '#9fe8ff'];
+    for (let i = 1; i < glyphs.length; i++) {
+      const x = i * 64 + 32;
+      ctx.fillStyle = 'rgba(20,8,14,0.8)';
+      ctx.beginPath();
+      ctx.arc(x, 32, 27, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = fills[i] ?? '#fff';
+      ctx.stroke();
+      ctx.fillStyle = fills[i] ?? '#fff';
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(glyphs[i] ?? '', x, 34);
+    }
+  }
+  const t = new CanvasTexture(c);
+  t.needsUpdate = true;
+  return t;
+}
+
+function iconMaterial(map: CanvasTexture | DataTexture): ShaderMaterial {
+  return new ShaderMaterial({
+    uniforms: { map: { value: map }, uTime: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      attribute float aIcon;
+      varying vec2 vUv;
+      void main() {
+        vUv = vec2((uv.x + aIcon) / 6.0, uv.y);
+        vec3 center = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
+        vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
+        float size = aIcon < 0.5 ? 0.0 : 0.55;
+        vec3 p = center + (position.x * right + position.y * up) * size;
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      void main() {
+        vec4 c = texture2D(map, vUv);
+        if (c.a < 0.05) discard;
+        gl_FragColor = c;
+      }`,
+  });
+}
+
+function softDisc(): DataTexture {
+  const n = 32;
+  const d = new Uint8Array(n * n * 4);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const r = Math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2);
+      const i = (y * n + x) * 4;
+      // alphaMap samples the green channel; map/points use alpha — fill both.
+      const v = Math.round(Math.max(0, 1 - r) ** 1.5 * 255);
+      d[i] = d[i + 1] = d[i + 2] = v;
+      d[i + 3] = v;
+    }
+  }
+  const t = new DataTexture(d, n, n);
+  t.needsUpdate = true;
+  return t;
+}
+
+const _m = new Matrix4();
+const _q = new Quaternion();
+const _p = new Vector3();
+const _s = new Vector3();
+const _up = new Vector3(0, 1, 0);
+const _dir = new Vector3();
+const _c = new Color();
+const _pw: Vec3 = [0, 0, 0];
+const COL_DORMANT = new Color('#8c8590');
+const COL_HEALTHY = new Color('#7dffc8');
+const COL_RECOVERING = new Color('#ffd27a');
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return (h >>> 0) / 4294967296;
+}
+
+interface Growing {
+  key: string;
+  index: number;
+  maturation: number;
+  rate: number;
+  phase: number;
+  activity: number;
+  mode: number;
+}
+
+/** Instanced views for all machines, their ports, colony bacteria, fills, shadows and icons. */
+export class MachineViews {
+  readonly group = new Group();
+  private readonly body = new Map<string, Batch>();
+  private readonly sac = new Map<string, Batch>();
+  private readonly bodyMat: Material;
+  private readonly sacMat: Material;
+  private readonly bacteria: Batch;
+  private readonly fill: Batch;
+  private readonly portsOut: Batch;
+  private readonly portsIn: Batch;
+  private readonly shadows: InstancedMesh;
+  private readonly icons: InstancedMesh;
+  private readonly iconAttr: InstancedBufferAttribute;
+  private readonly motes: Points;
+  private readonly motePos: Float32Array;
+  private readonly moteLife: Float32Array;
+  private moteNext = 0;
+  private readonly disposables: { dispose(): void }[] = [];
+  private growing: Growing[] = [];
+  private sinceSync = 0;
+  private harvestSources: { x: number; y: number; z: number; rate: number }[] = [];
+  private moteAccum = 0;
+  /** Collision-free bounding info for interaction (id → centre/radius/height). */
+  readonly bounds = new Map<string, { x: number; y: number; z: number; r: number; h: number }>();
+
+  constructor(scene: Scene, uniforms: SharedUniforms) {
+    this.group.name = 'machine-views';
+    this.bodyMat = machineBodyMaterial(uniforms);
+    this.sacMat = machineSacMaterial(uniforms);
+    this.disposables.push(this.bodyMat, this.sacMat);
+    for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
+      const model = build();
+      const b = makeBatch(model.body, this.bodyMat, MAX_PER_MODEL, `machine-${key}`);
+      this.body.set(key, b);
+      this.group.add(b.mesh);
+      this.disposables.push(model.body);
+      if (model.sac) {
+        const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`);
+        s.mesh.renderOrder = 2;
+        this.sac.set(key, s);
+        this.group.add(s.mesh);
+        this.disposables.push(model.sac);
+      }
+    }
+    const bact = bacteriumGeometry();
+    this.bacteria = makeBatch(bact, this.bodyMat, MAX_BACTERIA, 'colony-bacteria');
+    this.group.add(this.bacteria.mesh);
+    const fillGeo = mergeParts([{ geometry: new SphereGeometry(1, 16, 12), color: '#ffffff', glow: 0.5 }]);
+    this.fill = makeBatch(fillGeo, this.bodyMat, MAX_PER_MODEL, 'vacuole-fill');
+    this.group.add(this.fill.mesh);
+    const pg = portGeometries();
+    this.portsOut = makeBatch(pg.out, this.bodyMat, MAX_PORTS, 'ports-out');
+    this.portsIn = makeBatch(pg.in, this.bodyMat, MAX_PORTS, 'ports-in');
+    this.group.add(this.portsOut.mesh, this.portsIn.mesh);
+    this.disposables.push(bact, fillGeo, pg.out, pg.in);
+
+    // Contact shadows: one instanced soft dark disc per structure (no realtime shadows).
+    const disc = softDisc();
+    const shadowGeo = new PlaneGeometry(1, 1);
+    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowMat = new MeshBasicMaterial({ color: '#1a0508', alphaMap: disc, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    this.shadows = new InstancedMesh(shadowGeo, shadowMat, MAX_PER_MODEL * 4);
+    this.shadows.count = 0;
+    this.shadows.frustumCulled = false;
+    this.shadows.renderOrder = 1;
+    this.group.add(this.shadows);
+    this.disposables.push(disc, shadowGeo, shadowMat);
+
+    // Status icons (billboards).
+    const atlas = iconAtlas();
+    const iconGeo = new PlaneGeometry(1, 1);
+    this.iconAttr = new InstancedBufferAttribute(new Float32Array(MAX_PER_MODEL * 4), 1);
+    iconGeo.setAttribute('aIcon', this.iconAttr);
+    const iconMat = iconMaterial(atlas);
+    this.icons = new InstancedMesh(iconGeo, iconMat, MAX_PER_MODEL * 4);
+    this.icons.count = 0;
+    this.icons.frustumCulled = false;
+    this.icons.renderOrder = 5;
+    this.group.add(this.icons);
+    this.disposables.push(atlas, iconGeo, iconMat);
+
+    // Biomass motes rising from harvesting colonies.
+    const moteCount = 120;
+    this.motePos = new Float32Array(moteCount * 3).fill(-999);
+    this.moteLife = new Float32Array(moteCount);
+    const moteGeo = new BufferGeometry();
+    moteGeo.setAttribute('position', new BufferAttribute(this.motePos, 3));
+    const moteMat = new PointsMaterial({ map: disc, color: '#9dff8a', size: 0.22, transparent: true, opacity: 0.9, depthWrite: false, blending: AdditiveBlending });
+    this.motes = new Points(moteGeo, moteMat);
+    this.motes.frustumCulled = false;
+    this.group.add(this.motes);
+    this.disposables.push(moteGeo, moteMat);
+
+    scene.add(this.group);
+  }
+
+  /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
+  primeForWarmup(on: boolean): void {
+    const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.portsOut, this.portsIn];
+    for (const b of all) b.mesh.count = on ? 1 : 0;
+    this.shadows.count = on ? 1 : 0;
+    this.icons.count = on ? 1 : 0;
+  }
+
+  /** Rebuild all instance data from canonical state (called at simulation rate). */
+  sync(state: Readonly<WorldState>): void {
+    this.sinceSync = 0;
+    this.growing = [];
+    this.harvestSources = [];
+    const counts = new Map<string, number>();
+    let bacteria = 0;
+    let fills = 0;
+    let outs = 0;
+    let ins = 0;
+    let shadows = 0;
+    let icons = 0;
+    this.bounds.clear();
+    const connected = new Set<string>();
+    for (const l of Object.values(state.links)) {
+      connected.add(`${l.source}/${l.sourcePort}`);
+      connected.add(`${l.target}/${l.targetPort}`);
+    }
+    for (const m of Object.values(state.machines)) {
+      const def = MACHINES[m.defId];
+      if (!def) continue;
+      const key = def.modelKey;
+      const batch = this.body.get(key);
+      if (!batch) continue;
+      const i = counts.get(key) ?? 0;
+      if (i >= MAX_PER_MODEL) continue;
+      counts.set(key, i + 1);
+      const phase = hash(m.id) * 6.283;
+      const mode = modeOf(m);
+      const activity = m.maturation < 1 ? 0.3 : Math.max(0, Math.min(1, m.activity));
+      _q.setFromAxisAngle(_up, m.yaw);
+      _p.set(m.position[0], m.position[1], m.position[2]);
+      _m.compose(_p, _q, _s.set(1, 1, 1));
+      const tint = STATUS_TINT[m.status.code] ?? STATUS_TINT.working!;
+      const awakeTint = !m.awake && !m.fixed ? 0.7 : 1;
+      _c.copy(tint).multiplyScalar(awakeTint);
+      for (const b of [batch, this.sac.get(key)]) {
+        if (!b) continue;
+        b.mesh.setMatrixAt(i, _m);
+        b.mesh.setColorAt(i, _c);
+        b.anim.setXYZW(i, phase, activity, m.maturation, mode);
+      }
+      if (m.maturation < 1) {
+        this.growing.push({ key, index: i, maturation: m.maturation, rate: 1 / Math.max(0.25, def.maturationSeconds), phase, activity, mode });
+      }
+      this.bounds.set(m.id, { x: m.position[0], y: m.position[1], z: m.position[2], r: Math.max(def.footprint[0], def.footprint[1]) * 0.5, h: def.height });
+      // Contact shadow.
+      if (shadows < this.shadows.instanceMatrix.count) {
+        const r = Math.max(def.footprint[0], def.footprint[1]) * 1.25;
+        _m.compose(_p.set(m.position[0], m.position[1] + 0.02, m.position[2]), _q.identity(), _s.set(r, 1, r));
+        this.shadows.setMatrixAt(shadows++, _m);
+      }
+      // Status icon.
+      const icon = m.fixed ? 0 : iconIndex(m);
+      if (icon > 0 && icons < this.icons.instanceMatrix.count) {
+        _m.compose(_p.set(m.position[0], m.position[1] + def.height + 0.55, m.position[2]), _q.identity(), _s.set(1, 1, 1));
+        this.icons.setMatrixAt(icons, _m);
+        this.iconAttr.setX(icons, icon);
+        icons++;
+      }
+      // Colony bacteria: count follows population, glow follows vitality.
+      if (m.colony && m.maturation > 0) {
+        const c = m.colony;
+        const n = Math.min(BACTERIA_PER_COLONY, Math.round(3 + (c.population / 100) * (BACTERIA_PER_COLONY - 3)));
+        const vit = c.vitality / 100;
+        _c.setRGB(0.55, 0.42, 0.36).lerp(c.dormant ? COL_DORMANT : vit > 0.55 ? COL_HEALTHY : COL_RECOVERING, c.dormant ? 0.4 : 0.35 + vit * 0.65);
+        for (let k = 0; k < n && bacteria < MAX_BACTERIA; k++) {
+          const a = hash(`${m.id}:${k}`) * 6.283;
+          const rr = 0.25 + hash(`${m.id}:r${k}`) * 0.85;
+          const tilt = (hash(`${m.id}:t${k}`) - 0.5) * 1.4;
+          const sc = (0.8 + hash(`${m.id}:s${k}`) * 0.7) * (0.6 + 0.4 * m.maturation) * (0.75 + vit * 0.5);
+          _p.set(m.position[0] + Math.cos(a) * rr, m.position[1] + 0.3 + (k % 3) * 0.12, m.position[2] + Math.sin(a) * rr);
+          _q.setFromAxisAngle(_dir.set(Math.sin(a), 0, -Math.cos(a)), tilt);
+          _m.compose(_p, _q, _s.set(sc, sc, sc));
+          this.bacteria.mesh.setMatrixAt(bacteria, _m);
+          this.bacteria.mesh.setColorAt(bacteria, _c);
+          this.bacteria.anim.setXYZW(bacteria, phase + k, c.dormant ? 0 : c.feed, 1, c.dormant ? 2 : 0);
+          bacteria++;
+        }
+        if (c.feed > 0 && c.vitality >= 45 && !c.dormant) this.harvestSources.push({ x: m.position[0], y: m.position[1] + 0.8, z: m.position[2], rate: c.feed * Math.min(1, c.population / 65) });
+      }
+      // Vacuole fill proportional to actual storage.
+      if (def.reserve && fills < MAX_PER_MODEL) {
+        const cap = def.pools.find((p) => p.id === def.reserve!.pool)?.capacity ?? 1;
+        const f = Math.max(0, Math.min(1, (m.buffers[def.reserve.pool] ?? 0) / cap));
+        if (f > 0.002) {
+          _p.set(m.position[0], m.position[1] + 0.3 + 0.78 * f, m.position[2]);
+          _m.compose(_p, _q.identity(), _s.set(0.8 * Math.sqrt(f * (2 - f)) + 0.05, 0.78 * f + 0.02, 0.8 * Math.sqrt(f * (2 - f)) + 0.05));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set(m.settings.resource ? RESOURCES[m.settings.resource].color : '#ffffff'));
+          this.fill.anim.setXYZW(fills, phase, 0.6, m.maturation, 0);
+          fills++;
+        }
+      }
+      // Ports: buds for outputs, collars for inputs, tinted by resource (grey when unset).
+      for (const port of def.ports) {
+        const r = portResource(m, port);
+        portWorld(m, port, _pw);
+        const isOut = port.direction === 'out';
+        const b = isOut ? this.portsOut : this.portsIn;
+        const idx = isOut ? outs : ins;
+        if (idx >= MAX_PORTS) continue;
+        _dir.set(_pw[0] - m.position[0], 0, _pw[2] - m.position[2]).normalize();
+        _q.setFromUnitVectors(_up, _dir.lengthSq() > 0 ? _dir.set(_dir.x * 0.85, 0.5, _dir.z * 0.85).normalize() : _up);
+        const linked = connected.has(`${m.id}/${port.id}`);
+        const sc = (linked ? 0.9 : 1.15) * Math.max(0.2, m.maturation);
+        _m.compose(_p.set(_pw[0], _pw[1], _pw[2]), _q, _s.set(sc, sc, sc));
+        b.mesh.setMatrixAt(idx, _m);
+        b.mesh.setColorAt(idx, _c.set(r ? RESOURCES[r].color : '#9c8a90'));
+        b.anim.setXYZW(idx, phase, linked ? 0.9 : 0.35, 1, 0);
+        if (isOut) outs++;
+        else ins++;
+      }
+    }
+    for (const [key, b] of this.body) {
+      const n = counts.get(key) ?? 0;
+      this.finish(b, n);
+      const s = this.sac.get(key);
+      if (s) this.finish(s, n);
+    }
+    this.finish(this.bacteria, bacteria);
+    this.finish(this.fill, fills);
+    this.finish(this.portsOut, outs);
+    this.finish(this.portsIn, ins);
+    this.shadows.count = shadows;
+    this.shadows.instanceMatrix.needsUpdate = true;
+    this.icons.count = icons;
+    this.icons.instanceMatrix.needsUpdate = true;
+    this.iconAttr.needsUpdate = true;
+  }
+
+  private finish(b: Batch, n: number): void {
+    b.mesh.count = n;
+    b.mesh.visible = n > 0;
+    b.mesh.instanceMatrix.needsUpdate = true;
+    if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
+    b.anim.needsUpdate = true;
+  }
+
+  /** Per-frame: smooth germination between ticks and biomass motes. Allocation-free. */
+  animate(dt: number, reducedMotion: boolean): void {
+    this.sinceSync += dt;
+    for (const g of this.growing) {
+      const grown = Math.min(1, g.maturation + g.rate * this.sinceSync);
+      for (const b of [this.body.get(g.key), this.sac.get(g.key)]) {
+        if (!b) continue;
+        b.anim.setZ(g.index, grown);
+        b.anim.needsUpdate = true;
+      }
+    }
+    // Biomass motes: spawn at harvesting colonies, rise and fade out.
+    const pos = this.motePos;
+    const n = this.moteLife.length;
+    if (!reducedMotion) {
+      for (const h of this.harvestSources) {
+        this.moteAccum += h.rate * dt * 3;
+        while (this.moteAccum >= 1) {
+          this.moteAccum -= 1;
+          const i = this.moteNext;
+          this.moteNext = (this.moteNext + 1) % n;
+          pos[i * 3] = h.x + (Math.random() - 0.5) * 1.6;
+          pos[i * 3 + 1] = h.y;
+          pos[i * 3 + 2] = h.z + (Math.random() - 0.5) * 1.6;
+          this.moteLife[i] = 1;
+        }
+      }
+    }
+    let any = false;
+    for (let i = 0; i < n; i++) {
+      const life = this.moteLife[i] ?? 0;
+      if (life <= 0) continue;
+      any = true;
+      const nl = life - dt * 0.6;
+      this.moteLife[i] = nl;
+      pos[i * 3 + 1] = (pos[i * 3 + 1] ?? 0) + dt * 1.1;
+      if (nl <= 0) pos[i * 3 + 1] = -999;
+    }
+    if (any) (this.motes.geometry.getAttribute('position') as BufferAttribute).needsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const b of [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.portsOut, this.portsIn]) b.mesh.dispose();
+    this.shadows.dispose();
+    this.icons.dispose();
+    for (const d of this.disposables) d.dispose();
+    this.group.removeFromParent();
+  }
+}
+
+/** Geometry of a model's body for the build ghost. */
+export function ghostGeometry(defId: string): BufferGeometry {
+  const def = machineDef(defId);
+  const build = MODEL_BUILDERS[def.modelKey];
+  if (!build) throw new Error(`no model for ${defId}`);
+  const m = build();
+  if (m.sac) {
+    const merged = mergeParts([
+      { geometry: m.body, color: '#ffffff' },
+      { geometry: m.sac, color: '#ffffff' },
+    ]);
+    return merged;
+  }
+  return m.body;
+}

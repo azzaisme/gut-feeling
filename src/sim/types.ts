@@ -8,6 +8,52 @@ export type Vec3 = [number, number, number];
 
 export const REGION_IDS: readonly RegionId[] = ['niche', 'villus', 'basin', 'distal'];
 
+/** Food composition sub-ledger: the constituent amounts of the food held in one pool. */
+export interface FoodLedger {
+  sugar: number;
+  amino: number;
+  lipid: number;
+  fibre: number;
+}
+
+export type StatusCode =
+  | 'building'
+  | 'working'
+  | 'idle'
+  | 'waiting'
+  | 'blocked'
+  | 'reserved'
+  | 'dormant'
+  | 'damaged'
+  | 'socket';
+
+/** What a machine did last tick, in the language of spec §13.2. */
+export interface MachineStatus {
+  code: StatusCode;
+  /** Missing input or full output resource, when relevant. */
+  resource: ResourceId | null;
+  /** Pool that is blocked / starved (for port highlighting). */
+  pool: string | null;
+}
+
+export interface MachineSettings {
+  /** Configured resource for 'config' pools (vacuole, relay, distributor, sockets). */
+  resource: ResourceId | null;
+  /** Reserve threshold for storage (units held back from outgoing links). */
+  reserve: number;
+}
+
+export interface ColonyState {
+  guild: string;
+  vitality: number;
+  population: number;
+  dormant: boolean;
+  /** Feed fraction received last tick (0–1). */
+  feed: number;
+  /** Total Biomass harvested by this colony. */
+  harvested: number;
+}
+
 export interface MachineState {
   id: EntityId;
   defId: string;
@@ -15,11 +61,27 @@ export interface MachineState {
   position: Vec3;
   yaw: number;
   integrity: number;
+  /** 0 → 1 germination progress. */
   maturation: number;
+  /** Biomass actually paid; this is the refund value (0 for gifts and sockets). */
   paidCost: number;
+  /** Gifted by the opening (zero refund), tracked separately from player construction. */
+  gifted: boolean;
+  /** Fixed tissue socket: cannot be demolished. */
+  fixed: boolean;
+  /** Woken by the opening / first feed (visual and director state). */
+  awake: boolean;
+  /** Amount held in each pool. */
   buffers: Record<string, number>;
-  settings: Record<string, unknown>;
-  colony?: { guild: string; vitality: number; population: number; dormant: boolean };
+  /** Composition sub-ledgers for pools that hold Complex Food. */
+  food: Record<string, FoodLedger>;
+  settings: MachineSettings;
+  status: MachineStatus;
+  /** Last recipe batch fraction 0–1 (actual throughput / nominal). */
+  activity: number;
+  /** Seconds the current status has persisted (diagnostics, teaching triggers). */
+  statusFor: number;
+  colony?: ColonyState;
 }
 
 export interface LinkState {
@@ -33,6 +95,32 @@ export interface LinkState {
   length: number;
   maxRate: number;
   paidCost: number;
+  gifted: boolean;
+  /** Actual transfer last tick, units per second. */
+  flow: number;
+  /** Total units carried. */
+  carried: number;
+}
+
+export interface PathogenPatch {
+  id: string;
+  region: RegionId;
+  kind: 'opportunist' | 'filament' | 'biofilm';
+  position: Vec3;
+  strength: number;
+}
+
+/** Fixed-length per-tick sample windows for the rolling averages of spec §7.2 (persisted). */
+export interface RegionWindows {
+  cursor: number;
+  feedDelivered: number[];
+  feedDesired: number[];
+  waterDelivered: number[];
+  waterDesired: number[];
+  /** Host absorption (uptake sockets), SCFA/sugar healing and mucus sink amounts per tick. */
+  absorb: number[];
+  heal: number[];
+  mucus: number[];
 }
 
 export interface RegionState {
@@ -44,6 +132,11 @@ export interface RegionState {
   pressure: number;
   pathogen: number;
   recovery: number;
+  /** Recovery 5 s ago, for the trend arrow. */
+  recoveryTrend: number;
+  windows: RegionWindows;
+  /** Derived each tick for UI: F, W, a, s, m, V. */
+  derived: { F: number; W: number; a: number; s: number; m: number; V: number };
 }
 
 /** Quantities below this are rounding residue (spec §7.1). */
