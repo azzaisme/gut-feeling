@@ -5,9 +5,9 @@
  */
 import { ECONOMY, PROGRESSION, SIM } from '../data/balance';
 import { DIRECTOR_LINES } from '../data/dialogue';
-import { GATE_OPENS, GUIDE_STEPS, STAGE_GATES, type GateCondition, type GuideStepId, type StageGateDef } from '../data/objectives';
+import { GATE_OPENS, GUIDE_STEPS, STAGE_GATES, conditionHolds, type GateCondition, type GuideStepId, type StageGateDef } from '../data/objectives';
 import { viableGuilds } from './Colonies';
-import { unlockRegion } from './Entities';
+import { addStageSockets, unlockRegion } from './Entities';
 import { intakeSites } from './HostDirector';
 import { earnBiomass } from './ResourceLedger';
 import { getDef } from './Pools';
@@ -29,7 +29,18 @@ export function conditionValue(state: WorldState, c: GateCondition): number {
     }
     case 'guildsViable':
       return viableGuilds(state).length;
+    case 'scfaProduced':
+      return scfaProducedSinceStage3(state);
+    case 'pressure':
+      return state.regions[c.region].pressure;
   }
+}
+
+/** SCFA actually produced (ledger, all regions) since Stage 3 began (spec §11: "in Stage 3 or later"). */
+export function scfaProducedSinceStage3(state: Readonly<WorldState>): number {
+  const base = state.progress.scfaBaseline;
+  if (base === null) return 0;
+  return Math.max(0, (state.ledger.produced.scfa ?? 0) - base);
 }
 
 export function gateFor(stage: number): StageGateDef | undefined {
@@ -79,7 +90,8 @@ function digesterOutputsClear(state: WorldState): boolean {
 
 /** Current guided step, derived from observed state (never stored, never forgeable). */
 export function currentGuideStep(state: WorldState): GuideStepId {
-  if (state.progress.gatesCompleted.includes(2)) return 'expand';
+  if (state.progress.gatesCompleted.includes(3)) return 'expand';
+  if (state.progress.gatesCompleted.includes(2)) return stage3Step(state);
   if (state.progress.gatesCompleted.includes(1)) return stage2Step(state);
   if (!hasLinkInto(state, 'sugar', isColony)) return 'connectSugar';
   if (!hasLinkInto(state, 'food', (m) => getDef(m).id === 'digester')) return 'feedDigester';
@@ -98,6 +110,27 @@ function stage2Step(state: WorldState): GuideStepId {
   const needsSink = Object.values(state.machines).some((m) => m.colony && getDef(m).ports.some((p) => p.direction === 'out' && !Object.values(state.links).some((l) => l.source === m.id && l.sourcePort === p.id)));
   if (needsSink) return 'byproducts';
   return 'stage2';
+}
+
+const linkedOut = (state: WorldState, id: string, port: string) => Object.values(state.links).some((l) => l.source === id && l.sourcePort === port);
+
+function stage3Step(state: WorldState): GuideStepId {
+  const basin = Object.values(state.machines).filter((m) => m.region === 'basin');
+  const fermenters = basin.filter((m) => m.defId === 'fermenter');
+  if (intakeSites(state, 'basin').length === 0 && !basin.some((m) => m.defId === 'collector')) {
+    return basin.some((m) => !m.fixed) || state.time - (state.progress.regionUnlockedAt.basin ?? state.time) > 45 ? 'basinCollector' : 'reachBasin';
+  }
+  if (fermenters.length === 0) {
+    return hasLinkInto(state, 'food', (m) => m.region === 'basin' && m.defId === 'digester') ? 'fermenter' : 'basinDigester';
+  }
+  if (!fermenters.some((f) => hasLinkFrom(state, f.id, 'fibreIn', 'in') && hasLinkFrom(state, f.id, 'waterIn', 'in'))) return 'fermenter';
+  if (!fermenters.every((f) => linkedOut(state, f.id, 'gasOut'))) return 'ventGas';
+  if (!fermenters.every((f) => linkedOut(state, f.id, 'scfaOut') && linkedOut(state, f.id, 'wasteOut'))) return 'scfaUptake';
+  return 'stage3';
+}
+
+function hasLinkFrom(state: WorldState, id: string, port: string, _dir: 'in'): boolean {
+  return Object.values(state.links).some((l) => l.target === id && l.targetPort === port);
 }
 
 export function guideStepDef(id: GuideStepId) {
@@ -144,10 +177,16 @@ export function runProgression(state: WorldState): void {
     if (state.time - vAt >= 8) say(state, 'villusArrival');
     when(state, 'waterWarning', state.time - vAt >= 30 && (intakeSites(state, 'villus').length === 0 || state.regions.villus.hydration < 45));
   }
+  // Fermentation basin (spec §8.3 Stage 3 line; pressure and leakage warnings).
+  const bAt = state.progress.regionUnlockedAt.basin;
+  if (bAt !== undefined && state.time - bAt >= 6) say(state, 'basinArrival');
+  when(state, 'fermenterLeaking', machines.some((m) => m.defId === 'fermenter' && m.status.code === 'blocked' && m.status.resource === 'gas'));
+  when(state, 'pressureHigh', REGION_IDS.some((id) => state.regions[id].unlocked && state.regions[id].pressure > 50));
+  when(state, 'ventSealed', machines.some((m) => m.defId === 'gasVent' && !m.settings.open && (m.buffers.gas ?? 0) > 0.5));
   // Event forecasts and results (spec §8.2 HUD + director).
   if (ev && ev.id !== 'firstMeal' && ev.phase === 'forecast') {
-    if (ev.id === 'breakfast') say(state, 'breakfastForecast');
-    else if (ev.id === 'waterBreak') say(state, 'waterBreakForecast');
+    const specific = `${ev.id}Forecast`;
+    if (DIRECTOR_LINES[specific]) say(state, specific);
     else say(state, 'eventForecast');
   }
   const last = state.host.results[state.host.results.length - 1];
@@ -164,7 +203,7 @@ export function runProgression(state: WorldState): void {
   // Stage gates: hold counters with a 1 s grace for harmless flicker (spec §11); idempotent.
   const gate = gateFor(state.stage);
   if (gate && !state.progress.gatesCompleted.includes(gate.stage)) {
-    const met = gate.conditions.every((c) => conditionValue(state, c) >= c.gte - 1e-9);
+    const met = gate.conditions.every((c) => conditionHolds(c, conditionValue(state, c)));
     const key = `gate-${gate.stage}`;
     const p = state.progress;
     if (met) {
@@ -193,8 +232,14 @@ function completeGate(state: WorldState, gate: StageGateDef): void {
     if (!state.progress.openGates.includes(opens.gate)) state.progress.openGates.push(opens.gate);
     if (opens.unlocks) unlockRegion(state, opens.unlocks);
   }
+  addStageSockets(state, state.stage);
+  // Stage 3 counts only SCFA produced from now on (spec §11 "in Stage 3 or later").
+  if (state.stage === 3 && state.progress.scfaBaseline === null) state.progress.scfaBaseline = state.ledger.produced.scfa ?? 0;
+  // The new stage's authored first event is timed from its region's opening, not a stale gap.
+  if (!state.host.event) state.host.scheduler.nextAt = null;
   if (gate.stage === 1) say(state, 'stage1Complete');
   if (gate.stage === 2) say(state, 'stage2Complete');
+  if (gate.stage === 3) say(state, 'stage3Complete');
 }
 
 /** Global health (spec §7.2): mean recovery over accessible regions. */

@@ -186,19 +186,36 @@ describe('splitter and merger (spec §6.2, §7.1 step 3)', () => {
     }
   });
 
-  it('a merger shares its output fairly between two busy inputs, and gives a quiet input’s share to the other', () => {
+  it('a merger shares its output fairly between two busy inputs by round-robin (stored pointer), and gives a quiet input’s share to the other', () => {
     const s = bare();
     const m = add(s, 'm', 'merger', [0, 0, 0], 'water');
     const a = add(s, 'a', 'vacuole', [3, 0, 0], 'water');
     const b = add(s, 'b', 'vacuole', [-3, 0, 0], 'water');
+    const sink = add(s, 'k', 'vacuole', [0, 0, 4], 'water');
     gift(s, a, 'store', 'water', 40);
     gift(s, b, 'store', 'water', 40);
-    gift(s, m, 'pass', 'water', 3.6); // room 0.4 per tick < 0.5 + 0.5 offered
+    gift(s, m, 'pass', 'water', 3.5); // room 0.5 per tick < 0.5 + 0.5 offered
     link(s, 'la', 'a', 'out', 'm', 'inA', 'water');
     link(s, 'lb', 'b', 'out', 'm', 'inB', 'water');
-    runTransfers(s);
-    expect(s.links.la!.flow).toBeCloseTo(0.8, 9);
-    expect(s.links.lb!.flow).toBeCloseTo(0.8, 9);
+    link(s, 'lo', 'm', 'out', 'k', 'in', 'water'); // drains 0.5 per tick, so contention every tick
+    expect(m.rr).toBe(0);
+    let ca = 0;
+    let cb = 0;
+    const pointers: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      runTransfers(s);
+      ca += s.links.la!.flow;
+      cb += s.links.lb!.flow;
+      pointers.push(m.rr);
+      // The pointer is canonical state: it survives a save/load round trip.
+      expect(JSON.parse(JSON.stringify(m)).rr).toBe(m.rr);
+    }
+    // Inlets alternate (the one at the pointer is served first), so over time they are equal.
+    expect(pointers).toEqual([1, 0, 1, 0, 1, 0, 1, 0]);
+    expect(ca).toBeCloseTo(cb, 9);
+    expect(ca).toBeGreaterThan(0);
+    void sink;
+    expect(checkInvariants(s).errors).toEqual([]);
     // Quiet input B: A takes all the room.
     const s2 = bare();
     const m2 = add(s2, 'm', 'merger', [0, 0, 0], 'water');
@@ -447,7 +464,7 @@ describe('event scheduler (spec §8.2)', () => {
     expect(a.seen).toEqual(b.seen);
     expect(a.seen.length).toBeGreaterThanOrEqual(6);
     // Authored first Stage 2 event, at unlock + 75 s.
-    expect(a.seen[0]).toEqual({ id: 'breakfast', at: SCHEDULER.firstGapAfterUnlock });
+    expect(a.seen[0]).toEqual({ id: 'breakfast', at: SCHEDULER.firstGapAfterUnlock[2] });
     // Only Stage ≤ 2 events, and the result of each arrives before the next forecast starts.
     for (const e of a.seen) expect(EVENTS[e.id]!.stage).toBeLessThanOrEqual(2);
     for (let i = 1; i < a.seen.length; i++) {

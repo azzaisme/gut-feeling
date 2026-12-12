@@ -25,7 +25,8 @@ export type StatusCode =
   | 'reserved'
   | 'dormant'
   | 'damaged'
-  | 'socket';
+  | 'socket'
+  | 'closed';
 
 /** What a machine did last tick, in the language of spec §13.2. */
 export interface MachineStatus {
@@ -45,7 +46,19 @@ export interface MachineSettings {
   ratio: number;
   /** Splitter: a blocked branch's share reroutes to the other branch (spec §6.2 overflow mode). */
   overflow: boolean;
+  /** Routing valve: manually open (true) or closed; gas vent: outlet open (true) or sealed. */
+  open: boolean;
+  /** Routing valve: output rate cap, units/s (0–2). */
+  rateCap: number;
+  /** Routing valve: its input link is served first on a shared source (spec §6.2 priority). */
+  priority: ValvePriority;
+  /** Routing valve: manual, or open only while its source pool holds above / below `threshold`. */
+  mode: ValveMode;
+  threshold: number;
 }
+
+export type ValvePriority = 'normal' | 'high';
+export type ValveMode = 'manual' | 'above' | 'below';
 
 export interface ColonyState {
   guild: string;
@@ -87,6 +100,14 @@ export interface MachineState {
   activity: number;
   /** Seconds the current status has persisted (diagnostics, teaching triggers). */
   statusFor: number;
+  /** Total seconds spent blocked (output full) — diagnostics "top bottlenecks" (spec §10). */
+  blockedTime: number;
+  /** Merger round-robin pointer: index of the input served first next contended tick (spec §7.1). */
+  rr: number;
+  /** Routing valve: whether it is passing flow this tick (manual / threshold evaluation). */
+  passing: boolean;
+  /** Blueprint stamp that grew this machine (for cancel-with-refund), or null. */
+  stamp: string | null;
   colony?: ColonyState;
 }
 
@@ -140,9 +161,14 @@ export interface RegionState {
   recovery: number;
   /** Recovery 5 s ago, for the trend arrow. */
   recoveryTrend: number;
+  /** The other components 5 s ago (diagnostics trend arrows). */
+  prev: { hydration: number; nutrients: number; barrier: number; pathogen: number; pressure: number };
   windows: RegionWindows;
-  /** Derived each tick for UI: F, W, a, s, m, V. */
-  derived: { F: number; W: number; a: number; s: number; m: number; V: number };
+  /**
+   * Derived each tick for UI/diagnostics: F, W, a, s, m, V (spec §7.2), and the pressure terms of
+   * this tick — gas leaked and vented (units/s), passive relief and host modifier (G/s).
+   */
+  derived: { F: number; W: number; a: number; s: number; m: number; V: number; leak: number; vent: number; relief: number; host: number };
 }
 
 /** Quantities below this are rounding residue (spec §7.1). */

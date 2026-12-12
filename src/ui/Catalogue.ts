@@ -2,6 +2,7 @@
  * Build catalogue (spec §13.1): categorised entries with cost, real recipe, ports, unlock stage and
  * tooltip text generated from the machine definitions (so tuning changes update the UI).
  */
+import { ENVIRONMENT } from '../data/balance';
 import { MACHINES, STAGE_UNLOCK_REASON, type MachineDef, type RecipeDef } from '../data/machines';
 import { SUITABILITY } from '../data/balance';
 import { REGIONS } from '../data/regions';
@@ -24,16 +25,20 @@ function res(r: ResourceId | 'config'): string {
 
 export function recipeText(def: MachineDef, recipe: RecipeDef): string {
   switch (recipe.kind) {
-    case 'convert':
-      return `${recipe.inputs.map((i) => `${i.rate}/s ${i.pool}`).join(' + ')} → ${recipe.outputs.map((o) => `${o.rate}/s ${o.pool}`).join(' + ')}`;
+    case 'convert': {
+      const name = (pool: string) => res(def.pools.find((p) => p.id === pool)?.resource ?? 'config');
+      return `${recipe.inputs.map((i) => `${name(i.pool)} ${i.rate}/s`).join(' + ')} → ${recipe.outputs.map((o) => `${name(o.pool)} ${o.rate}/s`).join(' + ')}`;
+    }
     case 'separate':
-      return `Complex Food ${recipe.rate}/s + Water ${recipe.sideInputs.map((s) => s.rate).join('+')}/s → its real sugar / amino / lipid / fibre content (1 unit in = 1 unit out)`;
+      return `Complex Food ${recipe.rate}/s + Water ${recipe.sideInputs.map((s) => s.rate).join('+')}/s → its real sugar / amino / lipid / fibre content (1 unit in = 1 unit out)${recipe.enzyme ? ` · with Enzyme ${recipe.enzyme.rate}/s: food ${recipe.enzyme.boostedRate}/s` : ''}`;
     case 'colony': {
       const by = (recipe.outputs ?? []).map((o) => ` + ${res(def.pools.find((p) => p.id === o.pool)?.resource ?? 'config')} ${o.rate}/s`).join('');
       return `${recipe.inputs.map((i) => `${res(def.pools.find((p) => p.id === i.pool)?.resource ?? 'config')} ${i.rate}/s`).join(' + ')} → ❀ Biomass ${recipe.biomass}/s${by} once vitality ≥ 45`;
     }
     case 'sink':
       return `Absorbs ${Object.entries(recipe.rates).map(([r, v]) => `${RESOURCES[r as ResourceId].label} ${v}/s`).join(', ')}`;
+    case 'vent':
+      return `Vents ${RESOURCES.gas.icon} Gas up to ${recipe.rate}/s into its bubble pool (safe, tracked); relieves ${ENVIRONMENT.pressurePassiveRelief} pressure/s while its outlet is clear`;
   }
 }
 

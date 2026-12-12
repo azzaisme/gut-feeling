@@ -13,7 +13,21 @@ export type GateCondition =
    * Distinct beneficial guilds (generalist / fibre / protein) that each have at least one fed
    * colony with vitality ≥ 55 and population ≥ 40, anywhere in the accessible world (spec §6.3).
    */
-  | { readonly metric: 'guildsViable'; readonly gte: number; readonly label: string };
+  | { readonly metric: 'guildsViable'; readonly gte: number; readonly label: string }
+  /** SCFA actually produced (ledger) since Stage 3 began — fermenters and fibre colonies (spec §11). */
+  | { readonly metric: 'scfaProduced'; readonly gte: number; readonly label: string }
+  /** A region's pressure G must stay strictly below `lt` (spec §11 Stage 3: pressure < 60). */
+  | { readonly metric: 'pressure'; readonly region: RegionId; readonly lt: number; readonly label: string };
+
+/** Target text for a condition: "35" for at-least goals, "< 60" for limits. */
+export function conditionTarget(c: GateCondition): string {
+  return 'lt' in c ? `< ${c.lt}` : String(c.gte);
+}
+
+/** Whether a gate condition holds for a measured value. */
+export function conditionHolds(c: GateCondition, value: number): boolean {
+  return 'lt' in c ? value < c.lt : value >= c.gte - 1e-9;
+}
 
 export interface StageGateDef {
   readonly stage: number;
@@ -48,13 +62,26 @@ export const STAGE_GATES: readonly StageGateDef[] = [
     reward: { ap: 3, stipend: 30 },
     payoff: 'The villi stand upright, the veins glow, and the basin gate opens.',
   },
+  {
+    stage: 3,
+    title: 'Stage 3 — Biological industry',
+    summary: 'Ferment fibre: produce 35 SCFA from Stage 3 on, and hold the basin’s pressure below 60 for 90 s.',
+    conditions: [
+      { metric: 'scfaProduced', gte: 35, label: 'SCFA produced' },
+      { metric: 'pressure', region: 'basin', lt: 60, label: 'Basin pressure' },
+    ],
+    holdSeconds: 90,
+    reward: { ap: 3, stipend: 30 },
+    payoff: 'The basin turns from stagnant tissue to a bubbling teal and amber ecosystem; the south gate opens.',
+  },
 ];
 
 /** Sealed gates opened by each stage gate (gates never relock). */
 export const GATE_OPENS: Readonly<Record<number, { readonly gate: string; readonly unlocks: RegionId | null }>> = {
   1: { gate: 'niche-outlet', unlocks: 'villus' },
-  // The basin itself arrives in M3: the villus east ring opens onto a short tunnel with a soft membrane.
-  2: { gate: 'villus-east', unlocks: null },
+  2: { gate: 'villus-east', unlocks: 'basin' },
+  // The distal colon arrives in M4: the basin's south ring opens onto a short tunnel with a soft membrane.
+  3: { gate: 'basin-south', unlocks: null },
 };
 
 /** Guided opening steps (spec §2 step 4–5). Each completes from observed network state. */
@@ -69,6 +96,13 @@ export type GuideStepId =
   | 'newGuild'
   | 'byproducts'
   | 'stage2'
+  | 'reachBasin'
+  | 'basinCollector'
+  | 'basinDigester'
+  | 'fermenter'
+  | 'ventGas'
+  | 'scfaUptake'
+  | 'stage3'
   | 'expand';
 
 export interface GuideStepDef {
@@ -88,5 +122,12 @@ export const GUIDE_STEPS: readonly GuideStepDef[] = [
   { id: 'newGuild', text: 'Grow a second guild: a protein breeding colony', hint: 'Protein guild: amino + a little sugar + water. Suitability is shown on the build ghost.' },
   { id: 'byproducts', text: 'Give the colony’s waste somewhere to go', hint: 'Waste → water recycler (clean water back) → residual to the villus waste drain.' },
   { id: 'stage2', text: 'Keep two guilds viable for 60 s', hint: 'Both colonies need steady feed and water. Keep the starter colony in the niche fed too.' },
-  { id: 'expand', text: 'Keep both regions thriving', hint: 'The basin gate is open but the basin is still forming. Buffer events with vacuoles meanwhile.' },
+  { id: 'reachBasin', text: 'Walk through the east ring into the fermentation basin', hint: 'East from the villus forest, through the open ring. The basin has its own collector site, rich in fibre.' },
+  { id: 'basinCollector', text: 'Grow a collector on the basin inflow socket', hint: 'Under the honey-coloured beam, east of the domed chamber.' },
+  { id: 'basinDigester', text: 'Digest the basin share: collector Food → a digester', hint: 'Half of the basin’s food is fibre. Water from the collector’s Water output.' },
+  { id: 'fermenter', text: 'Grow a fermenter and feed it Fibre and Water', hint: 'Fermenter: fibre 0.60 + water 0.12/s → SCFA, gas and waste. Its gas needs a safe route.' },
+  { id: 'ventGas', text: 'Give the fermenter’s gas a vent over a bubble pool', hint: 'Gas vents grow only over the bubble pools around the chamber. A full gas buffer leaks into the basin as pressure.' },
+  { id: 'scfaUptake', text: 'Route SCFA to the SCFA uptake socket and waste to a drain', hint: 'SCFA heals the barrier. Waste → the basin waste drain (or a recycler).' },
+  { id: 'stage3', text: 'Produce 35 SCFA and hold basin pressure below 60 for 90 s', hint: 'Keep the vents clear. Tab shows exactly what raises or relieves the pressure.' },
+  { id: 'expand', text: 'Keep all three regions thriving', hint: 'The south gate is open but the distal colon is still forming. Buffer events with vacuoles meanwhile.' },
 ];

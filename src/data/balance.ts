@@ -92,6 +92,14 @@ export const ENVIRONMENT = {
   barrierMucusRef: 0.25,
   barrierScfa: 0.16,
   barrierScfaRef: 0.2,
+  /**
+   * Tuning (M3): SCFA incorporation counts up to 2× its reference rate (spec: min(1, s/0.20)).
+   * At the spec cap the best healing a Stage 3 basin can get (+0.20/s) is outpaced by its pathogen
+   * drag once P > 67, so the basin would decline until Stage 4 tools arrive — a forced circular
+   * dependency that spec §7.3 forbids. With 2×, a fermenter feeding the SCFA socket (≥ 0.4/s) lifts
+   * the basin barrier past 65, where its residual patches start to decay.
+   */
+  barrierScfaMax: 2,
   barrierPathogen: 0.003,
   barrierPressure: 0.002,
   barrierPressureFree: 45,
@@ -105,6 +113,18 @@ export const ENVIRONMENT = {
    */
   sugarHealingWeight: 1,
   pressureDecay: 0.025,
+  /**
+   * Pressure G (spec §7.2): dG/dt = leak·gasLeak − vent·gasVent − decay·G + host − passiveRelief.
+   * Tuning (M3): the spec's coefficients (0.35 / 0.65) are scaled ×30 together (10.5 / 19.5). At the
+   * spec values the largest possible leak (one blocked fermenter, 0.15 gas/s) settles G at 2.1, so
+   * pressure could never threaten anything and the vent would be pointless. Scaled, one leaking
+   * fermenter settles at G ≈ 63 (just above the Stage 3 limit of 60), two drive it towards 100,
+   * and the leak : vent ratio stays exactly the spec's. Decay keeps the spec's 0.025/s.
+   */
+  pressureLeak: 10.5,
+  pressureVent: 19.5,
+  /** Passive relief while a vent with a clear outlet exists in the region (spec §7.2: .15/s). */
+  pressurePassiveRelief: 0.15,
   /** Recovery score weights R = wH·H + wN·N + wB·B + wP·(100−P) + wG·(100−G) + wV·V. */
   recovery: { h: 0.2, n: 0.2, b: 0.25, p: 0.2, g: 0.1, v: 0.05 },
   desertedCap: 55,
@@ -145,7 +165,10 @@ export const HOST = {
   siteMix: {
     niche: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
     villus: { sugar: 0.36, amino: 0.37, lipid: 0.1, fibre: 0.17 },
-    basin: { sugar: 0.25, amino: 0.15, lipid: 0.1, fibre: 0.5 },
+    // Basin (proximal colon): the most fibre of any site, so one fermenter runs from local supply at
+    // under half rate and the Fibre-rich meal fills it (spec §11 Stage 3). Tuning (M3): 0.5 fibre let
+    // the reference finish Stage 3 at 11.3 sim min, below the 12–22 min band.
+    basin: { sugar: 0.32, amino: 0.2, lipid: 0.16, fibre: 0.32 },
     distal: { sugar: 0.3, amino: 0.2, lipid: 0.15, fibre: 0.35 },
   } satisfies Record<string, Record<FoodComponent, number>>,
   /**
@@ -173,13 +196,17 @@ export const PROGRESSION = {
 
 /** Seeded event scheduler (spec §8.2). */
 export const SCHEDULER = {
-  /** First Stage 2 event starts its forecast this long after the villus forest opens. */
-  firstGapAfterUnlock: 75,
+  /**
+   * The authored first event of a stage starts its forecast this long after the stage's region
+   * opens (Stage 2: Breakfast 75 s after the villus opens; Stage 3: the Fibre-rich meal 150 s after
+   * the basin opens, enough to walk in and grow a fermenter before the pressure lesson).
+   */
+  firstGapAfterUnlock: { 2: 75, 3: 150 } as Readonly<Record<number, number>>,
   /** Quiet gap between one event's result and the next forecast (seeded uniform). */
   gapMin: 70,
   gapMax: 130,
   /** An event type may not repeat within this many previous events (relaxed if nothing else fits). */
   antiRepeat: 2,
   /** Authored first event of a stage, before weighted seeded selection takes over. */
-  authoredFirst: { 2: 'breakfast' } as Readonly<Record<number, string>>,
+  authoredFirst: { 2: 'breakfast', 3: 'fibreRich' } as Readonly<Record<number, string>>,
 } as const;

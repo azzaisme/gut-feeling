@@ -4,7 +4,7 @@
  * (lore snippets, tutorial reminders).
  */
 import { EVENTS } from '../data/events';
-import { STAGE_GATES } from '../data/objectives';
+import { STAGE_GATES, conditionTarget } from '../data/objectives';
 import { REGIONS } from '../data/regions';
 import { conditionValue, currentGuideStep, gateFor, guideStepDef } from '../sim/Progression';
 import { statusSentence } from './StatusText';
@@ -79,7 +79,7 @@ export class NeuralLog {
     }
     const gate = gateFor(s.stage);
     if (gate) {
-      const prog = gate.conditions.map((c) => `${c.label} ${conditionValue(s as WorldState, c).toFixed(0)}/${c.gte}`).join(' · ');
+      const prog = gate.conditions.map((c) => `${c.label} ${conditionValue(s as WorldState, c).toFixed(0)}${'lt' in c ? ' ' : '/'}${conditionTarget(c)}`).join(' · ');
       const hold = gate.holdSeconds > 0 ? ` · held ${(s.progress.holds[`gate-${gate.stage}`] ?? 0).toFixed(0)}/${gate.holdSeconds} s` : '';
       ol.append(el('li', {}, `▸ ${gate.title}: ${gate.summary} (${prog}${hold})`));
     }

@@ -5,6 +5,7 @@
  */
 import { ECONOMY, ENVIRONMENT, INTEGRITY, PATHOGENS, SIM } from '../data/balance';
 import { isFedViable } from './Colonies';
+import { activeModifiers } from './EventModifiers';
 import type { ColonyFeed, RecipeTickResult } from './Recipes';
 import { REGION_IDS, type RegionId, type RegionState } from './types';
 import type { WorldState } from './WorldState';
@@ -20,6 +21,7 @@ const clamp = (v: number, lo = 0, hi = 100) => (v < lo ? lo : v > hi ? hi : v);
 export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eventHydrationModifier = 0): void {
   const dt = SIM.dt;
   const E = ENVIRONMENT;
+  const mods = activeModifiers(state);
   const feedsByRegion = new Map<RegionId, ColonyFeed[]>();
   for (const f of recipes.colonies) {
     const list = feedsByRegion.get(f.machine.region);
@@ -60,22 +62,27 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eve
     const m = sum(w.mucus) / E.sinkWindowSeconds;
     const viable = feeds.filter((f) => f.machine.colony && isFedViable(f.machine.colony));
     const V = viable.length ? viable.reduce((t, f) => t + (f.machine.colony?.vitality ?? 0), 0) / viable.length : 0;
-    r.derived = { F, W, a, s, m, V };
+    // Pressure terms (spec §7.2): actual gas leaked / vented this tick as per-second rates.
+    const gas = recipes.gas?.get(id);
+    const leak = (gas?.leak ?? 0) / dt;
+    const vent = (gas?.vent ?? 0) / dt;
+    const relief = (gas?.clearVents ?? 0) > 0 ? E.pressurePassiveRelief : 0;
+    r.derived = { F, W, a, s, m, V, leak, vent, relief, host: mods.pressure };
 
     const H = r.hydration + ((E.hydrationBase + E.hydrationScale * W - r.hydration) * dt) / E.hydrationTau + eventHydrationModifier * dt;
     const N = r.nutrients + ((E.nutrientBase + E.nutrientScale * F + Math.min(E.nutrientAbsorbCap, E.nutrientAbsorbCap * a) - r.nutrients) * dt) / E.nutrientTau;
-    let dB = E.barrierBase + E.barrierMucus * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(1, s / E.barrierScfaRef) - E.barrierPathogen * r.pathogen - E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
+    let dB = E.barrierBase + E.barrierMucus * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(E.barrierScfaMax, s / E.barrierScfaRef) - E.barrierPathogen * r.pathogen - E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
     if (F > E.starterBonusFeed && r.pathogen < E.starterBonusPathogen) dB += E.starterBonus;
     const bCap = m > 0 ? 100 : E.barrierNaturalCap;
     let B = r.barrier + dB * dt;
     if (dB > 0 && B > bCap) B = Math.max(r.barrier, bCap);
-    const G = r.pressure + -E.pressureDecay * r.pressure * dt;
+    const G = r.pressure + (E.pressureLeak * leak - E.pressureVent * vent - E.pressureDecay * r.pressure + mods.pressure - relief) * dt;
     // Pathogen patches (spec §9.1 subset): growth vs barrier, passive and early decay.
     const starterViable = feeds.some((f) => f.machine.colony && f.machine.colony.guild === 'generalist' && !f.machine.colony.dormant && f.f > 0);
     let patchSum = 0;
     for (const p of state.patches) {
       if (p.region !== id) continue;
-      let d = PATHOGENS.growth * (1 - r.barrier / PATHOGENS.barrierRef) * (1 - p.strength / PATHOGENS.strengthRef);
+      let d = PATHOGENS.growth * (1 - r.barrier / PATHOGENS.barrierRef) * mods.pathogenGrowth * (1 - p.strength / PATHOGENS.strengthRef);
       if (r.barrier > PATHOGENS.passiveDecayBarrier) d -= PATHOGENS.passiveDecay;
       if (r.pathogen < PATHOGENS.earlyDecayBelowP && starterViable) d -= PATHOGENS.earlyDecay;
       p.strength = clamp(p.strength + d * dt);
@@ -85,14 +92,17 @@ export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eve
     const hasFedViable = viable.length > 0;
     let R = E.recovery.h * H + E.recovery.n * N + E.recovery.b * B + E.recovery.p * (100 - P) + E.recovery.g * (100 - G) + E.recovery.v * V;
     if (!hasFedViable) R = Math.min(R, E.desertedCap);
-    next[id] = { hydration: clamp(H), nutrients: clamp(N), barrier: clamp(B), pressure: clamp(G), pathogen: clamp(P), recovery: clamp(R), recoveryTrend: r.recoveryTrend };
+    next[id] = { hydration: clamp(H), nutrients: clamp(N), barrier: clamp(B), pressure: clamp(G), pathogen: clamp(P), recovery: clamp(R), recoveryTrend: r.recoveryTrend, prev: r.prev };
   }
   // Commit simultaneously.
   for (const id of REGION_IDS) {
     const n = next[id];
     if (!n) continue;
     const r = state.regions[id];
-    if (state.tick % 20 === 0) r.recoveryTrend = r.recovery;
+    if (state.tick % 20 === 0) {
+      r.recoveryTrend = r.recovery;
+      r.prev = { hydration: r.hydration, nutrients: r.nutrients, barrier: r.barrier, pathogen: r.pathogen, pressure: r.pressure };
+    }
     r.hydration = n.hydration;
     r.nutrients = n.nutrients;
     r.barrier = n.barrier;

@@ -37,5 +37,15 @@ export const DIRECTOR_LINES: Readonly<Record<string, DirectorLineDef>> = {
   waterBreakForecast: line('waterBreakForecast', 'The host is about to drink. Save some of that water for later.', 0, false, 60),
   eventBuffered: line('eventBuffered', 'Buffered. That is what a resilient system feels like.', 0, false, 30),
   eventStruggled: line('eventStruggled', 'That one hurt. Look at which region struggled — there is no penalty, only a lesson.', 0, false, 30),
-  stage2Complete: line('stage2Complete', 'Two communities, two regions, holding together. The villi are standing up. Something stirs beyond the east gate.'),
+  stage2Complete: line('stage2Complete', 'Two communities, two regions, holding together. The villi are standing up. The east gate is opening onto the basin.'),
+  // Stage 3 (spec §8.3): the line, plus a beacon on the gas vent pocket — never a modal tutorial.
+  basinArrival: line('basinArrival', 'The new community can break down fibre. We need a safe route for what it releases.'),
+  fermenterLeaking: line('fermenterLeaking', 'The fermenter’s gas has nowhere to go — it is leaking into the basin. Grow a vent over a bubble pool.', 4, false, 60),
+  pressureHigh: line('pressureHigh', 'Pressure is building in the basin. Open a vent, or slow the fermenters.', 5, false, 60),
+  ventSealed: line('ventSealed', 'That vent is sealed — gas is backing up behind it.', 4, false, 60),
+  pizzaNightForecast: line('pizzaNightForecast', 'A rich meal is coming — lots of sugar and fat. Make room before the digesters back up.', 0, false, 60),
+  fibreRichForecast: line('fibreRichForecast', 'A fibre-rich meal is coming. The fermenters will work hard — keep the vents clear.', 0, false, 60),
+  quietSleepForecast: line('quietSleepForecast', 'The host is getting sleepy. Supply will slow to a trickle for a while — reserves matter now.', 0, false, 60),
+  peristalticPulseForecast: line('peristalticPulseForecast', 'A peristaltic wave is coming. Links across the marked stretch will slow down for a moment.', 0, false, 60),
+  stage3Complete: line('stage3Complete', 'Listen to it bubble. The basin is alive again — and the pressure is ours to steer. The south gate is opening.'),
 };

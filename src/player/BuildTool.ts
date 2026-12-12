@@ -4,7 +4,7 @@
  */
 import { ECONOMY } from '../data/balance';
 import { machineDef } from '../data/machines';
-import { INFLOW_SITES } from '../data/world';
+import { GAS_POCKETS, INFLOW_SITES } from '../data/world';
 import { validatePlacement } from '../sim/Placement';
 import type { Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
@@ -45,6 +45,11 @@ export class BuildTool {
       // Collectors snap onto the nearest host inflow socket.
       for (const s of INFLOW_SITES) {
         if (Math.hypot(s.position[0] - point[0], s.position[2] - point[2]) < 3) pos = [s.position[0], s.position[1], s.position[2]];
+      }
+    } else if (def.placement === 'pocket') {
+      // Gas vents snap onto the nearest bubble pool.
+      for (const p of GAS_POCKETS) {
+        if (Math.hypot(p.position[0] - point[0], p.position[2] - point[2]) < 3) pos = [p.position[0], p.position[1], p.position[2]];
       }
     }
     // Snap the surface height to the pad / floor level the point lies on.

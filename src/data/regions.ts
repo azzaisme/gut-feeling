@@ -34,7 +34,13 @@ export const REGIONS: Readonly<Record<RegionId, RegionDef>> = {
     name: 'Fermentation Basin',
     stage: 3,
     initial: { hydration: 50, nutrients: 30, barrier: 40, pathogen: 30, pressure: 25 },
-    patches: [],
+    // Three residual patches in the stagnant basin (strength sum / 2 = 30 = table P). Growth/decay
+    // only in M3 (spec §9.1); spread, defence and immune orders arrive with Stage 4.
+    patches: [
+      { id: 'basin-p1', kind: 'opportunist', position: [103.5, 0, 10], strength: 22 },
+      { id: 'basin-p2', kind: 'biofilm', position: [133, 0, 20.5], strength: 20 },
+      { id: 'basin-p3', kind: 'filament', position: [105, 0, -13.5], strength: 18 },
+    ],
   },
   distal: {
     id: 'distal',

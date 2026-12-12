@@ -1,7 +1,7 @@
 /**
  * Machine, fitting and tissue-socket definitions (spec §6.2, §7.3, §18.2). All rates are units per
  * second at 100 % operational health; capacities are units. Ports, pools and recipes are explicit
- * data — nothing is inferred from meshes. Only Stage 1 content exists in M1.
+ * data — nothing is inferred from meshes. Stages 1–3 are defined (M3).
  */
 import type { ResourceId, Vec3 } from '../sim/types';
 
@@ -37,7 +37,20 @@ export type RecipeDef =
    * Digestion: consume `rate` food/s (+ side inputs) and emit each component of the actual food
    * composition into the pool named after it. Total output equals food consumed.
    */
-  | { readonly kind: 'separate'; readonly id: string; readonly foodPool: string; readonly rate: number; readonly sideInputs: readonly RecipeIO[] }
+  | {
+      readonly kind: 'separate';
+      readonly id: string;
+      readonly foodPool: string;
+      readonly rate: number;
+      readonly sideInputs: readonly RecipeIO[];
+      /**
+       * Optional enzyme input (spec §6.2 digester: "optional enzyme 0.08/s raises food throughput to
+       * 1.8/s"). The share of a full enzyme dose available this tick, e ∈ [0,1], raises the food
+       * rate to `rate + e·(boostedRate − rate)`; enzyme is consumed at `rate` per second of batch.
+       * Side inputs (water) scale with the food actually digested, so no yield is duplicated.
+       */
+      readonly enzyme?: { readonly pool: string; readonly rate: number; readonly boostedRate: number };
+    }
   /**
    * Colony metabolism: inputs → Biomass currency (and growth handled by Colonies), plus optional
    * real by-products (SCFA, waste) that need a legal sink. The input whose pool holds water is the
@@ -45,7 +58,13 @@ export type RecipeDef =
    */
   | { readonly kind: 'colony'; readonly id: string; readonly inputs: readonly RecipeIO[]; readonly outputs?: readonly RecipeIO[]; readonly biomass: number }
   /** Explicit sink (tissue uptake, overflow, drain): removes real resource at a per-resource rate. */
-  | { readonly kind: 'sink'; readonly id: string; readonly pool: string; readonly rates: Readonly<Partial<Record<ResourceId, number>>>; readonly sinkKind: SinkKind };
+  | { readonly kind: 'sink'; readonly id: string; readonly pool: string; readonly rates: Readonly<Partial<Record<ResourceId, number>>>; readonly sinkKind: SinkKind }
+  /**
+   * Gas vent (spec §6.2, §7.2): draws real gas from its buffer at `rate` while its outlet is clear
+   * (mature, not sealed, not dormant) and releases it into its safe pocket. Vented gas is an
+   * explicit, tracked sink (`vent:gas`).
+   */
+  | { readonly kind: 'vent'; readonly id: string; readonly pool: string; readonly rate: number };
 
 export type SinkKind = 'uptake' | 'absorption' | 'overflow' | 'drain';
 
@@ -80,8 +99,8 @@ export interface MachineDef {
   readonly configurable?: readonly ResourceId[];
   /** Storage with a player-set reserve threshold (units kept back from outgoing links). */
   readonly reserve?: { readonly pool: string; readonly max: number };
-  /** Where it can be grown: build pads, or only on a host inflow socket. */
-  readonly placement: 'pad' | 'inflow' | 'fixed';
+  /** Where it can be grown: build pads, only on a host inflow socket, or only on a gas pocket. */
+  readonly placement: 'pad' | 'inflow' | 'pocket' | 'fixed';
   /** Player can build it from the catalogue. Fixed tissue sockets are not buildable. */
   readonly buildable: boolean;
   readonly colony?: { readonly guild: GuildId; readonly mixedPool?: string };
@@ -97,6 +116,19 @@ export interface MachineDef {
   readonly family?: string;
   /** Host intake site: receives authored pulses (collector). */
   readonly hostIntake?: { readonly foodPool: string; readonly waterPool: string };
+  /**
+   * Regional gas leakage (spec §6.2, §7.2): when this gas pool is full the machine is blocked; at
+   * most `rate` gas/s then leaks from the actual buffer into the region as pressure.
+   */
+  readonly gasLeak?: { readonly pool: string; readonly rate: number };
+  /**
+   * Routing valve (spec §6.2): its output link is capped at settings.rateCap (0–`maxRate`/s),
+   * paused while closed (manual) or while the threshold rule says closed, and its input link can
+   * claim priority on a shared source.
+   */
+  readonly valve?: { readonly maxRate: number; readonly thresholdMax: number };
+  /** Gas vent: can be sealed in the inspector (outlet blocked) — spec §7.2 "outlet clear". */
+  readonly sealable?: boolean;
 }
 
 export type GuildId = 'generalist' | 'fibre' | 'protein' | 'defensive';
@@ -105,7 +137,7 @@ const STAGE1_BUFFER = 12;
 const BUFFER = 12;
 
 /** Resources a utility fitting (relay, distributor, splitter, merger, vacuole) can carry. */
-const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa'];
+const TRANSPORTABLE: readonly ResourceId[] = ['food', 'sugar', 'amino', 'lipid', 'fibre', 'water', 'waste', 'residualWaste', 'scfa', 'enzyme', 'gas'];
 
 export const MACHINES: Readonly<Record<string, MachineDef>> = {
   collector: {
@@ -142,7 +174,7 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     height: 2.2,
     category: 'Processing',
     modelKey: 'digester',
-    description: 'A segmented stomach-pod. Splits each unit of Complex Food into its real sugar, amino, lipid and fibre content. Needs a little water. Stops if any output lobe is full.',
+    description: 'A segmented stomach-pod. Splits each unit of Complex Food into its real sugar, amino, lipid and fibre content. Needs a little water. Stops if any output lobe is full. From Stage 3 an optional Enzyme input (0.08/s) raises food throughput from 1.2 to 1.8/s.',
     pools: [
       { id: 'food', resource: 'food', capacity: STAGE1_BUFFER },
       { id: 'water', resource: 'water', capacity: STAGE1_BUFFER },
@@ -150,16 +182,18 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
       { id: 'amino', resource: 'amino', capacity: STAGE1_BUFFER },
       { id: 'lipid', resource: 'lipid', capacity: STAGE1_BUFFER },
       { id: 'fibre', resource: 'fibre', capacity: STAGE1_BUFFER },
+      { id: 'enzyme', resource: 'enzyme', capacity: STAGE1_BUFFER },
     ],
     ports: [
       { id: 'foodIn', label: 'Food in', direction: 'in', resource: 'food', pool: 'food', maxRate: 2, localPosition: [0, 0.7, -1.35] },
+      { id: 'enzymeIn', label: 'Enzyme in (optional)', direction: 'in', resource: 'enzyme', pool: 'enzyme', maxRate: 2, localPosition: [1.1, 0.5, -1.0] },
       { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [-1.1, 0.5, -1.0] },
       { id: 'sugarOut', label: 'Sugar out', direction: 'out', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [1.6, 0.6, 0.3] },
       { id: 'aminoOut', label: 'Amino out', direction: 'out', resource: 'amino', pool: 'amino', maxRate: 2, localPosition: [0.8, 0.5, 1.3] },
       { id: 'lipidOut', label: 'Lipid out', direction: 'out', resource: 'lipid', pool: 'lipid', maxRate: 2, localPosition: [-0.4, 0.5, 1.35] },
       { id: 'fibreOut', label: 'Fibre out', direction: 'out', resource: 'fibre', pool: 'fibre', maxRate: 2, localPosition: [-1.6, 0.6, 0.3] },
     ],
-    recipes: [{ kind: 'separate', id: 'digest', foodPool: 'food', rate: 1.2, sideInputs: [{ pool: 'water', rate: 0.05 }] }],
+    recipes: [{ kind: 'separate', id: 'digest', foodPool: 'food', rate: 1.2, sideInputs: [{ pool: 'water', rate: 0.05 }], enzyme: { pool: 'enzyme', rate: 0.08, boostedRate: 1.8 } }],
     placement: 'pad',
     buildable: true,
   },
@@ -424,6 +458,104 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     buildable: true,
     colony: { guild: 'protein' },
   },
+  // ---- Stage 3 (spec §6.2, §7.2, §12.2): fermentation, enzymes, pressure relief, flow control ----
+  fermenter: {
+    id: 'fermenter',
+    name: 'Fermenter',
+    stage: 3,
+    cost: 15,
+    maturationSeconds: 4,
+    footprint: [3, 3],
+    height: 3,
+    category: 'Processing',
+    modelKey: 'fermenter',
+    description: 'A bell-shaped bubble chamber that ferments fibre. Fibre 0.60 + Water 0.12/s → SCFA 0.36 + Gas 0.18 + Waste 0.18/s. Give the gas a vent: a full gas buffer pauses the fermenter and leaks up to 0.15 gas/s into the region as pressure.',
+    pools: [
+      { id: 'fibre', resource: 'fibre', capacity: BUFFER },
+      { id: 'water', resource: 'water', capacity: BUFFER },
+      { id: 'scfa', resource: 'scfa', capacity: BUFFER },
+      { id: 'gas', resource: 'gas', capacity: BUFFER },
+      { id: 'waste', resource: 'waste', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'fibreIn', label: 'Fibre in', direction: 'in', resource: 'fibre', pool: 'fibre', maxRate: 2, localPosition: [-1.2, 0.45, -1.3] },
+      { id: 'waterIn', label: 'Water in', direction: 'in', resource: 'water', pool: 'water', maxRate: 2, localPosition: [1.2, 0.45, -1.3] },
+      { id: 'scfaOut', label: 'SCFA out (liquid)', direction: 'out', resource: 'scfa', pool: 'scfa', maxRate: 2, localPosition: [-1.6, 0.55, 0.6] },
+      { id: 'gasOut', label: 'Gas out', direction: 'out', resource: 'gas', pool: 'gas', maxRate: 2, localPosition: [0, 2.75, 0.55] },
+      { id: 'wasteOut', label: 'Waste out', direction: 'out', resource: 'waste', pool: 'waste', maxRate: 2, localPosition: [1.6, 0.4, 0.6] },
+    ],
+    recipes: [{ kind: 'convert', id: 'ferment', inputs: [{ pool: 'fibre', rate: 0.6 }, { pool: 'water', rate: 0.12 }], outputs: [{ pool: 'scfa', rate: 0.36 }, { pool: 'gas', rate: 0.18 }, { pool: 'waste', rate: 0.18 }] }],
+    placement: 'pad',
+    buildable: true,
+    gasLeak: { pool: 'gas', rate: 0.15 },
+  },
+  enzymeGland: {
+    id: 'enzymeGland',
+    name: 'Enzyme Gland',
+    stage: 3,
+    cost: 10,
+    maturationSeconds: 3.5,
+    footprint: [2.5, 2.5],
+    height: 2,
+    category: 'Processing',
+    modelKey: 'enzymeGland',
+    description: 'A violet vesicle organ with rippling secretory pods. Amino 0.25 + Sugar 0.10/s → Enzyme 0.20 + Waste 0.15/s. Enzymes speed a digester up to 1.8 food/s and later charge immune beacons.',
+    pools: [
+      { id: 'amino', resource: 'amino', capacity: BUFFER },
+      { id: 'sugar', resource: 'sugar', capacity: BUFFER },
+      { id: 'enzyme', resource: 'enzyme', capacity: BUFFER },
+      { id: 'waste', resource: 'waste', capacity: BUFFER },
+    ],
+    ports: [
+      { id: 'aminoIn', label: 'Amino in', direction: 'in', resource: 'amino', pool: 'amino', maxRate: 2, localPosition: [-1.15, 0.35, -0.6] },
+      { id: 'sugarIn', label: 'Sugar in', direction: 'in', resource: 'sugar', pool: 'sugar', maxRate: 2, localPosition: [1.15, 0.35, -0.6] },
+      { id: 'enzymeOut', label: 'Enzyme out', direction: 'out', resource: 'enzyme', pool: 'enzyme', maxRate: 2, localPosition: [0, 0.5, 1.25] },
+      { id: 'wasteOut', label: 'Waste out', direction: 'out', resource: 'waste', pool: 'waste', maxRate: 2, localPosition: [1.15, 0.3, 0.7] },
+    ],
+    recipes: [{ kind: 'convert', id: 'secrete', inputs: [{ pool: 'amino', rate: 0.25 }, { pool: 'sugar', rate: 0.1 }], outputs: [{ pool: 'enzyme', rate: 0.2 }, { pool: 'waste', rate: 0.15 }] }],
+    placement: 'pad',
+    buildable: true,
+  },
+  gasVent: {
+    id: 'gasVent',
+    name: 'Gas Vent',
+    stage: 3,
+    cost: 6,
+    maturationSeconds: 2.5,
+    footprint: [1.8, 1.8],
+    height: 2.6,
+    category: 'Processing',
+    modelKey: 'gasVent',
+    description: 'A fluted breathing chimney that grows only over a bubble pool (gas pocket). Draws up to 1 gas/s from its buffer and lets it escape safely — vented gas never becomes pressure. While its outlet is clear it also relieves 0.15 pressure/s in its region. Seal it in the inspector to block the outlet.',
+    pools: [{ id: 'gas', resource: 'gas', capacity: 6 }],
+    ports: [{ id: 'gasIn', label: 'Gas in', direction: 'in', resource: 'gas', pool: 'gas', maxRate: 2, localPosition: [0, 0.4, -1.0] }],
+    recipes: [{ kind: 'vent', id: 'vent', pool: 'gas', rate: 1 }],
+    placement: 'pocket',
+    buildable: true,
+    sealable: true,
+  },
+  routingValve: {
+    id: 'routingValve',
+    name: 'Routing Valve',
+    stage: 3,
+    cost: 5,
+    maturationSeconds: 1.5,
+    footprint: [1.4, 1.4],
+    height: 1.2,
+    category: 'Automation',
+    modelKey: 'routingValve',
+    description: 'A pinching muscular sphincter: one input, one output, any single resource. Caps its output at 0–2/s, can be opened or closed by hand, can claim priority on a shared source, and in threshold mode opens only while its source holds more (or less) than a set amount.',
+    pools: [{ id: 'pass', resource: 'config', capacity: 4 }],
+    ports: [
+      { id: 'in', label: 'In', direction: 'in', resource: 'config', pool: 'pass', maxRate: 2, localPosition: [0, 0.45, -0.7] },
+      { id: 'out', label: 'Out', direction: 'out', resource: 'config', pool: 'pass', maxRate: 2, localPosition: [0, 0.45, 0.7] },
+    ],
+    recipes: [],
+    configurable: TRANSPORTABLE,
+    placement: 'pad',
+    buildable: true,
+    valve: { maxRate: 2, thresholdMax: 100 },
+  },
   // ---- Fixed tissue sockets (spec §7.3, §18.2): free, not buildable, not demolishable ----
   uptakeSocket: {
     id: 'uptakeSocket',
@@ -478,6 +610,23 @@ export const MACHINES: Readonly<Record<string, MachineDef>> = {
     placement: 'fixed',
     buildable: false,
   },
+  scfaSocket: {
+    id: 'scfaSocket',
+    name: 'SCFA Uptake Socket',
+    stage: 3,
+    cost: 0,
+    maturationSeconds: 0,
+    footprint: [1.6, 1.6],
+    height: 0.6,
+    category: 'Tissue',
+    modelKey: 'scfaSocket',
+    description: 'Host tissue that incorporates short-chain fatty acids (0.40/s). SCFA heals the barrier (spec §7.2 term s): the main way to recover a damaged basin.',
+    pools: [{ id: 'in', resource: 'scfa', capacity: 4 }],
+    ports: [{ id: 'in', label: 'SCFA in', direction: 'in', resource: 'scfa', pool: 'in', maxRate: 2, localPosition: [0, 0.35, -0.8] }],
+    recipes: [{ kind: 'sink', id: 'incorporate', pool: 'in', rates: { scfa: 0.4 }, sinkKind: 'uptake' }],
+    placement: 'fixed',
+    buildable: false,
+  },
   waterSeep: {
     id: 'waterSeep',
     name: 'Tissue Seep',
@@ -515,14 +664,24 @@ export const STAGE1_HOTBAR: readonly string[] = ['relay', 'distributor', 'vacuol
 /** Structures dropped into empty quick slots when a stage unlocks (the catalogue lists the rest). */
 export const STAGE_HOTBAR_ADDITIONS: Readonly<Record<number, readonly string[]>> = {
   2: ['proteinColony', 'waterRecycler', 'splitter', 'merger', 'absorptionNode', 'fibreColony', 'generalistColony'],
+  3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland'],
+};
+
+/**
+ * Full hotbar layout offered when a stage unlocks, used only while the player has never assigned a
+ * slot by hand (otherwise new structures only fill empty slots). Stage 3 puts the fermentation
+ * chain on 1–4 and keeps the most-used earlier structures.
+ */
+export const STAGE_HOTBAR_LAYOUT: Readonly<Record<number, readonly string[]>> = {
+  3: ['fermenter', 'gasVent', 'routingValve', 'enzymeGland', 'digester', 'collector', 'vacuole', 'splitter'],
 };
 
 /** Why a locked catalogue entry is locked (spec §13.1 "locked icons explain stage"). */
 export const STAGE_UNLOCK_REASON: Readonly<Record<number, string>> = {
   1: 'Available from the start',
   2: 'Unlocks with the villus forest — complete Stage 1 (deliver 25 Sugar, colony vitality 60)',
-  3: 'Unlocks with the fermentation basin — complete Stage 2 (two guilds viable for 60 s); the basin arrives in a later build',
-  4: 'Unlocks at Stage 4 (distal colon) — not in this build yet',
+  3: 'Unlocks with the fermentation basin — complete Stage 2 (two guilds viable for 60 s)',
+  4: 'Unlocks at Stage 4 (distal colon) — complete Stage 3; the distal colon arrives in a later build',
   5: 'Unlocks at Stage 5 — not in this build yet',
   6: 'Unlocks at Stage 6 — not in this build yet',
 };

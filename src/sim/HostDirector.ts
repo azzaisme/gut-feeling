@@ -12,7 +12,8 @@
  */
 import { ECONOMY, HOST, SCHEDULER, SIM } from '../data/balance';
 import { EVENTS, OPENING, type HostEventDef } from '../data/events';
-import { INFLOW_SITES } from '../data/world';
+import { INFLOW_SITES, PERISTALTIC_BANDS } from '../data/world';
+import { activeModifiers } from './EventModifiers';
 import { REGIONS } from '../data/regions';
 import { earnBiomass, recordSink, recordSource } from './ResourceLedger';
 import { foodFromMix, getDef, put, room } from './Pools';
@@ -93,7 +94,9 @@ function deliverToCollectors(state: WorldState, region: RegionId, food: number, 
 function deliverQuiet(state: WorldState, region: RegionId): void {
   const dt = SIM.dt;
   const q = quietSupply(state.stage);
-  let water = q.water * dt;
+  // Event supply multipliers (Quiet sleep: food ×.35, water ×.65) apply to the whole site share.
+  const mods = activeModifiers(state);
+  let water = q.water * mods.quietWater * dt;
   const seeps = seepsIn(state, region);
   if (seeps.length > 0) {
     const share = Math.min(water, HOST.seepWater * dt);
@@ -108,14 +111,31 @@ function deliverQuiet(state: WorldState, region: RegionId): void {
       if (per - fit > 1e-9) recordSink(state, 'spill', 'water', per - fit, null);
     }
   }
-  deliverToCollectors(state, region, q.food * dt, water, siteMix(region));
+  deliverToCollectors(state, region, q.food * mods.quietFood * dt, water, siteMix(region));
+}
+
+/** Peristaltic band an event would mark: the accessible band holding the most links (stable). */
+export function pickBand(state: WorldState): string | null {
+  let best: string | null = null;
+  let bestN = -1;
+  for (const b of PERISTALTIC_BANDS) {
+    if (!state.regions[b.region].unlocked) continue;
+    let n = 0;
+    for (const l of Object.values(state.links)) if (state.machines[l.source]?.region === b.region) n++;
+    if (n > bestN) {
+      best = b.id;
+      bestN = n;
+    }
+  }
+  return best;
 }
 
 /** Starts the forecast of an event; refuses while another event runs (majors never overlap). */
 export function scheduleEvent(state: WorldState, id: string): boolean {
   const def = EVENTS[id];
   if (!def || state.host.event) return false;
-  state.host.event = { id, phase: 'forecast', remaining: def.forecastSeconds, deliveredFood: 0, deliveredWater: 0, spilledFood: 0, startedAt: state.time };
+  const target = def.modifiers?.linkThrottle !== undefined ? pickBand(state) : null;
+  state.host.event = { id, phase: 'forecast', remaining: def.forecastSeconds, deliveredFood: 0, deliveredWater: 0, spilledFood: 0, startedAt: state.time, target };
   return true;
 }
 
@@ -180,6 +200,27 @@ export function evaluateEvent(state: WorldState, def: HostEventDef, spilledFood:
         : !spillOk
           ? `collectors overflowed: ${spillText}`
           : 'no colony was fed at the end';
+    return { ok, struggled, detail };
+  }
+  if (s.kind === 'coloniesFed' || s.kind === 'pressureHeld') {
+    const colonyRegions = regions.filter((r) => hasColonyIn(state, r));
+    for (const r of colonyRegions) {
+      const tooHigh = s.kind === 'pressureHeld' && state.regions[r].pressure >= s.maxPressure;
+      if (!fedColonyIn(state, r) || tooHigh) struggled.push(r);
+    }
+    // Pressure counts in every accessible region, colonies or not (an empty basin can still bloat).
+    if (s.kind === 'pressureHeld') for (const r of regions) if (!struggled.includes(r) && state.regions[r].pressure >= s.maxPressure) struggled.push(r);
+    const spillOk = s.kind !== 'pressureHeld' || deliveredFood <= 0 || spilledFood <= s.spillLimit * deliveredFood + 1e-9;
+    const ok = struggled.length === 0 && spillOk && colonyRegions.length > 0;
+    const press = regions.filter((r) => state.regions[r].pressure > 15).map((r) => `${regionName(r)} G ${Math.round(state.regions[r].pressure)}`).join(', ');
+    const pText = s.kind === 'pressureHeld' ? (press ? ` · pressure ${press}` : ' · pressure low everywhere') : '';
+    const detail = ok
+      ? `${listNames(colonyRegions)} kept colonies fed${pText}`
+      : struggled.length
+        ? `${listNames(struggled)} ${s.kind === 'pressureHeld' ? 'went hungry or over pressure' : 'ran out of feed'}${pText}`
+        : !spillOk
+          ? `collectors overflowed: ${spilledFood.toFixed(1)} of ${deliveredFood.toFixed(0)} food spilled`
+          : 'no colonies to keep fed';
     return { ok, struggled, detail };
   }
   for (const r of regions) {
@@ -279,8 +320,11 @@ function runScheduler(state: WorldState, rng: Random): void {
   if (state.stage < 2) return;
   if (sch.nextAt === null) {
     const authoredPending = !!SCHEDULER.authoredFirst[state.stage] && !sch.authoredDone.includes(state.stage);
-    const since = state.progress.regionUnlockedAt.villus ?? state.time;
-    sch.nextAt = authoredPending && sch.history.length === 0 ? Math.max(state.time, since + SCHEDULER.firstGapAfterUnlock) : state.time + rng.range(SCHEDULER.gapMin, SCHEDULER.gapMax);
+    // The authored first event of a stage is timed from when that stage's region opened.
+    const region = REGION_IDS.find((r) => REGIONS[r].stage === state.stage);
+    const since = (region && state.progress.regionUnlockedAt[region]) ?? state.time;
+    const gap = SCHEDULER.firstGapAfterUnlock[state.stage];
+    sch.nextAt = authoredPending && gap !== undefined ? Math.max(state.time, since + gap) : state.time + rng.range(SCHEDULER.gapMin, SCHEDULER.gapMax);
     return;
   }
   if (state.time + 1e-9 < sch.nextAt) return;

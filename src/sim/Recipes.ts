@@ -32,6 +32,13 @@ export interface RecipeTickResult {
   colonies: ColonyFeed[];
   /** Per region: host absorption, healing (sugar/SCFA) and mucus amounts this tick. */
   absorbed: Map<string, { absorb: number; heal: number; mucus: number }>;
+  /** Per region: gas leaked into the region and vented safely this tick (units), clear vents. */
+  gas: Map<string, { leak: number; vent: number; clearVents: number }>;
+}
+
+/** A vent's outlet is clear when it is grown, not sealed and not dormant (spec §7.2). */
+export function ventOutletClear(m: MachineState): boolean {
+  return m.maturation >= 1 && m.settings.open && operationalMultiplier(m) > 0;
 }
 
 /** Operational multiplier (spec §7.2): 0.4 + 0.6·integrity/100; below 20 integrity dormant (0). */
@@ -71,6 +78,12 @@ export function colonyRecipeChoice(m: MachineState, def: MachineDef, recipe: Ext
   return { alternate: false, inputs: recipe.inputs };
 }
 
+function gasBucket(res: RecipeTickResult, region: string) {
+  let b = res.gas.get(region);
+  if (!b) res.gas.set(region, (b = { leak: 0, vent: 0, clearVents: 0 }));
+  return b;
+}
+
 function regionBucket(res: RecipeTickResult, region: string) {
   let b = res.absorbed.get(region);
   if (!b) res.absorbed.set(region, (b = { absorb: 0, heal: 0, mucus: 0 }));
@@ -79,7 +92,7 @@ function regionBucket(res: RecipeTickResult, region: string) {
 
 export function runRecipes(state: WorldState): RecipeTickResult {
   const dt = SIM.dt;
-  const result: RecipeTickResult = { colonies: [], absorbed: new Map() };
+  const result: RecipeTickResult = { colonies: [], absorbed: new Map(), gas: new Map() };
   for (const m of Object.values(state.machines)) {
     const def = getDef(m);
     if (m.maturation < 1) {
@@ -90,11 +103,30 @@ export function runRecipes(state: WorldState): RecipeTickResult {
     const op = def.placement === 'fixed' ? 1 : operationalMultiplier(m);
     if (def.recipes.length === 0) {
       transportStatus(state, m, def);
-      continue;
+    } else {
+      for (const recipe of def.recipes) runRecipe(state, m, def, recipe, op, dt, result);
     }
-    for (const recipe of def.recipes) runRecipe(state, m, def, recipe, op, dt, result);
+    if (def.gasLeak) leakGas(state, m, def.gasLeak, dt, result);
+    if (m.status.code === 'blocked') m.blockedTime += dt;
   }
   return result;
+}
+
+/**
+ * Regional leakage (spec §6.2, §7.2): a machine whose gas buffer is full (so its recipe is
+ * blocked) leaks at most `rate` gas/s from that actual buffer into its region. The leaked gas is a
+ * tracked sink (`leak:gas`) and becomes pressure; it frees room, so the machine keeps working at
+ * a reduced rate instead of creating gas from nothing.
+ */
+function leakGas(state: WorldState, m: MachineState, leak: { pool: string; rate: number }, dt: number, result: RecipeTickResult): void {
+  const def = getDef(m);
+  const have = amount(m, leak.pool);
+  if (have < capacity(def, leak.pool) - 1e-6) return;
+  const q = Math.min(have, leak.rate * dt);
+  if (q <= 0) return;
+  take(m, leak.pool, q);
+  recordSink(state, 'leak', 'gas', q, null);
+  gasBucket(result, m.region).leak += q;
 }
 
 function transportStatus(state: WorldState, m: MachineState, def: MachineDef): void {
@@ -105,6 +137,7 @@ function transportStatus(state: WorldState, m: MachineState, def: MachineDef): v
     const food = amount(m, def.hostIntake.foodPool);
     if (food >= capacity(def, def.hostIntake.foodPool) - 1e-6 && state.host.spilling) return setStatus(m, 'blocked', 'food', def.hostIntake.foodPool);
   }
+  if (def.valve && !m.passing) return setStatus(m, 'closed', m.settings.resource, 'pass');
   if (def.reserve) {
     const amt = amount(m, def.reserve.pool);
     if (m.settings.reserve > 0 && amt > 0 && amt <= m.settings.reserve + 1e-9) return setStatus(m, 'reserved', m.settings.resource, def.reserve.pool);
@@ -138,6 +171,26 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
           }
         }
       }
+      return;
+    }
+    case 'vent': {
+      const have = amount(m, recipe.pool);
+      const clear = ventOutletClear(m);
+      if (clear) gasBucket(result, m.region).clearVents += 1;
+      if (!clear) {
+        m.activity = 0;
+        if (op === 0) setStatus(m, 'damaged', null, null);
+        else setStatus(m, 'blocked', 'gas', recipe.pool);
+        return;
+      }
+      const q = Math.min(have, recipe.rate * dt * op);
+      m.activity = q / (recipe.rate * dt);
+      if (q > 0) {
+        take(m, recipe.pool, q);
+        recordSink(state, 'vent', 'gas', q, null);
+        gasBucket(result, m.region).vent += q;
+        setStatus(m, 'working', null, null);
+      } else setStatus(m, 'waiting', 'gas', recipe.pool);
       return;
     }
     case 'convert': {
@@ -181,7 +234,13 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
     case 'separate': {
       const led = m.food[recipe.foodPool];
       const foodHave = amount(m, recipe.foodPool);
-      const nominal = recipe.rate * dt;
+      // Optional enzyme boost (spec §6.2): e = share of a full enzyme dose available this tick.
+      const enz = recipe.enzyme;
+      const e = enz ? Math.max(0, Math.min(1, amount(m, enz.pool) / (enz.rate * dt))) : 0;
+      const rate = enz ? recipe.rate + e * (enz.boostedRate - recipe.rate) : recipe.rate;
+      const nominal = rate * dt;
+      // Side inputs (water) are per unit of food: they scale with the boosted food rate.
+      const sideScale = rate / recipe.rate;
       let f = op;
       let limit: { code: StatusCode; res: ResourceId | null; pool: string } | null = null;
       const inRatio = foodHave / nominal;
@@ -190,7 +249,7 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
         limit = { code: 'waiting', res: 'food', pool: recipe.foodPool };
       }
       for (const io of recipe.sideInputs) {
-        const ratio = amount(m, io.pool) / (io.rate * dt);
+        const ratio = amount(m, io.pool) / (io.rate * sideScale * dt);
         if (ratio < f) {
           f = ratio;
           limit = { code: 'waiting', res: poolResource(m, poolDef(def, io.pool)), pool: io.pool };
@@ -223,10 +282,17 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
           }
         }
         for (const io of recipe.sideInputs) {
-          const q = io.rate * dt * f;
+          const q = io.rate * sideScale * dt * f;
           take(m, io.pool, q);
           const r = poolResource(m, poolDef(def, io.pool));
           if (r) recordConsumed(state, r, q);
+        }
+        if (enz && e > 0) {
+          const q = Math.min(amount(m, enz.pool), enz.rate * dt * e * f);
+          if (q > 0) {
+            take(m, enz.pool, q);
+            recordConsumed(state, 'enzyme', q);
+          }
         }
       }
       m.activity = op > 0 ? f / op : 0;

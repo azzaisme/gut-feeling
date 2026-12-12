@@ -88,8 +88,8 @@ export interface RunLog {
   results: string[];
 }
 
-/** Run a script against a simulation until `until` returns true or `maxSeconds` elapse. */
-export function runScript(sim: Simulation, steps: readonly ScriptStep[], maxSeconds: number, until: (s: WorldState) => boolean, onTick?: (s: WorldState) => void): RunLog[] {
+/** Run a script against a simulation until `until` returns true (it also learns whether every step has played) or `maxSeconds` elapse. */
+export function runScript(sim: Simulation, steps: readonly ScriptStep[], maxSeconds: number, until: (s: WorldState, scriptDone: boolean) => boolean, onTick?: (s: WorldState) => void): RunLog[] {
   const log: RunLog[] = [];
   let next = 0;
   const maxTicks = Math.round(maxSeconds / 0.25);
@@ -104,11 +104,11 @@ export function runScript(sim: Simulation, steps: readonly ScriptStep[], maxSeco
       log.push({ time: s.time, label: step.label, results });
       onTick?.(s);
       next++;
-      if (until(s)) return log;
+      if (until(s, next >= steps.length)) return log;
     }
     sim.tick();
     onTick?.(sim.state);
-    if (until(sim.state)) return log;
+    if (until(sim.state, next >= steps.length)) return log;
   }
   return log;
 }

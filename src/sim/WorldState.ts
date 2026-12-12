@@ -1,9 +1,9 @@
 import { hashSeed, type RngState } from './Random';
-import { REGION_IDS, type EntityId, type FoodLedger, type LinkState, type MachineState, type PathogenPatch, type RegionId, type RegionState } from './types';
+import { REGION_IDS, type EntityId, type FoodLedger, type LinkState, type MachineSettings, type MachineState, type PathogenPatch, type RegionId, type RegionState, type Vec3 } from './types';
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 3;
+export const WORLD_STATE_VERSION = 4;
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -40,6 +40,8 @@ export interface ActiveEvent {
   spilledFood: number;
   /** Time the forecast began. */
   startedAt: number;
+  /** Marked target of a targeted event (Peristaltic pulse: the band id), shown in the forecast. */
+  target: string | null;
 }
 
 export interface EventResult {
@@ -114,12 +116,44 @@ export interface ProgressState {
   guildsRewarded: string[];
   /** When each region unlocked. */
   regionUnlockedAt: Record<string, number>;
+  /** Total SCFA produced (ledger) when Stage 3 began: the Stage 3 gate counts production since. */
+  scfaBaseline: number | null;
+}
+
+/** One machine of a saved blueprint, relative to the anchor (first machine). */
+export interface BlueprintMachine {
+  defId: string;
+  offset: Vec3;
+  yaw: number;
+  settings: MachineSettings;
+}
+
+/** A link between two blueprint machines (indices into `machines`). */
+export interface BlueprintLink {
+  from: number;
+  fromPort: string;
+  to: number;
+  toPort: string;
+  /** Waypoints relative to the anchor. */
+  waypoints: Vec3[];
+}
+
+/**
+ * Saved blueprint (spec §10): a local cluster of ≤ 8 machines and ≤ 12 links. Excludes stored
+ * resources, cooldowns and earned progression; names are local to the save.
+ */
+export interface Blueprint {
+  id: string;
+  name: string;
+  machines: BlueprintMachine[];
+  links: BlueprintLink[];
 }
 
 export type UndoEntry =
   | { kind: 'place'; time: number; machineId: EntityId; cost: number }
   | { kind: 'link'; time: number; linkId: EntityId; cost: number }
-  | { kind: 'demolish'; time: number; machine: MachineState; links: LinkState[]; refund: number };
+  | { kind: 'demolish'; time: number; machine: MachineState; links: LinkState[]; refund: number }
+  | { kind: 'stamp'; time: number; stamp: string; machineIds: EntityId[]; linkIds: EntityId[]; cost: number };
 
 export interface Stats {
   structuresGrown: number;
@@ -152,6 +186,7 @@ export interface WorldState {
   progress: ProgressState;
   undo: UndoEntry | null;
   stats: Stats;
+  blueprints: Blueprint[];
 }
 
 export function emptyFood(): FoodLedger {
@@ -174,6 +209,7 @@ export function initialRegion(id: RegionId): RegionState {
     pathogen: d.pathogen,
     recovery: 0,
     recoveryTrend: 0,
+    prev: { hydration: d.hydration, nutrients: d.nutrients, barrier: d.barrier, pathogen: d.pathogen, pressure: d.pressure },
     windows: {
       cursor: 0,
       feedDelivered: windowArray(ENVIRONMENT.feedWindowSeconds),
@@ -184,7 +220,7 @@ export function initialRegion(id: RegionId): RegionState {
       heal: windowArray(ENVIRONMENT.sinkWindowSeconds),
       mucus: windowArray(ENVIRONMENT.sinkWindowSeconds),
     },
-    derived: { F: 0, W: 0, a: 0, s: 0, m: 0, V: 0 },
+    derived: { F: 0, W: 0, a: 0, s: 0, m: 0, V: 0, leak: 0, vent: 0, relief: 0, host: 0 },
   };
 }
 
@@ -224,9 +260,10 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     host: { event: null, quiet: false, succeeded: [], results: [], spilling: false, scheduler: { nextAt: null, history: [], authoredDone: [] } },
     opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
     director: { shown: {}, since: {}, messages: [], seq: 0 },
-    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 } },
+    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null },
     undo: null,
     stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0 },
+    blueprints: [],
   };
 }
 

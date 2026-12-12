@@ -5,7 +5,8 @@ import { Simulation } from '../sim/Simulation';
 import { STAGE1_SCRIPT, runScript } from '../testing/referenceStage1';
 import { runReferenceCampaign } from '../testing/referenceStage2';
 import { viableGuilds } from '../sim/Colonies';
-import { globalHealth } from '../sim/Progression';
+import { globalHealth, scfaProducedSinceStage3 } from '../sim/Progression';
+import { runReferenceCampaign3 } from '../testing/referenceStage3';
 
 /**
  * Headless scripted reference run of Stage 1 (spec §18.2) using real commands only. Tuning target
@@ -94,5 +95,49 @@ describe('Stage 2 reference factory (headless, real commands)', () => {
     expect(s.ledger.sinks['drain:residualWaste'] ?? 0).toBeGreaterThan(0);
     expect(s.progress.sugarDelivered.villus).toBeGreaterThan(0);
     expect(s.director.messages.map((m) => m.id)).toEqual(expect.arrayContaining(['villusArrival', 'waterWarning', 'breakfastForecast', 'newGuildViable', 'stage2Complete']));
+  });
+});
+
+/**
+ * Stage 3 reference run (spec §18.2 step 3) continuing the Stage 1 + 2 runs with real commands only.
+ * Tuning target (owner brief): Stage 3 completes roughly 12–22 sim minutes into the campaign.
+ */
+describe('Stage 3 reference factory (headless, real commands)', () => {
+  it('opens the basin, ferments fibre, vents gas and completes Stage 3 in 12–22 sim minutes', () => {
+    const sim = new Simulation(createNewGame('reference-stage1'));
+    const violations: string[] = [];
+    const samples: string[] = [];
+    let maxPressure = 0;
+    let leakSeen = false;
+    const run = runReferenceCampaign3(sim, 1500, (s) => {
+      const r = checkInvariants(s);
+      if (!r.ok && violations.length < 5) violations.push(`t=${s.time}: ${r.errors.join('; ')}`);
+      if (s.regions.basin.unlocked) maxPressure = Math.max(maxPressure, s.regions.basin.pressure);
+      if ((s.ledger.sinks['leak:gas'] ?? 0) > 0) leakSeen = true;
+      if (s.tick % 80 === 0 && s.regions.basin.unlocked) {
+        const b = s.regions.basin;
+        const fer = Object.values(s.machines).find((m) => m.defId === 'fermenter');
+        const fc = Object.values(s.machines).find((m) => m.defId === 'fibreColony' && m.region === 'basin');
+        samples.push(
+          `t=${s.time.toFixed(0).padStart(4)} bio=${s.biomass.toFixed(1).padStart(5)} AP=${s.adaptationPoints} scfa=${scfaProducedSinceStage3(s).toFixed(1).padStart(5)} hold=${(s.progress.holds['gate-3'] ?? 0).toFixed(0).padStart(3)} basin H${b.hydration.toFixed(0)} N${b.nutrients.toFixed(0)} B${b.barrier.toFixed(0)} P${b.pathogen.toFixed(0)} G${b.pressure.toFixed(1)} R${b.recovery.toFixed(0)} fer=${fer ? `${fer.status.code}${fer.status.resource ? ':' + fer.status.resource : ''} ${(fer.activity * 100).toFixed(0)}%` : '-'} fibreCol=${fc ? `v${fc.colony!.vitality.toFixed(0)}/p${fc.colony!.population.toFixed(0)} f${fc.colony!.feed.toFixed(2)}` : '-'} guilds=${viableGuilds(s).join('+')} event=${s.host.event ? s.host.event.id + ':' + s.host.event.phase : '-'}`,
+        );
+      }
+    });
+    const s = sim.state;
+    console.info(['Stage 3 reference run:', ...run.log.filter((l) => l.time > (run.gate2 ?? 0) - 1).map((l) => `  t=${l.time.toFixed(1)} ${l.label}: ${l.results.join(', ')}`), ...samples.map((x) => '  ' + x), `  gates at t=${run.gate1}, ${run.gate2}, ${run.gate3}; max basin pressure ${maxPressure.toFixed(1)}`, `  vented ${(s.ledger.sinks['vent:gas'] ?? 0).toFixed(1)} gas, leaked ${(s.ledger.sinks['leak:gas'] ?? 0).toFixed(1)}`, `  events: ${s.host.results.map((r) => r.summary).join(' | ')}`, `  director: ${s.director.messages.map((m) => `${m.time.toFixed(0)}s ${m.id}`).join(' | ')}`].join('\n'));
+    expect(violations).toEqual([]);
+    for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
+    expect(run.gate3).not.toBeNull();
+    expect(run.gate3!).toBeGreaterThanOrEqual(720);
+    expect(run.gate3!).toBeLessThanOrEqual(1320);
+    expect(s.stage).toBe(4);
+    expect(s.progress.openGates).toEqual(['niche-outlet', 'villus-east', 'basin-south']);
+    // Actual SCFA counted, pressure taught by a real leak and relieved by a real vent.
+    expect(scfaProducedSinceStage3(s)).toBeGreaterThanOrEqual(35);
+    expect(leakSeen).toBe(true);
+    expect(s.ledger.sinks['vent:gas'] ?? 0).toBeGreaterThan(0);
+    expect(s.regions.basin.pressure).toBeLessThan(60);
+    expect(s.director.messages.map((m) => m.id)).toEqual(expect.arrayContaining(['basinArrival', 'fermenterLeaking', 'stage3Complete']));
+    expect(s.host.results.some((r) => r.id === 'fibreRich')).toBe(true);
   });
 });

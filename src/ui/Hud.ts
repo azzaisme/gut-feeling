@@ -24,8 +24,9 @@ function fmtTime(s: number): string {
 
 function bar(): { root: HTMLElement; fill: HTMLElement; label: HTMLElement } {
   const fill = el('span', { class: 'bar-fill' });
-  const label = el('span', { class: 'bar-label' });
-  return { root: el('span', { class: 'bar' }, fill, label), fill, label };
+  // The value label sits beside the bar (its own grid column), never over the bar's end.
+  const label = el('span', { class: 'bar-value' });
+  return { root: el('span', { class: 'bar' }, fill), fill, label };
 }
 
 export interface HotbarSlot {
@@ -46,6 +47,7 @@ export class Hud {
   private readonly forecast: HTMLElement;
   private readonly forecastText: HTMLElement;
   private readonly region: HTMLElement;
+  private readonly regionSub: HTMLElement;
   private readonly regionBars: Record<string, ReturnType<typeof bar>> = {};
   private readonly caption: HTMLElement;
   private readonly captionText: HTMLElement;
@@ -65,7 +67,7 @@ export class Hud {
   private lastResults = 0;
 
   constructor(parent: HTMLElement) {
-    this.hint = el('p', { class: 'hud-hint' }, 'WASD move · F link · B catalogue · 1–8 grow · E inspect · X remove · Z undo · J log · M map · Esc pause');
+    this.hint = el('p', { class: 'hud-hint' }, 'WASD move · F link · B catalogue · 1–8 grow · E inspect · X remove · Z undo · Tab diagnostics · J log · M map · Esc pause');
     this.biomass = el('span', { class: 'res-value', id: 'hud-biomass' });
     this.ap = el('span', { class: 'res-value', id: 'hud-ap' });
     this.reserve = el('span', { class: 'res-reserve', title: 'Host emergency reserve: +0.15 Biomass/s while you have less than 12' }, '⚕ host emergency reserve active');
@@ -93,12 +95,14 @@ export class Hud {
     this.forecast = el('div', { class: 'hud-panel hud-forecast' }, el('span', { class: 'fc-icon', 'aria-hidden': 'true' }, '◔'), this.forecastText);
     this.forecast.hidden = true;
     this.region = el('div', { class: 'region-title' });
-    const regionPanel = el('div', { class: 'hud-panel hud-region' }, this.region);
-    for (const [k, name] of [['H', 'Hydration'], ['N', 'Nutrients'], ['B', 'Barrier'], ['P', 'Pathogens']] as const) {
+    this.regionSub = el('div', { class: 'region-sub' });
+    const regionPanel = el('div', { class: 'hud-panel hud-region' }, this.region, this.regionSub);
+    for (const [k, name] of [['H', 'Hydration'], ['N', 'Nutrients'], ['B', 'Barrier'], ['P', 'Pathogens'], ['G', 'Pressure']] as const) {
       const b = bar();
       this.regionBars[k] = b;
-      regionPanel.append(el('div', { class: 'region-row', title: name }, el('span', { class: 'region-k' }, k), b.root));
+      regionPanel.append(el('div', { class: 'region-row', title: name }, el('span', { class: 'region-k' }, k), b.root, b.label));
     }
+    regionPanel.append(el('div', { class: 'region-tip' }, 'Tab: diagnostics'));
     this.captionText = el('span', { class: 'caption-text', id: 'hud-caption' });
     this.caption = el('div', { class: 'hud-caption', role: 'status', 'aria-live': 'polite' }, el('span', { class: 'wave', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'), el('i')), this.captionText);
     this.caption.hidden = true;
@@ -213,11 +217,14 @@ export class Hud {
     // Objective: stage gate progress + current guided step.
     const gate = gateFor(s.stage);
     const step = guideStepDef(currentGuideStep(s as WorldState));
-    const rows: { label: string; value: number; max: number; digits: number }[] = [];
+    const rows: { label: string; value: number; max: number; digits: number; limit: boolean }[] = [];
     if (gate) {
       setText(this.objTitle, gate.title);
-      for (const c of gate.conditions) rows.push({ label: c.label, value: conditionValue(s as WorldState, c), max: c.gte, digits: c.metric === 'sugarDelivered' ? 1 : 0 });
-      if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0 });
+      for (const c of gate.conditions) {
+        const limit = 'lt' in c;
+        rows.push({ label: c.label, value: conditionValue(s as WorldState, c), max: limit ? c.lt : c.gte, digits: c.metric === 'sugarDelivered' ? 1 : 0, limit });
+      }
+      if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0, limit: false });
     } else {
       const last = STAGE_GATES[STAGE_GATES.length - 1];
       setText(this.objTitle, `${last ? `Stage ${last.stage}` : 'Stage'} complete ✓`);
@@ -225,9 +232,13 @@ export class Hud {
     this.objBars.forEach((row, i) => {
       const r = rows[i];
       setText(row.label, r ? r.label : '');
-      setText(row.text, r ? `${Math.min(r.value, r.max).toFixed(r.digits)} / ${r.max}` : '');
+      // Limits (e.g. pressure < 60) show the live value against the ceiling; the bar turns warm
+      // when the limit is broken (text says so too — never colour alone).
+      setText(row.text, r ? (r.limit ? `${r.value.toFixed(0)} ${r.value < r.max ? '<' : '≥'} ${r.max}` : `${Math.min(r.value, r.max).toFixed(r.digits)} / ${r.max}`) : '');
       const w = `${r ? Math.round(Math.min(1, r.value / r.max) * 100) : 0}%`;
       if (row.fill.style.width !== w) row.fill.style.width = w;
+      const cls = `bar-fill${r?.limit ? (r.value < r.max ? ' limit-ok' : ' limit-bad') : ''}`;
+      if (row.fill.className !== cls) row.fill.className = cls;
       const hide = !r;
       const parent = row.label.parentElement;
       if (parent && parent.hidden !== hide) parent.hidden = hide;
@@ -263,8 +274,9 @@ export class Hud {
     const r = s.regions[regionId];
     const arrow = r.recovery > r.recoveryTrend + 0.3 ? '▲' : r.recovery < r.recoveryTrend - 0.3 ? '▼' : '▶';
     const open = Object.values(s.regions).filter((x) => x.unlocked).length;
-    setText(this.region, `${REGIONS[regionId].name} · Recovery ${Math.round(r.recovery)} ${arrow}${open > 1 ? ` · Global ${Math.round(globalHealth(s))}` : ''}`);
-    const vals: Record<string, number> = { H: r.hydration, N: r.nutrients, B: r.barrier, P: r.pathogen };
+    setText(this.region, `${REGIONS[regionId].name}`);
+    setText(this.regionSub, `Recovery ${Math.round(r.recovery)} ${arrow}${open > 1 ? ` · Global ${Math.round(globalHealth(s))}` : ''}`);
+    const vals: Record<string, number> = { H: r.hydration, N: r.nutrients, B: r.barrier, P: r.pathogen, G: r.pressure };
     for (const [k, b] of Object.entries(this.regionBars)) {
       const v = vals[k] ?? 0;
       const w = `${Math.round(v)}%`;

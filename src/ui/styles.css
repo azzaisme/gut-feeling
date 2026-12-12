@@ -221,12 +221,16 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .obj-hint { color: var(--ink-dim); font-size: 0.8rem; line-height: 1.3; }
 .bar { position: relative; display: inline-block; height: 0.55rem; border-radius: 999px; background: rgba(255, 255, 255, 0.13); overflow: hidden; width: 100%; vertical-align: middle; }
 .bar-fill { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, #ffb86b, #9dff8a); border-radius: 999px; transition: width 300ms ease; }
-.bar-label { position: absolute; right: 0.3rem; top: -0.2rem; font-size: 0.62rem; color: #fff; }
+.bar-value { font-size: 0.7rem; color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; }
+.bar-fill.limit-ok { background: linear-gradient(90deg, #7dffc8, #ffd27a); }
+.bar-fill.limit-bad { background: linear-gradient(90deg, #ffb86b, #ff6a5a); }
 .hud-forecast { top: 0.7rem; left: 50%; transform: translateX(-50%); display: flex; gap: 0.45rem; align-items: center; font-weight: 600; color: #ffe0a8; }
 .fc-icon { font-size: 1.1rem; }
 .hud-region { top: 0.7rem; right: 0.7rem; width: 12.5rem; }
-.region-title { font-weight: 600; margin-bottom: 0.2rem; font-size: 0.82rem; }
-.region-row { display: grid; grid-template-columns: 1rem 1fr; gap: 0.35rem; align-items: center; margin: 0.12rem 0; font-size: 0.72rem; color: var(--ink-dim); }
+.region-title { font-weight: 600; font-size: 0.82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.region-sub { font-size: 0.74rem; color: var(--ink-dim); margin-bottom: 0.2rem; white-space: nowrap; }
+.region-row { display: grid; grid-template-columns: 1rem 1fr 1.7rem; gap: 0.35rem; align-items: center; margin: 0.12rem 0; font-size: 0.72rem; color: var(--ink-dim); }
+.region-tip { font-size: 0.66rem; color: var(--ink-dim); text-align: right; margin-top: 0.15rem; }
 .hud-pinned { top: 7.5rem; right: 0.7rem; width: 16rem; white-space: pre-wrap; font-size: 0.78rem; }
 .hud-center { position: absolute; left: 50%; top: calc(50% + 1.4rem); transform: translateX(-50%); text-align: center; width: min(40rem, 90vw); }
 .hud-prompt { font-weight: 600; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); font-size: 0.95rem; }

@@ -135,7 +135,7 @@ export class Simulation {
         this.recipeResult = runRecipes(s);
         return;
       case 'ecology': {
-        const rr = this.recipeResult ?? { colonies: [], absorbed: new Map() };
+        const rr = this.recipeResult ?? { colonies: [], absorbed: new Map(), gas: new Map() };
         runColonies(s, rr.colonies);
         runEnvironment(s, rr);
         this.recipeResult = null;
