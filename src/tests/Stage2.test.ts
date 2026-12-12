@@ -155,8 +155,8 @@ describe('splitter and merger (spec §6.2, §7.1 step 3)', () => {
     const sp = add(s, 'sp', 'splitter', [0, 0, 0], 'water');
     sp.settings.ratio = 0.7;
     sp.settings.overflow = false;
-    const a = add(s, 'a', 'vacuole', [3, 0, 0], 'water');
-    const b = add(s, 'b', 'vacuole', [-3, 0, 0], 'water');
+    add(s, "a", "vacuole", [3, 0, 0], "water");
+    add(s, "b", "vacuole", [-3, 0, 0], "water");
     gift(s, sp, 'pass', 'water', 4);
     link(s, 'la', 'sp', 'outA', 'a', 'in', 'water');
     link(s, 'lb', 'sp', 'outB', 'b', 'in', 'water');
@@ -265,7 +265,7 @@ describe('water recycler (spec §6.2, §7.3)', () => {
   it('residual waste cannot be fed back into a recycler, and a full residual port stops it', () => {
     const s = bare();
     const rc = add(s, 'rc', 'waterRecycler', [50, 0, 0]);
-    const rc2 = add(s, 'rc2', 'waterRecycler', [54, 0, 0]);
+    add(s, 'rc2', 'waterRecycler', [54, 0, 0]);
     const v = validateLink(s, 'rc', 'residualOut', 'rc2', 'wasteIn');
     expect(v.ok ? 'ok' : v.reason).toMatch(/Incompatible port: Residual Waste → Waste/);
     gift(s, rc, 'waste', 'waste', 10);
