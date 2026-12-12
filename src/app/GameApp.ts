@@ -7,6 +7,14 @@ import { MachineViews } from '../render/MachineViews';
 import { MembraneViews } from '../render/MembraneViews';
 import { buildNicheView, type NicheView } from '../render/NicheScene';
 import { buildVillusView, type VillusView } from '../render/VillusScene';
+import { buildBasinView, type BasinView } from '../render/BasinScene';
+import { PERISTALSIS } from '../render/Materials';
+import { VILLUS } from '../data/villus';
+import { BASIN } from '../data/basin';
+import { regionAtPoint } from '../data/world';
+import { activeModifiers } from '../sim/EventModifiers';
+import { throttledLinks } from '../sim/Network';
+import { RESOURCES } from '../data/resources';
 import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
 import { ToolViews } from '../render/ToolViews';
 import { createNewGame } from '../sim/Entities';
@@ -22,7 +30,7 @@ import { CollisionWorld } from '../world/CollisionWorld';
 import { buildWorldCollision, type WorldGates } from '../world/WorldLayout';
 import { NeuralLog } from '../ui/NeuralLog';
 import { RegionMap } from '../ui/RegionMap';
-import { Color, FogExp2 } from 'three';
+import { Color, FogExp2, Frustum, Matrix4, Sphere } from 'three';
 import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { installTestBridge } from './TestBridge';
@@ -53,7 +61,13 @@ const _q = new Quaternion();
 const _lookTarget = new Vector3(0, 1.2, -5);
 const FOG_NICHE = new Color('#3d1d28');
 const FOG_VILLUS = new Color('#3a2230');
+const FOG_BASIN = new Color('#26182c');
 const _fogTarget = new Color();
+/** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
+const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
+const PORTAL_VB = new Sphere(new Vector3(BASIN.boundaryX, 3.2, 0), 5.5);
+const _frustum = new Frustum();
+const _proj = new Matrix4();
 
 /**
  * Owns the screen/state machine, the fixed simulation clock, the render loop and the lifecycle
@@ -66,6 +80,10 @@ export class GameApp {
   private renderer: GameRenderer | null = null;
   private world: NicheView | null = null;
   private villus: VillusView | null = null;
+  private basin: BasinView | null = null;
+  /** Regions drawn this frame (spec §15.4 region visibility culling). */
+  private readonly visibleRegions = new Set<string>(['niche']);
+  private visibleKey = 'niche';
   private machineViews: MachineViews | null = null;
   private membraneViews: MembraneViews | null = null;
   private toolViews: ToolViews | null = null;
@@ -156,6 +174,20 @@ export class GameApp {
         }
         this.closePanel();
       },
+      onStamp: (id) => {
+        this.session?.gameplay.startStamp(id);
+        this.closePanel();
+      },
+      onRenameBlueprint: (id, name) => {
+        this.panelCommand({ type: 'RenameBlueprint', id, name });
+        const s = this.session?.sim.state;
+        if (s) this.catalogue.open(s.stage, s.biomass, s.blueprints);
+      },
+      onDeleteBlueprint: (id) => {
+        this.panelCommand({ type: 'DeleteBlueprint', id });
+        const s = this.session?.sim.state;
+        if (s) this.catalogue.open(s.stage, s.biomass, s.blueprints);
+      },
       onAssign: (defId, slot) => {
         this.session?.gameplay.assignSlot(defId, slot);
         this.hud.setHotbar(this.session?.gameplay.slots ?? [], this.session?.gameplay.selected ?? -1, this.session?.sim.state.biomass ?? 0, this.session?.sim.state.stage ?? 1);
@@ -167,6 +199,11 @@ export class GameApp {
       onSetResource: (id, resource) => this.panelCommand({ type: 'SetMachineConfig', id, resource }),
       onSetReserve: (id, reserve) => this.panelCommand({ type: 'SetMachineConfig', id, reserve }),
       onSetSplit: (id, ratio, overflow) => this.panelCommand({ type: 'SetMachineConfig', id, ...(ratio !== undefined ? { ratio } : {}), ...(overflow !== undefined ? { overflow } : {}) }),
+      onSetValve: (id, patch) => this.panelCommand({ type: 'SetMachineConfig', id, ...patch }),
+      onCancelStamp: (stamp) => {
+        this.panelCommand({ type: 'CancelStamp', stamp });
+        this.closePanel();
+      },
       onRepair: (id) => this.panelCommand({ type: 'Repair', id }),
       onDemolish: (id) => {
         this.panelCommand({ type: 'DemolishMachine', id });
@@ -179,7 +216,16 @@ export class GameApp {
       onClose: () => this.closePanel(),
     });
     this.journal = new NeuralLog(uiLayer, { onClose: () => this.closePanel() });
-    this.map = new RegionMap(uiLayer, { onClose: () => this.closePanel() });
+    this.map = new RegionMap(uiLayer, {
+      onClose: () => this.closePanel(),
+      onWaypoint: (p, label) => {
+        const g = this.session?.gameplay;
+        if (!g) return;
+        g.setWaypoint(p);
+        this.hud.showToast(`Waypoint: ${label}`, false, this.elapsed);
+        this.closePanel();
+      },
+    });
     this.perfOverlay = opts.debug ? new PerfOverlay(uiLayer) : null;
     this.sm.onChange((to, from) => this.onStateChange(to, from));
     this.settings.onChange((s) => this.applySettings(s));
@@ -226,7 +272,8 @@ export class GameApp {
       await nextFrame();
       this.world = buildNicheView(renderer.preset);
       this.villus = buildVillusView(this.world.scene, this.world.uniforms, renderer.preset);
-      this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
+      this.basin = buildBasinView(this.world.scene, this.world.uniforms, renderer.preset);
+      this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
 
       this.screens.setBootProgress(0.55, 'Growing living machines…');
       await nextFrame();
@@ -248,11 +295,15 @@ export class GameApp {
       this.membraneViews.primeForWarmup(true);
       this.toolViews.primeForWarmup(true);
       this.villus.primeForWarmup(true);
+      this.basin.primeForWarmup(true);
+      PERISTALSIS.amount.value = 1; // the pulse branch is uniform-driven (same program); exercise it once
       renderer.warm(this.world.scene);
+      PERISTALSIS.amount.value = 0;
       this.machineViews.primeForWarmup(false);
       this.membraneViews.primeForWarmup(false);
       this.toolViews.primeForWarmup(false);
       this.villus.primeForWarmup(false);
+      this.basin.primeForWarmup(false);
       this.showMenuWorld();
 
       this.screens.setBootProgress(1, 'Ready');
@@ -294,6 +345,8 @@ export class GameApp {
     this.toolViews = null;
     this.villus?.dispose();
     this.villus = null;
+    this.basin?.dispose();
+    this.basin = null;
     this.world?.dispose();
     this.world = null;
     this.collision.clear();
@@ -323,7 +376,11 @@ export class GameApp {
       this.journal.close();
       this.map.close();
     }
-    if (!controlling) this.toolViews?.hideAll();
+    if (!controlling) {
+      this.toolViews?.hideAll();
+      this.hud.setFlowLabels(null);
+      this.flowItems.length = 0;
+    }
     switch (to) {
       case 'MENU':
         this.session = null; // the previous run stops ticking and is released
@@ -361,10 +418,10 @@ export class GameApp {
   private startSession(): void {
     const state = createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
-    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
+    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
     const controller = new PlayerController(this.collision, SPAWN, NICHE.spawnYaw);
     const world = this.world;
-    if (!world || !this.villus || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
+    if (!world || !this.villus || !this.basin || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
     const gameplay = new Gameplay({
       sim,
       controller,
@@ -374,13 +431,14 @@ export class GameApp {
       tools: this.toolViews,
       niche: world,
       villus: this.villus,
+      basin: this.basin,
       collision: this.collision,
       openCatalogue: () => this.openPanel('catalogue'),
       openInspector: (id) => this.openPanel('inspector', id),
       openJournal: () => this.openPanel('journal'),
       openMap: () => this.openPanel('map'),
     });
-    gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east') });
+    gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     this.session = { sim, controller, gameplay };
     this.clock.reset();
     this.tickTimes.clear();
@@ -388,7 +446,7 @@ export class GameApp {
 
   /** Static world collision; sealed membranes disappear (and the corridor opens) as gates open. */
   private setWorldCollision(g: WorldGates): void {
-    const key = `${g.nicheOpen}/${g.villusEastOpen}`;
+    const key = `${g.nicheOpen}/${g.villusEastOpen}/${g.basinSouthOpen}`;
     if (this.collisionKey === key && this.collision.triangleCount > 0) return;
     this.collisionKey = key;
     this.collision.build(buildWorldCollision(g));
@@ -402,16 +460,18 @@ export class GameApp {
     this.membraneViews?.sync(this.menuState);
     this.world?.sync(this.menuState);
     this.villus?.sync(this.menuState);
+    this.basin?.sync(this.menuState);
     this.world?.setBuildMode(false);
     this.villus?.setBuildMode(false);
-    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
+    this.basin?.setBuildMode(false);
+    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
   }
 
   private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map', id?: string): void {
     const s = this.session;
     if (!s || !CONTROL_STATES.has(this.sm.state)) return;
     this.go('PANEL');
-    if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass);
+    if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass, s.sim.state.blueprints);
     else if (kind === 'journal') this.journal.open(s.sim.state);
     else if (kind === 'map') {
       const f = s.controller.getFeet(new Vector3());
@@ -532,6 +592,7 @@ export class GameApp {
       r.camera.updateProjectionMatrix();
     }
     this.villus?.applyQuality(r.preset);
+    this.basin?.applyQuality(r.preset);
     this.machineViews?.setDetail(r.preset.detail);
     if (this.world) {
       this.world.applyQuality(r.preset);
@@ -599,6 +660,7 @@ export class GameApp {
         this.placePlayerCamera(session.controller, dt, s.headBob && !reducedMotion);
         session.gameplay.frame(input, dt, this.elapsed);
         input.endFrame();
+        this.updateFlowLabels(session, dt);
       } else if (state === 'MENU' || state === 'BOOT') {
         this.placeMenuCamera(reducedMotion ? 0 : this.elapsed);
       } else if (state === 'INTRO' && session) {
@@ -612,16 +674,19 @@ export class GameApp {
       }
 
       // Region visibility culling (spec §15.4): a region is drawn only when the camera is in it or
-      // can see it through the corridor portal.
+      // can see it through a corridor portal; machines and packets follow the same set.
       cam.updateMatrixWorld();
-      if (this.villus) {
-        const v = this.villus.updateVisibility(cam);
-        const nicheVisible = !v.inVillus || v.portalInView;
-        if (world.region.visible !== nicheVisible) world.region.visible = nicheVisible;
-        this.updateFog(world, cam.position.x, dt);
-      }
+      this.cullRegions(world, session);
+      this.updateFog(world, cam.position.x, dt);
+      // Peristaltic pulse: visual-only tissue squeeze over the marked band (spec §12.3).
+      const mods = session ? activeModifiers(session.sim.state) : null;
+      const band = mods?.band ?? null;
+      const target = band && !reducedMotion ? 1 : 0;
+      PERISTALSIS.amount.value += (target - PERISTALSIS.amount.value) * Math.min(1, dt * 1.5);
+      if (band) PERISTALSIS.band.value.set(band.minX, band.maxX, band.minZ, band.maxZ);
       world.animate(this.elapsed, dt, reducedMotion);
       this.villus?.animate(this.elapsed, dt, reducedMotion);
+      this.basin?.animate(this.elapsed, dt, reducedMotion);
       this.machineViews?.animate(dt, reducedMotion);
       this.membraneViews?.animate(this.elapsed, dt, reducedMotion);
       renderer.render(world.scene);
@@ -641,14 +706,84 @@ export class GameApp {
     }
   }
 
+  private flowTimer = 0;
+  private readonly nearby: { id: string; x: number; y: number; z: number; d: number }[] = [];
+  private readonly flowItems: { x: number; y: number; text: string; color: string }[] = [];
+
+  /** Alt held (spec §10): label nearby links with their real flow, ~10 Hz, ≤ 12 labels. */
+  private updateFlowLabels(session: Session, dt: number): void {
+    const g = session.gameplay;
+    if (!g.flowsHeld) {
+      if (this.flowItems.length) {
+        this.flowItems.length = 0;
+        this.hud.setFlowLabels(null);
+      }
+      return;
+    }
+    this.flowTimer += dt;
+    if (this.flowTimer < 0.1 && this.flowItems.length) return;
+    this.flowTimer = 0;
+    const r = this.renderer;
+    const mv = this.membraneViews;
+    if (!r || !mv) return;
+    const cam = r.camera;
+    mv.nearbyLinks(cam.position.x, cam.position.y, cam.position.z, 14, this.nearby);
+    const st = session.sim.state;
+    const throttled = throttledLinks(st);
+    const w = r.canvas.clientWidth;
+    const h = r.canvas.clientHeight;
+    this.flowItems.length = 0;
+    for (const n of this.nearby) {
+      if (this.flowItems.length >= 12) break;
+      const l = st.links[n.id];
+      if (!l) continue;
+      _eye.set(n.x, n.y + 0.25, n.z).project(cam);
+      if (_eye.z > 1 || Math.abs(_eye.x) > 1.05 || Math.abs(_eye.y) > 1.05) continue;
+      const res = RESOURCES[l.resource];
+      this.flowItems.push({ x: (_eye.x * 0.5 + 0.5) * w, y: (-_eye.y * 0.5 + 0.5) * h, text: `${res.icon} ${l.flow.toFixed(2)}/s${l.flow <= 1e-4 ? ' · empty' : ''}${throttled.has(l.id) ? ' · ×0.5' : ''}`, color: res.color });
+    }
+    this.hud.setFlowLabels(this.flowItems);
+  }
+
+  /** Decide which regions are drawn (camera region + regions visible through a portal). */
+  private cullRegions(world: NicheView, session: Session | null): void {
+    const cam = this.renderer?.camera;
+    if (!cam) return;
+    const p = cam.position;
+    const here = regionAtPoint(p.x, p.z);
+    _proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_proj);
+    const nv = _frustum.intersectsSphere(PORTAL_NV);
+    const vb = _frustum.intersectsSphere(PORTAL_VB);
+    const niche = here === 'niche' || (here === 'villus' && nv);
+    const villus = here === 'villus' || (here === 'niche' && nv) || (here === 'basin' && vb);
+    const basin = here === 'basin' || (here === 'villus' && vb);
+    if (world.region.visible !== niche) world.region.visible = niche;
+    this.villus?.setVisible(villus, p);
+    this.basin?.setVisible(basin, p);
+    const key = `${niche ? 'n' : ''}${villus ? 'v' : ''}${basin ? 'b' : ''}`;
+    if (key !== this.visibleKey) {
+      this.visibleKey = key;
+      this.visibleRegions.clear();
+      if (niche) this.visibleRegions.add('niche');
+      if (villus) this.visibleRegions.add('villus');
+      if (basin) this.visibleRegions.add('basin');
+      this.machineViews?.setVisibleRegions(this.visibleRegions);
+      this.membraneViews?.setVisibleRegions(this.visibleRegions);
+      session?.gameplay.syncViews(true);
+      if (!session) this.machineViews?.sync(this.menuState);
+    }
+  }
+
   /** Fog colour and density follow the region the camera is in (no recompiles: uniforms only). */
   private updateFog(world: NicheView, x: number, dt: number): void {
     const fog = world.scene.fog;
     if (!(fog instanceof FogExp2)) return;
     const k = Math.max(0, Math.min(1, (x - 24) / 16));
-    const target = 0.018 - 0.005 * k;
+    const kb = Math.max(0, Math.min(1, (x - 88) / 12));
+    const target = 0.018 - 0.005 * k + 0.002 * kb;
     fog.density += (target - fog.density) * Math.min(1, dt * 2 + (dt === 0 ? 1 : 0));
-    _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k);
+    _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k).lerp(FOG_BASIN, kb);
     fog.color.lerp(_fogTarget, Math.min(1, dt * 2 + (dt === 0 ? 1 : 0)));
     const bg = world.scene.background;
     if (bg instanceof Color) bg.copy(fog.color).multiplyScalar(0.72);
@@ -762,10 +897,15 @@ export class GameApp {
           biomassFromColonies: s.ledger.biomassEarned.colony ?? 0,
           region: this.session?.gameplay.playerRegion ?? 'niche',
           unlocked: Object.values(s.regions).filter((r) => r.unlocked).map((r) => r.id),
-          structures: Object.values(s.machines).map((m) => ({ id: m.id, defId: m.defId, region: m.region, resource: m.settings.resource, mature: m.maturation >= 1, gifted: m.gifted })),
+          structures: Object.values(s.machines).map((m) => ({ id: m.id, defId: m.defId, region: m.region, resource: m.settings.resource, mature: m.maturation >= 1, gifted: m.gifted, status: m.status.code, statusResource: m.status.resource, open: m.settings.open, stamp: m.stamp })),
+          pressure: { niche: s.regions.niche.pressure, villus: s.regions.villus.pressure, basin: s.regions.basin.pressure },
           event: s.host.event ? { id: s.host.event.id, phase: s.host.event.phase } : null,
           results: s.host.results.map((r) => ({ id: r.id, success: r.success })),
           villusVisible: this.villus?.group.visible ?? false,
+          basinVisible: this.basin?.group.visible ?? false,
+          drawnMachines: this.machineViews?.drawnMachines ?? 0,
+          diagnosticsOpen: this.session?.gameplay.diagnosticsOpen ?? false,
+          blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, machines: b.machines.length, links: b.links.length })),
           nicheVisible: this.world?.region.visible ?? false,
           slots: this.session?.gameplay.slots.slice() ?? [],
         };

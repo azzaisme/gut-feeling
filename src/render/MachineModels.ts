@@ -282,7 +282,109 @@ function waterSeep(): MachineModel {
   };
 }
 
+// ---- Stage 3 models (spec §12.2 machine bible) ----
+
+/** Fermenter: a bell-shaped bubble chamber with a liquid (SCFA) spout and a gas chimney on top. */
+function fermenter(): MachineModel {
+  const bell = lathe([[1.3, 0], [1.35, 0.25], [1.25, 0.6], [1.05, 1.4], [0.85, 2.0], [0.55, 2.4], [0.3, 2.55]], 28);
+  const ribs: Part[] = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    ribs.push({ geometry: new CapsuleGeometry(0.07, 1.6, 2, 6), color: '#b8606e', position: [Math.cos(a) * 1.1, 1.05, Math.sin(a) * 1.1], rotation: [Math.sin(a) * 0.22, 0, -Math.cos(a) * 0.22] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.5),
+      { geometry: wobble(lathe([[1.45, 0], [1.42, 0.3], [1.3, 0.45], [0, 0.45]], 28), 0.04, 2.5), color: '#9a5a5e', color2: '#7a4048', position: [0, 0.05, 0] },
+      ...ribs,
+      // Gas chimney on the crown (distinct silver outlet).
+      { geometry: lathe([[0.32, 0], [0.22, 0.25], [0.18, 0.45], [0.26, 0.6]], 14), color: RESOURCES.gas.color, glow: 0.6, position: [0, 2.45, 0] },
+      // Liquid (SCFA) spout low on the side.
+      { geometry: lathe([[0.22, 0], [0.18, 0.3], [0.24, 0.5]], 12), color: RESOURCES.scfa.color, glow: 0.7, position: [-1.35, 0.55, 0.55], rotation: [0, 0, Math.PI / 2] },
+      { geometry: new TorusGeometry(1.32, 0.08, 6, 32), color: '#ffcf8a', glow: 0.7, position: [0, 0.48, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([
+      { geometry: bell, color: '#ffe8d0', glow: 0.18, position: [0, 0.45, 0], scale: [0.96, 0.96, 0.96] },
+      // Fermenting liquid inside the bell (mint, the SCFA it makes).
+      { geometry: new SphereGeometry(0.9, 18, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), color: '#7dffc8', glow: 0.55, position: [0, 1.25, 0], scale: [1.15, 0.7, 1.15] },
+    ]),
+  };
+}
+
+/** Enzyme gland: a violet vesicle organ with rippling secretory pods. */
+function enzymeGland(): MachineModel {
+  const pods: Part[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9;
+    const r = 0.55 + (i % 2) * 0.2;
+    pods.push({ geometry: wobble(new SphereGeometry(0.3 + (i % 3) * 0.06, 12, 10), 0.04, 5, i), color: '#b78cff', color2: '#8a5ed8', glow: 0.6, position: [Math.cos(a) * r, 0.75 + (i % 3) * 0.28, Math.sin(a) * r] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.15, '#6a4a7a'),
+      { geometry: wobble(new SphereGeometry(0.72, 20, 14), 0.05, 3), color: '#8e5aa8', color2: '#6a3a88', glow: 0.25, position: [0, 0.8, 0], scale: [1, 0.9, 1] },
+      ...pods,
+      { geometry: lathe([[0.2, 0], [0.16, 0.3], [0.22, 0.45]], 12), color: RESOURCES.enzyme.color, glow: 0.9, position: [0, 0.45, 1.05], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.62, 16, 12), color: '#e8d8ff', glow: 0.35, position: [0, 1.65, 0], scale: [1, 0.75, 1] }]),
+  };
+}
+
+/** Gas vent: a fluted breathing chimney over its bubble pool. */
+function gasVent(): MachineModel {
+  const flutes: Part[] = [];
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    flutes.push({ geometry: new CapsuleGeometry(0.09, 1.9, 2, 6), color: '#9ad8cc', color2: '#6ab0a4', glow: 0.35, position: [Math.cos(a) * 0.42, 1.2, Math.sin(a) * 0.42], rotation: [Math.sin(a) * 0.08, 0, -Math.cos(a) * 0.08] });
+  }
+  return {
+    body: mergeParts([
+      { geometry: wobble(lathe([[0.95, 0], [0.9, 0.2], [0.62, 0.35], [0.5, 0.6]], 22), 0.04, 3), color: '#7a5a6a', color2: '#5a3e50' },
+      { geometry: lathe([[0.5, 0.3], [0.42, 1.2], [0.38, 1.9], [0.55, 2.35], [0.62, 2.45]], 20), color: '#b8a0b0', color2: '#8a7a90', position: [0, 0, 0] },
+      ...flutes,
+      { geometry: new TorusGeometry(0.58, 0.07, 6, 24), color: '#c9f5ea', glow: 0.8, position: [0, 2.45, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.4, 14, 10), color: '#d8f0ff', glow: 0.5, position: [0, 2.6, 0], scale: [1, 0.55, 1] }]),
+  };
+}
+
+/** Routing valve: a pinching muscular sphincter (its aperture is a live per-instance ring). */
+function routingValve(): MachineModel {
+  return {
+    body: mergeParts([
+      rootPad(0.7),
+      { geometry: new CapsuleGeometry(0.22, 0.9, 4, 12), color: '#d98a8a', color2: '#b0606a', position: [0, 0.45, 0], rotation: [Math.PI / 2, 0, 0] },
+      { geometry: wobble(new TorusGeometry(0.38, 0.17, 10, 24), 0.03, 6), color: '#c0606e', color2: '#983e52', glow: 0.2, position: [0, 0.5, 0] },
+      { geometry: new SphereGeometry(0.1, 8, 6), color: '#ffd27a', glow: 1, position: [0, 0.95, 0] },
+    ]),
+    sac: null,
+  };
+}
+
+/** SCFA uptake socket: tissue cup with mint bristles. */
+function scfaSocket(): MachineModel {
+  const bristles: Part[] = [];
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    bristles.push({ geometry: new CapsuleGeometry(0.06, 0.4, 2, 6), color: '#7dffc8', glow: 0.6, position: [Math.cos(a) * 0.6, 0.4, Math.sin(a) * 0.6], rotation: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] });
+  }
+  return {
+    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 22), color: '#8a6a78', color2: '#6a4e5e' }, ...bristles]),
+    sac: null,
+  };
+}
+
+/** Aperture ring for valves and vents: scaled per instance by actual openness (spec §12.2). */
+export function apertureGeometry(): BufferGeometry {
+  return mergeParts([{ geometry: new TorusGeometry(0.3, 0.09, 8, 20), color: '#ffffff', glow: 0.7 }]);
+}
+
 export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
+  fermenter,
+  enzymeGland,
+  gasVent,
+  routingValve,
+  scfaSocket,
   collector,
   digester,
   vacuole,

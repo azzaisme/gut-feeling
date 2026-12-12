@@ -3,7 +3,14 @@
  * scale with materials, not objects. Animation runs in the vertex shader from one shared time
  * uniform plus per-instance attributes updated at simulation rate (4 Hz), never per frame.
  */
-import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type WebGLProgramParametersWithUniforms } from 'three';
+import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+
+/**
+ * Peristaltic pulse (spec §8.2, §12.3): a squeezing wave across the marked band, visual-only
+ * vertex deformation of the tissue (collision never moves). Shared by every tissue material and
+ * written once per frame from the active event (band = minX, maxX, minZ, maxZ; amount 0–1).
+ */
+export const PERISTALSIS = { band: { value: new Vector4(0, 0, 0, 0) }, amount: { value: 0 } };
 
 export interface SharedUniforms {
   time: { value: number };
@@ -17,9 +24,23 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uHeal = u.heal;
+    shader.uniforms.uPulseBand = PERISTALSIS.band;
+    shader.uniforms.uPulseAmt = PERISTALSIS.amount;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vWorld;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGlow = aGlow;\nvWorld = (modelMatrix * vec4(position, 1.0)).xyz;');
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vWorld;\nuniform float uTime;\nuniform vec4 uPulseBand;\nuniform float uPulseAmt;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vGlow = aGlow;
+        vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
+        if (uPulseAmt > 0.001) {
+          float inX = smoothstep(uPulseBand.x - 3.0, uPulseBand.x, vWorld.x) * (1.0 - smoothstep(uPulseBand.y, uPulseBand.y + 3.0, vWorld.x));
+          float inZ = smoothstep(uPulseBand.z - 3.0, uPulseBand.z, vWorld.z) * (1.0 - smoothstep(uPulseBand.w, uPulseBand.w + 3.0, vWorld.z));
+          float squeeze = sin(vWorld.x * 0.55 - uTime * 3.2) * 0.5 + 0.5;
+          transformed.y += uPulseAmt * inX * inZ * squeeze * squeeze * 0.22;
+          vGlow += uPulseAmt * inX * inZ * squeeze * 0.6;
+        }`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uHeal;\nvarying float vGlow;\nvarying vec3 vWorld;')
       .replace(
@@ -35,7 +56,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         totalEmissiveRadiance += vec3(1.0, 0.5, 0.32) * vein * 0.55;`,
       );
   };
-  m.customProgramCacheKey = () => 'tissue-v1';
+  m.customProgramCacheKey = () => 'tissue-v2';
   return m;
 }
 

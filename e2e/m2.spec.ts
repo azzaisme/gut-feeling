@@ -166,7 +166,8 @@ test('Stage 2 completes from gameplay predicates; villus factory screenshot', as
   const villus = g.structures.filter((m) => m.region === 'villus' && !m.gifted);
   expect(villus.map((m) => m.defId)).toEqual(expect.arrayContaining(['collector', 'digester', 'proteinColony', 'splitter', 'merger', 'waterRecycler', 'vacuole']));
   await page.waitForTimeout(400);
-  await expect(page.locator('.obj-title')).toContainText('Stage 2 complete');
+  // M3: once Stage 2 completes the objective panel moves on to the Stage 3 gate.
+  await expect(page.locator('.obj-title')).toContainText('Stage 3 — Biological industry');
   await page.evaluate(() => {
     window.__gf.test.teleport(55, 0, 9.5);
     window.__gf.test.lookAt(68, 0.5, -2);

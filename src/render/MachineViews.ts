@@ -33,7 +33,7 @@ import { portResource, portWorld } from '../sim/Pools';
 import type { MachineState, Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
-import { MODEL_BUILDERS, bacteriumGeometry, portGeometries } from './MachineModels';
+import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
 import { machineBodyMaterial, machineSacMaterial, type SharedUniforms } from './Materials';
 
 export const MAX_PER_MODEL = 160;
@@ -172,6 +172,7 @@ function softDisc(): DataTexture {
 
 const _m = new Matrix4();
 const _q = new Quaternion();
+const _qTilt = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
@@ -213,6 +214,7 @@ export class MachineViews {
   private readonly sacMat: Material;
   private readonly bacteria: Batch;
   private readonly fill: Batch;
+  private readonly aperture: Batch;
   private readonly portsOut: Batch;
   private readonly portsIn: Batch;
   private readonly shadows: InstancedMesh;
@@ -255,6 +257,10 @@ export class MachineViews {
     const fillGeo = mergeParts([{ geometry: new SphereGeometry(1, 16, 12), color: '#ffffff', glow: 0.5 }]);
     this.fill = makeBatch(fillGeo, this.bodyMat, MAX_PER_MODEL, 'vacuole-fill');
     this.group.add(this.fill.mesh);
+    const apGeo = apertureGeometry();
+    this.aperture = makeBatch(apGeo, this.bodyMat, MAX_PER_MODEL, 'valve-aperture');
+    this.group.add(this.aperture.mesh);
+    this.disposables.push(apGeo);
     const pg = portGeometries();
     this.portsOut = makeBatch(pg.out, this.bodyMat, MAX_PORTS, 'ports-out');
     this.portsIn = makeBatch(pg.in, this.bodyMat, MAX_PORTS, 'ports-in');
@@ -309,11 +315,24 @@ export class MachineViews {
 
   /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
   primeForWarmup(on: boolean): void {
-    const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.portsOut, this.portsIn];
+    const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.aperture, this.portsOut, this.portsIn];
     for (const b of all) b.mesh.count = on ? 1 : 0;
     this.shadows.count = on ? 1 : 0;
     this.icons.count = on ? 1 : 0;
   }
+
+  /**
+   * Region culling (spec §15.4, M2 gap closed in M3): machines in regions that are not drawn are
+   * left out of the instance batches, so their vertices, ports, bacteria and icons cost nothing.
+   * Interaction bounds are kept for every machine (aiming never reaches a culled region anyway).
+   */
+  private visibleRegions: ReadonlySet<string> | null = null;
+  setVisibleRegions(regions: ReadonlySet<string>): void {
+    this.visibleRegions = regions;
+  }
+
+  /** Instances drawn after the last sync (perf evidence). */
+  drawnMachines = 0;
 
   /** Rebuild all instance data from canonical state (called at simulation rate). */
   sync(state: Readonly<WorldState>): void {
@@ -323,6 +342,7 @@ export class MachineViews {
     const counts = new Map<string, number>();
     let bacteria = 0;
     let fills = 0;
+    let apertures = 0;
     let outs = 0;
     let ins = 0;
     let shadows = 0;
@@ -333,12 +353,18 @@ export class MachineViews {
       connected.add(`${l.source}/${l.sourcePort}`);
       connected.add(`${l.target}/${l.targetPort}`);
     }
+    let drawn = 0;
     for (const m of Object.values(state.machines)) {
       const def = MACHINES[m.defId];
       if (!def) continue;
+      if (this.visibleRegions && !this.visibleRegions.has(m.region)) {
+        this.bounds.set(m.id, { x: m.position[0], y: m.position[1], z: m.position[2], r: Math.max(def.footprint[0], def.footprint[1]) * 0.5, h: def.height });
+        continue;
+      }
       const key = def.modelKey;
       const batch = this.body.get(key);
       if (!batch) continue;
+      drawn++;
       const i = counts.get(key) ?? 0;
       if (i >= MAX_PER_MODEL) continue;
       counts.set(key, i + 1);
@@ -413,6 +439,21 @@ export class MachineViews {
           fills++;
         }
       }
+      // Valve / vent aperture: the sphincter ring opens with the actual openness (spec §12.2):
+      // a closed valve or sealed vent pinches shut; an open valve dilates with its rate cap.
+      if ((def.valve || def.sealable) && apertures < MAX_PER_MODEL && m.maturation > 0) {
+        const open = def.valve ? (m.passing ? 0.35 + 0.65 * Math.min(1, m.settings.rateCap / def.valve.maxRate) : 0.12) : m.settings.open ? 1 : 0.15;
+        const y = def.valve ? 0.5 : 2.45;
+        _q.setFromAxisAngle(_up, m.yaw);
+        const tilt = def.valve ? _dir.set(1, 0, 0) : null;
+        if (tilt) _q.multiply(_qTilt.setFromAxisAngle(tilt, 0));
+        else _q.multiply(_qTilt.setFromAxisAngle(_dir.set(1, 0, 0), Math.PI / 2));
+        _m.compose(_p.set(m.position[0], m.position[1] + y, m.position[2]), _q, _s.set(open * (def.valve ? 1 : 1.8), open * (def.valve ? 1 : 1.8), 1));
+        this.aperture.mesh.setMatrixAt(apertures, _m);
+        this.aperture.mesh.setColorAt(apertures, _c.set(def.valve ? (m.passing ? '#ffd27a' : '#ff6a5a') : m.settings.open ? '#c9f5ea' : '#ff6a5a'));
+        this.aperture.anim.setXYZW(apertures, phase, m.activity, m.maturation, 0);
+        apertures++;
+      }
       // Ports: buds for outputs, collars for inputs, tinted by resource (grey when unset).
       for (const port of def.ports) {
         const r = portResource(m, port);
@@ -435,6 +476,7 @@ export class MachineViews {
         else ins++;
       }
     }
+    this.drawnMachines = drawn;
     for (const [key, b] of this.body) {
       const n = counts.get(key) ?? 0;
       this.finish(b, n);
@@ -443,6 +485,7 @@ export class MachineViews {
     }
     this.finish(this.bacteria, bacteria);
     this.finish(this.fill, fills);
+    this.finish(this.aperture, apertures);
     this.finish(this.portsOut, outs);
     this.finish(this.portsIn, ins);
     this.shadows.count = shadows;
@@ -502,7 +545,7 @@ export class MachineViews {
   }
 
   dispose(): void {
-    for (const b of [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.portsOut, this.portsIn]) b.mesh.dispose();
+    for (const b of [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.aperture, this.portsOut, this.portsIn]) b.mesh.dispose();
     this.shadows.dispose();
     this.icons.dispose();
     for (const d of this.disposables) d.dispose();

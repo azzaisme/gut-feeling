@@ -7,6 +7,9 @@ export function statusSentence(m: MachineState): string {
   const def = MACHINES[m.defId];
   const res = m.status.resource ? RESOURCES[m.status.resource].label : '';
   if (m.maturation < 1) return `Germinating ${Math.round(m.maturation * 100)}%`;
+  // Sealed vents and hand-closed valves say so at once (even before the next tick runs).
+  if (def?.sealable && !m.settings.open) return 'Outlet sealed — gas is backing up (open it in the inspector)';
+  if (def?.valve && !m.settings.open) return 'Paused by valve — closed by hand';
   if (m.colony?.dormant) return m.colony.feed > 0 ? 'Dormant — reviving on feed' : 'Dormant — needs Sugar and Water';
   switch (m.status.code) {
     case 'working':
@@ -42,6 +45,8 @@ export function statusSentence(m: MachineState): string {
 
 export function statusClass(m: MachineState): string {
   if (m.maturation < 1) return 'st-building';
+  const def = MACHINES[m.defId];
+  if ((def?.sealable || def?.valve) && !m.settings.open) return 'st-blocked';
   if (m.colony?.dormant) return 'st-dormant';
   return `st-${m.status.code}`;
 }

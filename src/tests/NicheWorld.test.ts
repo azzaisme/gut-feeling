@@ -6,6 +6,7 @@ import { CollisionWorld } from '../world/CollisionWorld';
 import { buildNicheCollision } from '../world/NicheLayout';
 import { buildWorldCollision } from '../world/WorldLayout';
 import { VILLUS } from '../data/villus';
+import { BASIN } from '../data/basin';
 
 function world(gateOpen: boolean): CollisionWorld {
   const w = new CollisionWorld();
@@ -60,9 +61,9 @@ describe('Safe Niche layout collision (spec §4, §5)', () => {
 });
 
 describe('World layout: outlet corridor and Villus Forest (spec §4, M2)', () => {
-  const worldOf = (nicheOpen: boolean, villusEastOpen = false) => {
+  const worldOf = (nicheOpen: boolean, villusEastOpen = false, basinSouthOpen = false) => {
     const w = new CollisionWorld();
-    w.build(buildWorldCollision({ nicheOpen, villusEastOpen }));
+    w.build(buildWorldCollision({ nicheOpen, villusEastOpen, basinSouthOpen }));
     return w;
   };
 
@@ -98,6 +99,50 @@ describe('World layout: outlet corridor and Villus Forest (spec §4, M2)', () =>
     const open = new PlayerController(worldOf(true, true), new Vector3(80, 0, 0), -Math.PI / 2);
     walk(open, 4, { sprint: true });
     expect(feet(open).x).toBeGreaterThan(VILLUS.center[0] + VILLUS.radius + 1);
-    expect(feet(open).x).toBeLessThan(VILLUS.center[0] + VILLUS.radius + VILLUS.gate.tunnelDepth + 0.1);
+  });
+});
+
+describe('World layout: fermentation basin (spec §4, M3)', () => {
+  const worldOf = (basinSouthOpen = false) => {
+    const w = new CollisionWorld();
+    w.build(buildWorldCollision({ nicheOpen: true, villusEastOpen: true, basinSouthOpen }));
+    return w;
+  };
+  const yawTo = (from: readonly number[], to: readonly number[]) => Math.atan2(-(to[0]! - from[0]!), -(to[2]! - from[2]!));
+
+  it('once the villus east ring opens, the player walks the corridor into the basin', () => {
+    const c = new PlayerController(worldOf(), new Vector3(80, 0, 0), -Math.PI / 2);
+    walk(c, 5, { sprint: true });
+    const f = feet(c);
+    expect(f.x).toBeGreaterThan(BASIN.boundaryX + 5);
+    expect(c.grounded).toBe(true);
+    expect(f.y).toBeCloseTo(0, 1);
+  });
+
+  it('both basin ramps climb onto their build shelves; the chamber and the hall wall are solid', () => {
+    for (const r of BASIN.ramps) {
+      const start = new Vector3(r.from[0] + (r.from[0] - r.to[0]) * 0.3, 0, r.from[2] + (r.from[2] - r.to[2]) * 0.3);
+      const c = new PlayerController(worldOf(), start, yawTo(r.from, r.to));
+      walk(c, 2.8, {});
+      expect(feet(c).y, `ramp to ${r.to.join(',')}`).toBeGreaterThan(1.4);
+    }
+    // Walking east from the west pad runs into the domed chamber, never through it.
+    const ch = new PlayerController(worldOf(), new Vector3(112, 0, 0), -Math.PI / 2);
+    walk(ch, 4, { sprint: true });
+    expect(feet(ch).x).toBeLessThan(BASIN.chamber.center[0] - BASIN.chamber.radius + 0.6);
+    const wall = new PlayerController(worldOf(), new Vector3(140, 0, -5), 0); // face −z (north)
+    walk(wall, 5, { sprint: true });
+    expect(Math.hypot(feet(wall).x - BASIN.center[0], feet(wall).z)).toBeLessThan(BASIN.radius);
+  });
+
+  it('the south gate to the distal colon is sealed until Stage 3, then opens onto a short tunnel', () => {
+    const start = new Vector3(125, 0, 12);
+    const sealed = new PlayerController(worldOf(false), start.clone(), Math.PI); // face +z (south)
+    walk(sealed, 4, { sprint: true });
+    expect(feet(sealed).z).toBeLessThan(BASIN.radius);
+    const open = new PlayerController(worldOf(true), start.clone(), Math.PI);
+    walk(open, 4, { sprint: true });
+    expect(feet(open).z).toBeGreaterThan(BASIN.radius + 1);
+    expect(feet(open).z).toBeLessThan(BASIN.radius + BASIN.gate.tunnelDepth + 0.1);
   });
 });

@@ -8,10 +8,14 @@ import { SUITABILITY } from '../data/balance';
 import { REGIONS } from '../data/regions';
 import { RESOURCES } from '../data/resources';
 import type { ResourceId } from '../sim/types';
+import type { Blueprint } from '../sim/WorldState';
 import { button, el } from './dom';
 
 export interface CatalogueCallbacks {
   onBuild(defId: string): void;
+  onStamp?(blueprintId: string): void;
+  onRenameBlueprint?(blueprintId: string, name: string): void;
+  onDeleteBlueprint?(blueprintId: string): void;
   onAssign(defId: string, slot: number): void;
   onClose(): void;
 }
@@ -69,8 +73,11 @@ export class Catalogue {
   private lastStage = 1;
   private lastBiomass = 0;
 
-  open(stage: number, biomass: number): void {
+  private blueprints: readonly Blueprint[] = [];
+
+  open(stage: number, biomass: number, blueprints: readonly Blueprint[] = []): void {
     this.root.hidden = false;
+    this.blueprints = blueprints;
     this.render(stage, biomass);
     this.root.querySelector<HTMLElement>('.cat-build:not([disabled])')?.focus({ preventScroll: true });
   }
@@ -88,6 +95,30 @@ export class Catalogue {
     this.lastBiomass = biomass;
     const q = this.filter.value.trim().toLowerCase();
     this.list.replaceChildren();
+    // Blueprints (spec §10, Stage 3): stamp, rename, delete. Names are local to this save.
+    if (stage >= 3) {
+      this.list.append(el('h3', { class: 'cat-cat' }, 'Blueprints'));
+      if (this.blueprints.length === 0) this.list.append(el('p', { class: 'fineprint', id: 'cat-blueprints-empty' }, 'None yet. Press V in the world, click up to 8 structures, then V again to save and stamp. Middle-click copies one structure’s settings and rotation.'));
+      for (const b of this.blueprints) {
+        const name = el('input', { type: 'text', value: b.name, maxlength: 32, 'aria-label': 'Blueprint name' });
+        const cost = b.machines.reduce((t, m) => t + (MACHINES[m.defId]?.cost ?? 0), 0);
+        this.list.append(
+          el(
+            'article',
+            { class: 'cat-item', 'data-blueprint': b.id },
+            el('div', { class: 'cat-row' }, name, el('span', { class: 'cost' }, `${b.machines.length} structures · ${b.links.length} links · from ${cost} ❀ + links`)),
+            el('p', { class: 'cat-ports' }, b.machines.map((m) => MACHINES[m.defId]?.name ?? m.defId).join(' · ')),
+            el(
+              'div',
+              { class: 'cat-row' },
+              button('Stamp', () => this.cb.onStamp?.(b.id), { class: 'btn btn-primary cat-stamp' }),
+              button('Rename', () => this.cb.onRenameBlueprint?.(b.id, name.value), { class: 'btn btn-mini' }),
+              button('Delete', () => this.cb.onDeleteBlueprint?.(b.id), { class: 'btn btn-mini btn-danger' }),
+            ),
+          ),
+        );
+      }
+    }
     for (const cat of CATEGORIES) {
       const defs = Object.values(MACHINES).filter((d) => d.buildable && d.category === cat && (!q || d.name.toLowerCase().includes(q) || d.description.toLowerCase().includes(q)));
       if (!defs.length) continue;

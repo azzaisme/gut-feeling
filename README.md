@@ -5,12 +5,17 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M2 Network and expansion** — after the Safe Niche (M1: land, wake the starter
-digester, link membranes, feed the starter colony through the First meal, open the Stage 1 gate),
-the outlet corridor leads into the **Villus Forest**: its own collector site and tissue seep, Stage 2
-machines (adjustable splitter, merger, absorption node, water recycler, breeding colonies of the
-generalist / fibre / protein guilds), seeded host events (Breakfast, Water break) and the Stage 2
-gate (two guilds viable for 60 s). The basin beyond the forest’s east gate arrives in M3.
+**Current milestone: M3 Biological industry** — after the Safe Niche (M1) and the Villus Forest (M2:
+splitters, mergers, recyclers, breeding colonies, Breakfast / Water break, two guilds for 60 s), the
+villus east ring opens onto the **Fermentation Basin**: a plum/teal/honey proximal-colon hall with a
+domed fermentation chamber, bubble pools (the only places a gas vent can grow) and its own fibre-rich
+collector site. Stage 3 machines: **fermenter** (fibre + water → SCFA + gas + waste; a full gas buffer
+pauses it and leaks into the region as pressure), **enzyme gland**, **gas vent** (real venting,
+sealable outlet), **routing valve** (rate cap, priority, manual open/close, threshold mode) and the
+digester’s optional enzyme input (1.8 food/s). Regional pressure, SCFA healing, four new host events
+(Pizza night, Fibre-rich meal, Quiet sleep, Peristaltic pulse), the Tab diagnostics overlay, Alt flow
+labels, middle-click copy, blueprint stamps and the Stage 3 gate (35 SCFA from Stage 3 on, basin
+pressure < 60 held 90 s). The distal colon beyond the basin’s south gate arrives in M4.
 
 ## Requirements
 
@@ -46,8 +51,11 @@ npm run build:e2e && npm run preview:e2e
 node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=40
 # M2: Stage 1 + 2 reference campaign, then ~80 structures across both regions; viewpoint villus|corridor
 node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=55 --campaign --view=corridor
+# M3: Stage 1–3 reference campaign, then ~120 structures across three regions; viewpoint basin|basin-gate
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=62 --campaign3 --view=basin
 node scripts/screenshot-m1.mjs     # docs/screenshots/m1-starter-factory.png
 node scripts/screenshot-m2.mjs     # docs/screenshots/m2-villus-factory.png, m2-villus-arrival.png
+node scripts/screenshot-m3.mjs     # docs/screenshots/m3-basin-factory.png, m3-diagnostics.png, m3-basin-arrival.png
 ```
 
 OpenGame quality gate (no login, no deploy):
@@ -80,7 +88,11 @@ opengame check . --build --json
 | Remove (demolish / unlink) | X, then click; linked or storing structures ask for a second click |
 | Undo last build / link / removal (10 s) | Z |
 | Neural log (forecast, past events, objectives, warnings, signals) | J |
-| Regional map (regions, collector sites, local supply, recovery) | M |
+| Regional map (regions, collector sites, local supply, recovery, bubble pools, top bottlenecks → waypoint) | M |
+| Diagnostics overlay (per-region causes, trends, one recommendation, top bottlenecks) | Tab (stays in the world; Tab again closes) |
+| Show flows on nearby links | hold Alt |
+| Copy a structure’s kind, rotation and settings into the build tool | Middle click |
+| Blueprint (Stage 3): select up to 8 structures, save, stamp | V, click structures, V again; R rotates 90°; left click stamps; right click cancels. Saved blueprints: catalogue (B) → Stamp / Rename / Delete |
 | Pause / release cursor | Esc |
 
 ### How to play Stage 1
@@ -102,6 +114,20 @@ collector’s water (adjustable splitter, E to set its ratio) and recycle the co
 colony in the niche fed too: Stage 2 completes when any two guilds are viable (fed, vitality ≥ 55,
 population ≥ 40) at the same time for 60 s. Host events (Breakfast, Water break) are forecast 30 s
 ahead; buffer them with vacuoles.
+
+### How to play Stage 3
+
+Walk east through the villus east ring into the fermentation basin. Grow a collector on the basin
+inflow socket (east of the domed chamber, under the honey beam) and a digester — half the basin’s
+food is fibre. Grow a **fermenter** (slot 1) and feed it fibre and water; route its SCFA to the
+basin’s **SCFA uptake socket** (it heals the barrier) and its waste to the drain. Its gas must go
+somewhere: a **gas vent** (slot 2) grows only over one of the glowing bubble pools around the chamber.
+Without one, the fermenter’s gas buffer fills, the fermenter slows to its leak and pressure rises
+(press **Tab** to see exactly why). A **routing valve** caps, closes or prioritises a flow, or opens
+only above/below a threshold (e.g. let gas through only above 6). Enzyme glands turn amino + sugar
+into enzymes that speed a digester to 1.8 food/s. Stage 3 completes after 35 SCFA have been produced
+from Stage 3 on while the basin’s pressure stays below 60 for 90 s. Stage 3 also raises every site’s
+quiet supply (0.9 food / 0.55 water per site), so earlier digesters may need new outlets.
 
 The game pauses (and freezes the simulation) whenever the window loses focus, the tab is hidden or
 the mouse capture is lost. Click **Resume** to recapture the mouse; browsers refuse recapture for
@@ -131,24 +157,27 @@ src/
   app/Gameplay.ts    per-session tool modes, hotbar, aim, prompts, guided beacon, view sync
   app/TestBridge.ts  test-only command bridge (compiled into the e2e build only)
   data/              all tuning and content: resources, machines (ports/pools/recipes), balance,
-                     regions, events, objectives, dialogue, niche + villus (layouts), world (composition)
+                     regions, events, objectives, dialogue, niche + villus + basin (layouts), world
+                     (composition: inflow sites, gas pockets, stage sockets, peristaltic bands)
   sim/               pure TypeScript simulation: WorldState, Simulation (tick order), Network
                      (snapshot transfers), Recipes (atomic batches), Colonies, Environment (H/N/B/P/G/R),
                      HostDirector (opening, events, supply), Progression (gates, director lines),
-                     Commands, Placement (shared validation), Pools (food sub-ledgers), ResourceLedger
-                     (conservation), Entities (New Game), FixedClock, Random, CommandQueue, types
+                     Commands (incl. blueprints, copied settings), Placement (shared validation), Pools
+                     (food sub-ledgers), ResourceLedger (conservation), Entities (New Game),
+                     EventModifiers (derived event effects), Diagnostics (causes, recommendation,
+                     bottlenecks), FixedClock, Random, CommandQueue, types
   player/            Input, Controller, Interactor (aim), BuildTool, LinkTool
-  world/             CollisionWorld (Octree), NicheLayout (niche collision), WorldLayout (corridor +
-                     villus collision), TestArena (controller tests)
-  render/            GameRenderer, QualityPresets, AdaptiveResolution, NicheScene, VillusScene, MachineModels,
+  world/             CollisionWorld (Octree), NicheLayout (niche collision), WorldLayout (corridors,
+                     villus + basin collision), TestArena (controller tests)
+  render/            GameRenderer, QualityPresets, AdaptiveResolution, NicheScene, VillusScene, BasinScene, MachineModels,
                      MachineViews (instanced), MembraneViews (links + packets), ToolViews, Materials,
                      GeometryKit
   ui/                Screens, Hud, Catalogue, Inspector, StatusText, PerfOverlay, NeuralLog (J), RegionMap (M)
-  testing/           referenceStage1.ts, referenceStage2.ts — scripted reference player (real commands)
+  testing/           referenceStage1–3.ts — scripted reference player (real commands)
   tests/             Vitest unit, invariant, reference-run and tick-cost tests
   (audio/, persistence/ are added by later milestones, spec §15.1)
 e2e/                 Playwright smoke tests
-scripts/             zip.mjs (itch ZIP), measure-perf.mjs, screenshot-m1.mjs, screenshot-m2.mjs
+scripts/             zip.mjs (itch ZIP), measure-perf.mjs, screenshot-m1/m2/m3.mjs
 public/assets/       bundled local assets (none yet; everything is procedural)
 ```
 
@@ -160,5 +189,5 @@ public/assets/       bundled local assets (none yet; everything is procedural)
   verified. Real-GPU frame rates not yet measured (see `STATUS.md`).
 - No saves yet (persistence is milestone M8 scope per spec §16); there is no Continue button.
 - No audio yet (M7).
-- Two regions exist (Safe Niche, Villus Forest; Stages 1–2). The villus east gate opens onto a short
-  sealed tunnel: the fermentation basin is M3.
+- Three regions exist (Safe Niche, Villus Forest, Fermentation Basin; Stages 1–3). The basin’s south
+  gate opens onto a short sealed tunnel: the distal colon is M4.

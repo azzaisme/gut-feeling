@@ -8,6 +8,9 @@ import { NICHE } from '../data/niche';
 import { VILLUS } from '../data/villus';
 import { MACHINES } from '../data/machines';
 import { runReferenceCampaign } from '../testing/referenceStage2';
+import { runReferenceCampaign3 } from '../testing/referenceStage3';
+import { BASIN } from '../data/basin';
+import { GAS_POCKETS } from '../data/world';
 import { getDef, portDef, portWorld } from '../sim/Pools';
 import type { GameCommand } from '../sim/Commands';
 import { earnBiomass } from '../sim/ResourceLedger';
@@ -88,6 +91,13 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       resync();
       return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
     },
+    /** Fast-forward the Stage 1 + 2 + 3 reference factory (real commands) on this session. */
+    runReferenceCampaign3(maxSeconds = 1500) {
+      const s = need();
+      const run = runReferenceCampaign3(s.sim, maxSeconds);
+      resync();
+      return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, gate3: run.gate3, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
+    },
     /** Machines near a world point (for aiming at things the test just grew). */
     machinesNear(x: number, z: number, r = 1) {
       return Object.values(need().sim.state.machines)
@@ -102,11 +112,19 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       const s = need();
       earnBiomass(s.sim.state, 'event', 4000);
       const villusOpen = s.sim.state.regions.villus.unlocked;
-      const defs = villusOpen ? ['vacuole', 'splitter', 'merger', 'proteinColony', 'relay', 'fibreColony', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony'] : ['vacuole', 'distributor', 'relay', 'starterColony'];
+      const basinOpen = s.sim.state.regions.basin.unlocked;
+      const defs = basinOpen
+        ? ['vacuole', 'fermenter', 'splitter', 'routingValve', 'proteinColony', 'enzymeGland', 'relay', 'fibreColony', 'merger', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony']
+        : villusOpen
+          ? ['vacuole', 'splitter', 'merger', 'proteinColony', 'relay', 'fibreColony', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony']
+          : ['vacuole', 'distributor', 'relay', 'starterColony'];
       let placed = 0;
-      const pads = villusOpen ? [...NICHE.pads, ...VILLUS.pads] : NICHE.pads;
-      // Alternate regions so both fill even when the target is reached early.
-      const order = villusOpen ? pads.slice().sort((a, b) => (a.region === b.region ? 0 : a.region === 'villus' ? -1 : 1)) : pads;
+      const pads = basinOpen ? [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads] : villusOpen ? [...NICHE.pads, ...VILLUS.pads] : NICHE.pads;
+      // Interleave regions so all fill even when the target is reached early.
+      const rank: Record<string, number> = { basin: 0, villus: 1, niche: 2 };
+      const order = villusOpen ? pads.slice().sort((a, b) => (rank[a.region] ?? 3) - (rank[b.region] ?? 3)) : pads;
+      // Gas vents on every free bubble pool (they only grow there).
+      if (basinOpen) for (const pk of GAS_POCKETS) if (s.gameplay.command({ type: 'PlaceMachine', defId: 'gasVent', position: [...pk.position] as Vec3, yaw: 0 }, true)[0]?.ok) placed++;
       const perPad = Math.ceil(target / order.length);
       for (const pad of order) {
         let onPad = 0;

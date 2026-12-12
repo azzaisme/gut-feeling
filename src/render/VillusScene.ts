@@ -17,7 +17,6 @@ import {
   Color,
   CylinderGeometry,
   DoubleSide,
-  Frustum,
   Group,
   InstancedMesh,
   Matrix4,
@@ -33,11 +32,11 @@ import {
   TorusGeometry,
   TubeGeometry,
   Vector3,
-  type Camera,
   type Scene,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { VILLUS, VILLUS_CLEAR } from '../data/villus';
+import { BASIN } from '../data/basin';
 import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
@@ -156,12 +155,12 @@ function tissueParts(): Part[] {
   tube.rotateZ(Math.PI / 2);
   wobble(tube, 0.18, 0.8);
   parts.push({ geometry: flipFaces(tube), color: '#b9656c', color2: '#8c4558', glow: 0.55, position: [29 + corridorLen / 2, 4.2, 0] });
-  const eastTube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1.5, 24, 4, true);
+  // East corridor: from the basin ring to the fermentation basin's west mouth (M3: no end cap).
+  const eastLen = BASIN.corridor.x1 - (cx + R) + 1.5;
+  const eastTube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, eastLen, 24, 6, true);
   eastTube.rotateZ(Math.PI / 2);
-  parts.push({ geometry: flipFaces(eastTube), color: '#8a5a6e', color2: '#5d3a52', glow: 0.5, position: [cx + R + g.tunnelDepth / 2, g.center[1] - 0.4, 0] });
-  const endCap = new CircleGeometry(g.tunnelHalfWidth + 0.7, 24);
-  endCap.rotateY(-Math.PI / 2);
-  parts.push({ geometry: endCap, color: '#5a3550', color2: '#40243a', glow: 0.6, position: [cx + R + g.tunnelDepth + 0.6, g.center[1] - 0.4, 0] });
+  wobble(eastTube, 0.18, 0.8);
+  parts.push({ geometry: flipFaces(eastTube), color: '#8a5a6e', color2: '#5d3a52', glow: 0.5, position: [cx + R + eastLen / 2 - 0.5, g.center[1] - 0.4, 0] });
   // Food inlet orifice in the dome above the villus collector site.
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [VILLUS.inlet[0], VILLUS.domeHeight - 0.9, VILLUS.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   parts.push(...capillaryArch());
@@ -186,11 +185,8 @@ export interface VillusView {
   readonly uniforms: SharedUniforms;
   setBuildMode(on: boolean): void;
   sync(state: Readonly<WorldState>): void;
-  /**
-   * Region visibility culling + forest LOD; call after the camera has been placed. Returns where
-   * the camera is and whether the corridor portal is in view (the niche uses it to cull itself).
-   */
-  updateVisibility(camera: Camera): { inVillus: boolean; portalInView: boolean };
+  /** Region visibility (decided by the app's region culler) + forest LOD around the camera. */
+  setVisible(visible: boolean, cameraPosition: Vector3): void;
   animate(seconds: number, dt: number, reducedMotion: boolean): void;
   applyQuality(p: QualityPreset): void;
   /** Make every mesh drawable for the boot warm-up (all programs compiled before the menu). */
@@ -349,7 +345,6 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   let forestLimit = Math.round(matrices.length * preset.detail);
   const forestCounts = { near: 0, far: 0 };
   const lastLod = new Vector3(1e9, 0, 0);
-  const camPos = new Vector3();
   const partition = (from: Vector3) => {
     let n = 0;
     let f = 0;
@@ -403,10 +398,6 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   let mealTarget = 0.1;
   let mealLevel = 0.1;
   let priming = false;
-  const frustum = new Frustum();
-  const proj = new Matrix4();
-  // The corridor is the only opening between the regions: if it is out of view, so is the region.
-  const portal = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
 
   const view: VillusView = {
     group,
@@ -426,17 +417,11 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       const ev = state.host.event;
       mealTarget = ev?.phase === 'active' && ev.id !== 'firstMeal' ? 1 : ev?.phase === 'forecast' ? 0.35 : 0.12;
     },
-    updateVisibility(camera) {
-      camera.getWorldPosition(camPos);
-      const inVillus = camPos.x > VILLUS.boundaryX - 2;
-      proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-      frustum.setFromProjectionMatrix(proj);
-      const portalInView = frustum.intersectsSphere(portal);
-      if (priming) return { inVillus, portalInView };
-      const visible = unlocked && (inVillus || portalInView);
-      if (group.visible !== visible) group.visible = visible;
-      if (visible && camPos.distanceToSquared(lastLod) > 4) partition(camPos);
-      return { inVillus, portalInView };
+    setVisible(visible, cam) {
+      if (priming) return;
+      const v = unlocked && visible;
+      if (group.visible !== v) group.visible = v;
+      if (v && cam.distanceToSquared(lastLod) > 4) partition(cam);
     },
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;

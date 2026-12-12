@@ -60,6 +60,8 @@ interface LinkVisual {
   vCount: number;
   flow: number;
   phase: number;
+  /** Region of the link (both ends share it); packets in culled regions are skipped. */
+  region: string;
 }
 
 export class MembraneViews {
@@ -74,6 +76,9 @@ export class MembraneViews {
   private pulses: { samples: Float32Array; t: number }[] = [];
   private readonly matrixArray: Float32Array;
   private firstSync = true;
+  /** Regions currently drawn (spec §15.4 region culling): packets elsewhere are not animated. */
+  private visibleRegions: ReadonlySet<string> | null = null;
+  private lastState: Readonly<WorldState> | null = null;
 
   constructor(private readonly scene: Scene, uniforms: SharedUniforms) {
     this.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: true, opacity: 0.78, depthWrite: false });
@@ -125,7 +130,44 @@ export class MembraneViews {
     }
   }
 
-  private buildGeometry(items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number }[]): BufferGeometry {
+  /** Region culling: only links in drawn regions get packets (re-colours packet slots). */
+  setVisibleRegions(regions: ReadonlySet<string>): void {
+    this.visibleRegions = regions;
+    if (this.lastState) this.recolourPackets();
+  }
+
+  private shown(vis: LinkVisual): boolean {
+    return !this.visibleRegions || this.visibleRegions.has(vis.region);
+  }
+
+  private recolourPackets(): void {
+    const colors = this.packets.instanceColor;
+    let n = 0;
+    for (const vis of this.visuals) {
+      if (!this.shown(vis)) continue;
+      const k = this.packetCount(vis.flow);
+      for (let j = 0; j < k && n < MAX_PACKETS; j++) this.packets.setColorAt(n++, vis.color);
+    }
+    if (colors) colors.needsUpdate = true;
+  }
+
+  /** Midpoints and flow of links within `radius` of a point (Alt flow labels, spec §10). */
+  nearbyLinks(x: number, y: number, z: number, radius: number, out: { id: string; x: number; y: number; z: number; d: number }[]): void {
+    out.length = 0;
+    const r2 = radius * radius;
+    for (const vis of this.visuals) {
+      if (!this.shown(vis)) continue;
+      const m = (SAMPLES >> 1) * 3;
+      const mx = vis.samples[m] ?? 0;
+      const my = vis.samples[m + 1] ?? 0;
+      const mz = vis.samples[m + 2] ?? 0;
+      const d = (mx - x) ** 2 + (my - y) ** 2 + (mz - z) ** 2;
+      if (d <= r2) out.push({ id: vis.id, x: mx, y: my, z: mz, d });
+    }
+    out.sort((a, b) => a.d - b.d);
+  }
+
+  private buildGeometry(items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region?: string }[]): BufferGeometry {
     const geos: BufferGeometry[] = [];
     this.visuals = [];
     let vStart = 0;
@@ -158,7 +200,7 @@ export class MembraneViews {
         samples[k * 3 + 1] = p.y;
         samples[k * 3 + 2] = p.z;
       }
-      this.visuals.push({ id: it.id, samples, length: len, color: new Color(RESOURCES[it.resource].color), vStart, vCount: count, flow: it.flow, phase: (vStart % 97) / 97 });
+      this.visuals.push({ id: it.id, samples, length: len, color: new Color(RESOURCES[it.resource].color), vStart, vCount: count, flow: it.flow, phase: (vStart % 97) / 97, region: it.region ?? '' });
       vStart += count;
     }
     const merged = geos.length ? mergeGeometries(geos, false) : new BufferGeometry();
@@ -178,12 +220,12 @@ export class MembraneViews {
     }
     if (sig !== this.signature) {
       this.signature = sig;
-      const items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number }[] = [];
+      const items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region: string }[] = [];
       for (const l of links) {
         const a = state.machines[l.source];
         const b = state.machines[l.target];
         if (!a || !b) continue;
-        items.push({ id: l.id, route: linkRoute(a, l.sourcePort, b, l.targetPort, l.waypoints), resource: l.resource, flow: l.flow });
+        items.push({ id: l.id, route: linkRoute(a, l.sourcePort, b, l.targetPort, l.waypoints), resource: l.resource, flow: l.flow, region: a.region });
         if (!this.firstSync && !this.knownLinks.has(l.id) && !l.gifted) this.pendingPulse.add(l.id);
       }
       this.knownLinks = new Set(links.map((l) => l.id));
@@ -209,13 +251,8 @@ export class MembraneViews {
       vis.flow = f;
     }
     if (dirty && flowAttr) flowAttr.needsUpdate = true;
-    const colors = this.packets.instanceColor;
-    let n = 0;
-    for (const vis of this.visuals) {
-      const k = this.packetCount(vis.flow);
-      for (let j = 0; j < k && n < MAX_PACKETS; j++) this.packets.setColorAt(n++, vis.color);
-    }
-    if (colors) colors.needsUpdate = true;
+    this.lastState = state;
+    this.recolourPackets();
   }
 
   private readonly pendingPulse = new Set<string>();
@@ -244,7 +281,7 @@ export class MembraneViews {
     let n = 0;
     for (const vis of this.visuals) {
       const k = this.packetCount(vis.flow);
-      if (k === 0) continue;
+      if (k === 0 || !this.shown(vis)) continue;
       const speed = 1.0 + vis.flow * 0.8;
       const base = reducedMotion ? 0 : (seconds * speed) / Math.max(0.5, vis.length);
       for (let j = 0; j < k && n < MAX_PACKETS; j++) {

@@ -291,7 +291,7 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .insp-status { font-weight: 700; font-size: 1.05rem; }
 .st-working, .st-socket { color: #b8ffcf; }
 .st-waiting { color: #ffd27a; }
-.st-blocked, .st-damaged { color: #ff9a8a; }
+.st-blocked, .st-damaged, .st-closed { color: #ff9a8a; }
 .st-dormant { color: #b8c4ff; }
 .st-building { color: #8dffb0; }
 .insp-pools { display: grid; gap: 0.3rem; margin: 0.5rem 0; }
@@ -318,6 +318,26 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .map-table th, .map-table td { border-bottom: 1px solid var(--line); padding: 0.25rem 0.3rem; text-align: left; vertical-align: top; }
 .obj-row[hidden] { display: none; }
 .cat-lock { color: #ffd6a0; font-size: 0.8rem; }
+
+.hud-diag[hidden] { display: none; }
+.hud-diag { top: 12.6rem; right: 0.7rem; width: min(23rem, 40vw); max-height: calc(100vh - 25rem); overflow-y: auto; font-size: 0.76rem; line-height: 1.3; }
+.diag-title { margin: 0 0 0.2rem; font-size: 0.9rem; color: #ffe4cf; }
+.diag-rec { margin: 0.2rem 0 0.4rem; font-weight: 700; color: #b8ffcf; }
+.diag-metric { margin: 0.25rem 0; }
+.diag-head { display: grid; grid-template-columns: 1rem 1fr auto; gap: 0.35rem; font-weight: 600; }
+.diag-k { color: var(--accent); }
+.diag-val { font-variant-numeric: tabular-nums; }
+.diag-causes { color: var(--ink-dim); padding-left: 1.35rem; }
+.hud-diag h4 { margin: 0.45rem 0 0.15rem; font-size: 0.74rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
+.diag-issues, .diag-bottlenecks { margin: 0; padding-left: 1.1rem; }
+.diag-p1 { color: #ffd27a; }
+.diag-p2 { color: #ff9a8a; }
+.diag-p3 { color: #ffb3a6; }
+.diag-p4 { color: #c9b2ff; }
+.diag-ok { color: #b8ffcf; }
+.flow-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.flow-label { position: absolute; left: 0; top: 0; font-size: 0.72rem; font-weight: 700; padding: 0.05rem 0.35rem; border-radius: 0.35rem; background: rgba(20, 8, 14, 0.78); border-left: 3px solid var(--flow, #fff); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.flow-label[hidden] { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .wave i { animation: none; }

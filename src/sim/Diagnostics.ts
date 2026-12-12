@@ -30,7 +30,7 @@ export interface MetricLine {
 export type IssueKind = 'starving' | 'blocked' | 'damaged' | 'event';
 
 export interface Issue {
-  /** 1 starvation, 2 blocked output, 3 damage, 4 event effect (spec §7.2 order). */
+  /** 1 starvation, 2 blocked output, 3 damage, 4 event effect (spec §7.2 order), 5 supply notes. */
   priority: number;
   /** Within a priority, root causes (a sealed vent, a closed valve) come before their symptoms. */
   root?: boolean;
@@ -143,8 +143,12 @@ export function regionIssues(state: Readonly<WorldState>, region: RegionId): Iss
     } else if (m.status.code === 'closed' && persisted) {
       out.push({ priority: 2, root: true, kind: 'blocked', machineId: m.id, text: `${name(m)}: paused by valve (${m.settings.open ? `${m.settings.mode} ${m.settings.threshold}` : 'closed by hand'})`, action: m.settings.open ? `Check ${name(m)}’s threshold (${m.settings.mode} ${m.settings.threshold}).` : `Open ${name(m)} when you want the flow back.` });
     } else if (m.status.code === 'waiting' && persisted && def.recipes.some((r) => r.kind === 'convert')) {
-      // Processing machines idling for an input are worth knowing about but rarely urgent.
-      out.push({ priority: 1, kind: 'starving', machineId: m.id, text: `${name(m)}: waiting for ${resLabel(m.status.resource)}`, action: `Link ${resLabel(m.status.resource)} into ${name(m)}.` });
+      // A processing machine idling for an input: unlinked is a real starvation; linked but short
+      // is an upstream supply limit (listed last, never the headline recommendation).
+      const port = def.ports.find((p) => p.direction === 'in' && p.pool === m.status.pool);
+      const linked = port ? Object.values(state.links).some((l) => l.target === m.id && l.targetPort === port.id) : false;
+      if (!linked) out.push({ priority: 1, kind: 'starving', machineId: m.id, text: `${name(m)}: nothing linked to its ${resLabel(m.status.resource)} input`, action: `Link ${resLabel(m.status.resource)} into ${name(m)}.` });
+      else out.push({ priority: 5, kind: 'event', machineId: m.id, text: `${name(m)}: running at ${Math.round(m.activity * 100)}% — its ${resLabel(m.status.resource)} supply is short`, action: `More ${resLabel(m.status.resource)} reaches ${name(m)} with a bigger share at its splitter, or a stored buffer before meals.` });
     }
     if (operationalMultiplier(m) === 0 || m.integrity < 60) {
       out.push({ priority: 3, kind: 'damaged', machineId: m.id, text: `${name(m)}: integrity ${Math.round(m.integrity)}%`, action: `Repair ${name(m)} (inspector) and fix what damages it (pressure > 75 or pathogens > 70).` });
@@ -238,11 +242,12 @@ export function diagnoseRegion(state: Readonly<WorldState>, region: RegionId): R
   const issues = regionIssues(state, region);
   let recommendation: string;
   const top = issues[0];
-  if (top) recommendation = top.action;
+  if (top && top.priority <= 4) recommendation = top.action;
   else if (r.pressure >= 50) recommendation = 'Pressure is high: vent more gas (another vent over a bubble pool) or slow the fermenters with a valve.';
   else if (r.pathogen > 25 && r.barrier < PATHOGENS.passiveDecayBarrier) recommendation = `Heal the barrier above ${PATHOGENS.passiveDecayBarrier} so the residual patches decay: send SCFA to the SCFA uptake socket.`;
   else if (colonies.length && d.W < 0.8) recommendation = 'Colonies are thirsty: link more water or keep a water vacuole beside them.';
   else if (colonies.length === 0) recommendation = `Grow a colony here: ${REGIONS[region].name} recovery stays capped at ${E.desertedCap} without one.`;
+  else if (top) recommendation = top.action;
   else recommendation = 'Stable — nothing urgent. Build buffers for the next event.';
   return { region, name: REGIONS[region].name, metrics, issues, recommendation };
 }

@@ -12,6 +12,7 @@ import { conditionValue, currentGuideStep, gateFor, globalHealth, guideStepDef }
 import { REGIONS } from '../data/regions';
 import { STAGE_GATES } from '../data/objectives';
 import type { RegionId } from '../sim/types';
+import { trendArrow, type RegionDiagnostics } from '../sim/Diagnostics';
 import type { DirectorMessage, WorldState } from '../sim/WorldState';
 import { el, setText } from './dom';
 
@@ -59,6 +60,10 @@ export class Hud {
   private readonly slots: HTMLElement[] = [];
   private readonly pinned: HTMLElement;
   private readonly result: HTMLElement;
+  private readonly diag: HTMLElement;
+  private readonly diagBody: HTMLElement;
+  private diagKey = '';
+  private readonly flowLabels: HTMLElement[] = [];
   private captionQueue: DirectorMessage[] = [];
   private lastSeq = 0;
   private captionUntil = 0;
@@ -121,6 +126,18 @@ export class Hud {
     }
     this.pinned = el('div', { class: 'hud-panel hud-pinned' });
     this.pinned.hidden = true;
+    // Diagnostics overlay (Tab, spec §7.2/§13.2): a light panel that stays in-world (no pointer release).
+    this.diagBody = el('div', { class: 'diag-body' });
+    this.diag = el('section', { class: 'hud-panel hud-diag', id: 'hud-diagnostics', 'aria-label': 'Diagnostics' }, this.diagBody);
+    this.diag.hidden = true;
+    // Alt flow labels on nearby links (spec §10): a small fixed pool positioned in screen space.
+    const flowLayer = el('div', { class: 'flow-layer', 'aria-hidden': 'true' });
+    for (let i = 0; i < 12; i++) {
+      const l = el('span', { class: 'flow-label' });
+      l.hidden = true;
+      this.flowLabels.push(l);
+      flowLayer.append(l);
+    }
     this.root = el(
       'div',
       { id: 'hud' },
@@ -130,6 +147,8 @@ export class Hud {
       this.forecast,
       regionPanel,
       this.pinned,
+      this.diag,
+      flowLayer,
       el('div', { class: 'hud-center' }, this.prompt, this.promptSub),
       this.toast,
       this.result,
@@ -196,6 +215,61 @@ export class Hud {
     this.toast.className = `hud-toast${bad ? ' bad' : ''}`;
     this.toast.hidden = false;
     this.toastUntil = now + (bad ? 3.2 : 2.2);
+  }
+
+  /** Show (or hide with null) the diagnostics overlay for a region. Rebuilt only when it changes. */
+  setDiagnostics(d: RegionDiagnostics | null, bottlenecks: readonly { name: string; region: string; blockedSeconds: number; now: string }[] = []): void {
+    if (!d) {
+      if (!this.diag.hidden) this.diag.hidden = true;
+      this.diagKey = '';
+      return;
+    }
+    this.diag.hidden = false;
+    const key = JSON.stringify([d.metrics.map((m) => [Math.round(m.value), m.trend, m.causes]), d.issues.map((i) => i.text), d.recommendation, bottlenecks.map((b) => [b.name, Math.round(b.blockedSeconds), b.now])]);
+    if (key === this.diagKey) return;
+    this.diagKey = key;
+    const rows = d.metrics.map((m) =>
+      el(
+        'div',
+        { class: `diag-metric diag-${m.key}` },
+        el('div', { class: 'diag-head' }, el('span', { class: 'diag-k' }, m.key), el('span', { class: 'diag-label' }, m.label), el('span', { class: 'diag-val' }, `${Math.round(m.value)} ${trendArrow(m.trend)}`)),
+        el('div', { class: 'diag-causes' }, m.causes.join(' ')),
+      ),
+    );
+    const issues = el('ul', { class: 'diag-issues' });
+    for (const i of d.issues.slice(0, 5)) issues.append(el('li', { class: `diag-p${i.priority}` }, i.text));
+    if (d.issues.length === 0) issues.append(el('li', { class: 'diag-ok' }, 'No machine problems here.'));
+    const bn = el('ol', { class: 'diag-bottlenecks' });
+    for (const b of bottlenecks) bn.append(el('li', {}, `${b.name} (${REGIONS[b.region as RegionId]?.name ?? b.region}) — blocked ${Math.round(b.blockedSeconds)} s · ${b.now}`));
+    this.diagBody.replaceChildren(
+      el('h3', { class: 'diag-title' }, `Diagnostics · ${d.name}`),
+      el('p', { class: 'diag-rec', id: 'diag-recommendation' }, `▸ ${d.recommendation}`),
+      ...rows,
+      el('h4', {}, 'Problems (starvation → blocked → damage → events)'),
+      issues,
+      ...(bottlenecks.length ? [el('h4', {}, 'Top bottlenecks (time blocked) — M map to waypoint'), bn] : []),
+      el('p', { class: 'fineprint' }, 'Tab closes · hold Alt to see flows on nearby links'),
+    );
+  }
+
+  get diagnosticsShown(): boolean {
+    return !this.diag.hidden;
+  }
+
+  /** Alt flow labels: up to 12 screen-space labels (null hides all). Positions in CSS pixels. */
+  setFlowLabels(items: readonly { x: number; y: number; text: string; color: string }[] | null): void {
+    for (let i = 0; i < this.flowLabels.length; i++) {
+      const l = this.flowLabels[i]!;
+      const it = items?.[i];
+      if (!it) {
+        if (!l.hidden) l.hidden = true;
+        continue;
+      }
+      l.hidden = false;
+      setText(l, it.text);
+      l.style.transform = `translate(${Math.round(it.x)}px, ${Math.round(it.y)}px) translate(-50%, -50%)`;
+      l.style.setProperty('--flow', it.color);
+    }
   }
 
   setPinned(text: string | null): void {

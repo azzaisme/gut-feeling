@@ -9,7 +9,8 @@ import { HOST } from '../data/balance';
 import { EVENTS } from '../data/events';
 import { MACHINES } from '../data/machines';
 import { REGIONS } from '../data/regions';
-import { INFLOW_SITES, REGION_MAP } from '../data/world';
+import { GAS_POCKETS, INFLOW_SITES, REGION_MAP } from '../data/world';
+import { topBottlenecks } from '../sim/Diagnostics';
 import { quietSupply, seepsIn, intakeSites } from '../sim/HostDirector';
 import { globalHealth } from '../sim/Progression';
 import { REGION_IDS, type RegionId } from '../sim/types';
@@ -18,6 +19,8 @@ import { button, el } from './dom';
 
 export interface RegionMapCallbacks {
   onClose(): void;
+  /** Set a waypoint beacon at a world position (bottleneck list, spec §10). */
+  onWaypoint?(position: [number, number, number], label: string): void;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -61,8 +64,8 @@ export class RegionMap {
 
   render(s: Readonly<WorldState>, player: [number, number], yaw: number): void {
     const st = s as WorldState;
-    // World x −30…130, z −40…70 → SVG.
-    const minX = -30, minZ = -32, w = 160, h = 104;
+    // World x −30…160, z −32…88 → SVG (niche, villus, basin and the distal colon to the south).
+    const minX = -30, minZ = -32, w = 190, h = 120;
     const root = svg('svg', { viewBox: `${minX} ${minZ} ${w} ${h}`, class: 'map-svg', role: 'img', 'aria-label': 'Map of the regions' });
     root.append(
       svg('defs', {}, svg('pattern', { id: 'hatch', width: 4, height: 4, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, svg('line', { x1: 0, y1: 0, x2: 0, y2: 4, stroke: '#9a7a8a', 'stroke-width': 1.2 }))),
@@ -71,6 +74,8 @@ export class RegionMap {
     const route = (x1: number, x2: number, open: boolean) => root.append(svg('line', { x1, y1: 0, x2, y2: 0, stroke: open ? '#ffd2a0' : '#7a5a6a', 'stroke-width': 5, 'stroke-dasharray': open ? '0' : '3 2', 'stroke-linecap': 'round' }));
     route(REGION_MAP.niche.radius - 1, REGION_MAP.villus.center[0] - REGION_MAP.villus.radius + 1, s.progress.openGates.includes('niche-outlet'));
     route(REGION_MAP.villus.center[0] + REGION_MAP.villus.radius - 1, REGION_MAP.basin.center[0] - REGION_MAP.basin.radius + 1, s.progress.openGates.includes('villus-east'));
+    const south = s.progress.openGates.includes('basin-south');
+    root.append(svg('line', { x1: REGION_MAP.basin.center[0], y1: REGION_MAP.basin.center[1] + REGION_MAP.basin.radius - 1, x2: REGION_MAP.distal.center[0], y2: REGION_MAP.distal.center[1] - REGION_MAP.distal.radius + 1, stroke: south ? '#ffd2a0' : '#7a5a6a', 'stroke-width': 5, 'stroke-dasharray': south ? '0' : '3 2', 'stroke-linecap': 'round' }));
     for (const id of REGION_IDS) {
       const m = REGION_MAP[id];
       const r = s.regions[id];
@@ -92,6 +97,11 @@ export class RegionMap {
       if (!def) continue;
       const colour = m.colony ? '#9dff8a' : def.reserve ? '#7fd8ff' : '#f2c0b0';
       root.append(svg('circle', { cx: m.position[0], cy: m.position[2], r: def.reserve ? 1.1 : 0.7, fill: colour, opacity: 0.9 }));
+    }
+    // Gas-vent pockets (bubble pools): teal rings.
+    for (const pk of GAS_POCKETS) {
+      if (!s.regions[pk.region].unlocked) continue;
+      root.append(svg('circle', { cx: pk.position[0], cy: pk.position[2], r: 1.4, fill: 'none', stroke: '#7dffc8', 'stroke-width': 0.6, 'data-pocket': pk.id }));
     }
     for (const p of s.patches) {
       if (!s.regions[p.region].unlocked) continue;
@@ -138,10 +148,25 @@ export class RegionMap {
     }
     const ev = s.host.event;
     const evText = ev ? `${EVENTS[ev.id]?.name ?? ev.id} (${ev.phase}): ${EVENTS[ev.id]?.description ?? ''}` : 'No host event right now.';
+    // Diagnostics map: top five bottlenecks by time blocked, click to set a waypoint (spec §10).
+    const bn = topBottlenecks(st);
+    for (const b of bn) {
+      const m = s.machines[b.machineId];
+      if (m) root.append(svg('circle', { cx: m.position[0], cy: m.position[2], r: 2.2, fill: 'none', stroke: b.blockedNow ? '#ff6a5a' : '#ffd27a', 'stroke-width': 0.7, 'data-bottleneck': b.machineId }));
+    }
+    const list = el('ol', { class: 'log-list', id: 'map-bottlenecks' });
+    for (const b of bn) {
+      const m = s.machines[b.machineId];
+      const go = button('Waypoint', () => m && this.cb.onWaypoint?.([m.position[0], m.position[1] + 1, m.position[2]], b.name), { class: 'btn btn-mini' });
+      list.append(el('li', {}, `${b.name} — ${REGIONS[b.region].name} · blocked ${Math.round(b.blockedSeconds)} s · ${b.now} `, go));
+    }
+    if (bn.length === 0) list.append(el('li', {}, 'Nothing has been blocked yet.'));
     this.body.replaceChildren(
       root,
-      el('p', { class: 'fineprint' }, `Global health ${Math.round(globalHealth(s))} (mean recovery of open regions). Diamonds: collectors · rings: empty collector sites · ✹ pathogen patches · hatched: locked. Recovery R ▲ rising ▼ falling.`),
+      el('p', { class: 'fineprint' }, `Global health ${Math.round(globalHealth(s))} (mean recovery of open regions). Diamonds: collectors · rings: empty collector sites · teal rings: bubble pools (gas-vent pockets) · ✹ pathogen patches · circled: bottlenecks · hatched: locked. Recovery R ▲ rising ▼ falling.`),
       table,
+      el('h3', {}, 'Top bottlenecks (time blocked)'),
+      list,
       el('p', { class: 'fineprint', id: 'map-event' }, evText),
     );
   }

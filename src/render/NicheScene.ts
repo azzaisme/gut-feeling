@@ -304,7 +304,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   // Residual pathogen patches (spec §9.1 subset): scaled by strength.
   const patchGeo = pathogenGeometry();
   const patchMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: new Color('#ff7a2a'), emissiveIntensity: 0.25 });
-  const patches = new InstancedMesh(patchGeo, patchMat, 8);
+  const patches = new InstancedMesh(patchGeo, patchMat, 16);
   patches.count = 0;
   patches.frustumCulled = false;
   scene.add(patches);
