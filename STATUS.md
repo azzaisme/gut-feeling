@@ -66,7 +66,7 @@ Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no 
 | 15.4 | No shader compiles during play | `GameRenderer.warm` before menu; fixed light set | e2e asserts program count unchanged menu → play | Done |
 | 15.4 | Measured fps/frame timings/tick p95/draw calls on actual hardware | `scripts/measure-perf.mjs` | See below | **Open**: only software-GL numbers so far |
 | DECISIONS | itch.io deploy via GitHub Actions on push to `main` + manual dispatch, butler → `ITCH_URL:html5` with `ITCH_KEY` | `.github/workflows/deploy.yml` | Not executed (runs only on `main`; secrets live in GitHub) | Written, unverified |
-| DECISIONS | CI on PRs/other branches | `.github/workflows/ci.yml` (typecheck, test, build, zip, e2e) | See "CI" below | Written |
+| DECISIONS | CI on PRs/other branches | `.github/workflows/ci.yml` (typecheck, test, build, zip, e2e) | Run 48982843893: both jobs success | Done |
 | DECISIONS | OpenGame quality gate | `opengame.json` (created with `opengame init`, no login) | `opengame check . --build --json` → `ok: true`, 0 findings, 3 files / 606,512 bytes, notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest) | Pass |
 
 ## Measured performance (M0)
@@ -86,7 +86,9 @@ such a machine and record the result here.
 
 ## CI
 
-Workflows are committed but GitHub Actions results are recorded only after they run on GitHub.
+GitHub Actions run 48982843893 (`CI`, commit 506b853, branch `claude/m0-foundation`): job `check`
+(npm ci, typecheck, unit tests, build, zip) **success**; job `e2e` (Playwright smoke tests on the
+runner's own Chromium) **success**. <https://github.com/azzaisme/gut-feeling/actions/runs/48982843893>
 
 ## Known gaps / not done in M0
 
