@@ -1,0 +1,121 @@
+/**
+ * Regional state H/N/B/P/G/R (spec §7.2), pathogen patches (§9.1 subset) and machine integrity.
+ * Inputs are the actual feed delivered and the actual tissue sink amounts of this tick, kept in
+ * persisted rolling windows. All regional updates are computed first and committed together.
+ */
+import { ECONOMY, ENVIRONMENT, INTEGRITY, PATHOGENS, SIM } from '../data/balance';
+import { isFedViable } from './Colonies';
+import type { ColonyFeed, RecipeTickResult } from './Recipes';
+import { REGION_IDS, type RegionId, type RegionState } from './types';
+import type { WorldState } from './WorldState';
+
+function sum(a: readonly number[]): number {
+  let t = 0;
+  for (const v of a) t += v;
+  return t;
+}
+
+const clamp = (v: number, lo = 0, hi = 100) => (v < lo ? lo : v > hi ? hi : v);
+
+export function runEnvironment(state: WorldState, recipes: RecipeTickResult, eventHydrationModifier = 0): void {
+  const dt = SIM.dt;
+  const E = ENVIRONMENT;
+  const feedsByRegion = new Map<RegionId, ColonyFeed[]>();
+  for (const f of recipes.colonies) {
+    const list = feedsByRegion.get(f.machine.region);
+    if (list) list.push(f);
+    else feedsByRegion.set(f.machine.region, [f]);
+  }
+  const next: Partial<Record<RegionId, Omit<RegionState, 'windows' | 'derived' | 'id' | 'unlocked'>>> = {};
+  for (const id of REGION_IDS) {
+    const r = state.regions[id];
+    if (!r.unlocked) continue;
+    const feeds = feedsByRegion.get(id) ?? [];
+    const w = r.windows;
+    const i = w.cursor;
+    let fd = 0, fq = 0, wd = 0, wq = 0;
+    for (const f of feeds) {
+      fd += f.deliveredFeed;
+      fq += f.desiredFeed;
+      wd += f.deliveredWater;
+      wq += f.desiredWater;
+    }
+    w.feedDelivered[i % w.feedDelivered.length] = fd;
+    w.feedDesired[i % w.feedDesired.length] = fq;
+    w.waterDelivered[i % w.waterDelivered.length] = wd;
+    w.waterDesired[i % w.waterDesired.length] = wq;
+    const sinks = recipes.absorbed.get(id);
+    w.absorb[i % w.absorb.length] = sinks?.absorb ?? 0;
+    w.heal[i % w.heal.length] = (sinks?.heal ?? 0) * E.sugarHealingWeight;
+    w.mucus[i % w.mucus.length] = sinks?.mucus ?? 0;
+    w.cursor = i + 1;
+
+    const active = feeds.length > 0;
+    const desired = sum(w.feedDesired);
+    const wDesired = sum(w.waterDesired);
+    const F = active && desired > 0 ? Math.min(1, sum(w.feedDelivered) / desired) : 0;
+    const W = active && wDesired > 0 ? Math.min(1, sum(w.waterDelivered) / wDesired) : 0;
+    const a = sum(w.absorb) / E.sinkWindowSeconds;
+    const s = sum(w.heal) / E.sinkWindowSeconds;
+    const m = sum(w.mucus) / E.sinkWindowSeconds;
+    const viable = feeds.filter((f) => f.machine.colony && isFedViable(f.machine.colony));
+    const V = viable.length ? viable.reduce((t, f) => t + (f.machine.colony?.vitality ?? 0), 0) / viable.length : 0;
+    r.derived = { F, W, a, s, m, V };
+
+    const H = r.hydration + ((E.hydrationBase + E.hydrationScale * W - r.hydration) * dt) / E.hydrationTau + eventHydrationModifier * dt;
+    const N = r.nutrients + ((E.nutrientBase + E.nutrientScale * F + Math.min(E.nutrientAbsorbCap, E.nutrientAbsorbCap * a) - r.nutrients) * dt) / E.nutrientTau;
+    let dB = E.barrierBase + E.barrierMucus * Math.min(1, m / E.barrierMucusRef) + E.barrierScfa * Math.min(1, s / E.barrierScfaRef) - E.barrierPathogen * r.pathogen - E.barrierPressure * Math.max(0, r.pressure - E.barrierPressureFree);
+    if (F > E.starterBonusFeed && r.pathogen < E.starterBonusPathogen) dB += E.starterBonus;
+    const bCap = m > 0 ? 100 : E.barrierNaturalCap;
+    let B = r.barrier + dB * dt;
+    if (dB > 0 && B > bCap) B = Math.max(r.barrier, bCap);
+    const G = r.pressure + -E.pressureDecay * r.pressure * dt;
+    // Pathogen patches (spec §9.1 subset): growth vs barrier, passive and early decay.
+    const starterViable = feeds.some((f) => f.machine.colony && f.machine.colony.guild === 'generalist' && !f.machine.colony.dormant && f.f > 0);
+    let patchSum = 0;
+    for (const p of state.patches) {
+      if (p.region !== id) continue;
+      let d = PATHOGENS.growth * (1 - r.barrier / PATHOGENS.barrierRef) * (1 - p.strength / PATHOGENS.strengthRef);
+      if (r.barrier > PATHOGENS.passiveDecayBarrier) d -= PATHOGENS.passiveDecay;
+      if (r.pathogen < PATHOGENS.earlyDecayBelowP && starterViable) d -= PATHOGENS.earlyDecay;
+      p.strength = clamp(p.strength + d * dt);
+      patchSum += p.strength;
+    }
+    const P = Math.min(100, patchSum / PATHOGENS.pDivisor);
+    const hasFedViable = viable.length > 0;
+    let R = E.recovery.h * H + E.recovery.n * N + E.recovery.b * B + E.recovery.p * (100 - P) + E.recovery.g * (100 - G) + E.recovery.v * V;
+    if (!hasFedViable) R = Math.min(R, E.desertedCap);
+    next[id] = { hydration: clamp(H), nutrients: clamp(N), barrier: clamp(B), pressure: clamp(G), pathogen: clamp(P), recovery: clamp(R), recoveryTrend: r.recoveryTrend };
+  }
+  // Commit simultaneously.
+  for (const id of REGION_IDS) {
+    const n = next[id];
+    if (!n) continue;
+    const r = state.regions[id];
+    if (state.tick % 20 === 0) r.recoveryTrend = r.recovery;
+    r.hydration = n.hydration;
+    r.nutrients = n.nutrients;
+    r.barrier = n.barrier;
+    r.pressure = n.pressure;
+    r.pathogen = n.pathogen;
+    r.recovery = n.recovery;
+  }
+  state.patches = state.patches.filter((p) => p.strength > 0);
+}
+
+/** Integrity damage/recovery from the previous tick's regional conditions (spec §7.2). */
+export function runIntegrity(state: WorldState): void {
+  const dt = SIM.dt;
+  for (const m of Object.values(state.machines)) {
+    if (m.fixed || m.maturation < 1) continue;
+    const r = state.regions[m.region];
+    const stressed = r.pressure > INTEGRITY.stressPressure || r.pathogen > INTEGRITY.stressPathogen;
+    if (stressed) m.integrity = Math.max(0, m.integrity - INTEGRITY.damageHighStress * dt);
+    else if (m.integrity < 100) m.integrity = Math.min(100, m.integrity + INTEGRITY.recover * dt);
+  }
+}
+
+/** Host emergency construction reserve (spec §6.2). */
+export function emergencyReserveActive(state: WorldState): boolean {
+  return state.biomass < ECONOMY.emergencyCap;
+}

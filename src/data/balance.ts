@@ -1,0 +1,131 @@
+/**
+ * Balance data (spec §6.2, §6.3, §7.1, §7.2). Every tuning number the simulation uses lives here or
+ * in the sibling data files — never as a scattered constant. Changes from the spec baseline are
+ * documented inline and in STATUS.md (tuning log).
+ */
+import type { FoodComponent } from './resources';
+
+export const SIM = {
+  dt: 0.25,
+  epsilon: 1e-6,
+} as const;
+
+export const ECONOMY = {
+  startingBiomass: 45,
+  startingAP: 0,
+  /** Host emergency reserve (spec §6.2): +rate/s while the balance is below `cap`, never above it. */
+  emergencyRate: 0.15,
+  emergencyCap: 12,
+  /** One-time expansion stipend granted when a new stage unlocks (spec §7.3). */
+  stageStipend: 30,
+  /** AP per stage milestone (spec §6.4). */
+  stageAP: 3,
+  /** AP for the first success of each host event type (spec §6.4). */
+  firstEventAP: 1,
+  /** Biomass for a repeat event success (spec §8.2). */
+  repeatEventBiomass: 8,
+  /** Undo window for the last build/link/demolish, simulation seconds (spec §5). */
+  undoSeconds: 10,
+  /** Build snap grid (spec §5). */
+  snap: 0.5,
+  /** Rotation increments (spec §5: R rotates 45°). */
+  rotationStep: Math.PI / 4,
+  /** Minimum gap between machine footprints, metres. */
+  clearance: 0.25,
+  repairCost: 2,
+  repairAmount: 30,
+} as const;
+
+/** Colony growth (spec §6.3). */
+export const COLONY = {
+  startVitality: 35,
+  startPopulation: 20,
+  vitalityGain: 0.45,
+  populationGain: 0.3,
+  /** Starvation (missing sugar) and water absence vitality loss per second at zero feed. */
+  starveLoss: 0.35,
+  thirstLoss: 0.6,
+  /** Population decline per second at zero feed. */
+  populationLoss: 0.12,
+  dormantBelow: 20,
+  resumeAbove: 30,
+  /**
+   * Tuning (M1): a dormant colony revives at this fraction of the normal vitality gain, so
+   * reviving the withered starter frame is a visible effort rather than an instant pop.
+   */
+  dormantGainFactor: 0.5,
+  harvestVitality: 45,
+  /** factor = min(1, vitality / vitalityRef, population / populationRef). */
+  vitalityRef: 70,
+  populationRef: 65,
+  viableVitality: 55,
+  viablePopulation: 40,
+  crowdingFree: 6,
+  crowdingStep: 0.1,
+  crowdingMin: 0.5,
+} as const;
+
+/** Machine integrity (spec §7.2). */
+export const INTEGRITY = {
+  start: 100,
+  dormantBelow: 20,
+  damageHighStress: 0.1,
+  damageAcid: 0.25,
+  recover: 0.12,
+  stressPressure: 75,
+  stressPathogen: 70,
+} as const;
+
+/** Regional environment model (spec §7.2). */
+export const ENVIRONMENT = {
+  feedWindowSeconds: 15,
+  sinkWindowSeconds: 10,
+  hydrationBase: 30,
+  hydrationScale: 65,
+  hydrationTau: 35,
+  nutrientBase: 20,
+  nutrientScale: 65,
+  nutrientAbsorbCap: 15,
+  nutrientTau: 30,
+  barrierBase: 0.04,
+  barrierMucus: 0.3,
+  barrierMucusRef: 0.25,
+  barrierScfa: 0.16,
+  barrierScfaRef: 0.2,
+  barrierPathogen: 0.003,
+  barrierPressure: 0.002,
+  barrierPressureFree: 45,
+  starterBonus: 0.12,
+  starterBonusFeed: 0.8,
+  starterBonusPathogen: 15,
+  barrierNaturalCap: 90,
+  /**
+   * Stage 1–2 tissue healing sockets accept sugar (spec §7.2). Sugar absorbed at uptake sockets
+   * counts toward the SCFA healing term at this weight until SCFA exists.
+   */
+  sugarHealingWeight: 1,
+  pressureDecay: 0.025,
+  /** Recovery score weights R = wH·H + wN·N + wB·B + wP·(100−P) + wG·(100−G) + wV·V. */
+  recovery: { h: 0.2, n: 0.2, b: 0.25, p: 0.2, g: 0.1, v: 0.05 },
+  desertedCap: 55,
+} as const;
+
+/** Pathogen patch model subset used in M1 (spec §9.1). Full model arrives with Stage 4. */
+export const PATHOGENS = {
+  growth: 0.12,
+  barrierRef: 110,
+  strengthRef: 110,
+  passiveDecay: 0.06,
+  passiveDecayBarrier: 65,
+  earlyDecay: 0.1,
+  earlyDecayBelowP: 15,
+  /** Regional P = capped sum of patch strengths / 2. */
+  pDivisor: 2,
+} as const;
+
+/** Host supply (spec §6.2, §7.3). Quiet supply per collector site. */
+export const HOST = {
+  quietFood: 0.3,
+  quietWater: 0.25,
+  quietMix: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 } satisfies Record<FoodComponent, number>,
+} as const;

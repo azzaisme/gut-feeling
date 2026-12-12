@@ -1,39 +1,38 @@
+import { SIM } from '../data/balance';
+import { machineDef } from '../data/machines';
+import { runColonies } from './Colonies';
+import { COMMAND_HANDLERS, type GameCommand } from './Commands';
 import { CommandQueue, type EnqueueResult } from './CommandQueue';
+import { runEnvironment, runIntegrity } from './Environment';
+import { runHost } from './HostDirector';
+import { runTransfers } from './Network';
+import { runProgression } from './Progression';
 import { Random } from './Random';
+import { runRecipes, type RecipeTickResult } from './Recipes';
 import type { WorldState } from './WorldState';
 
-/** Base shape of every player command (PlaceMachine, ConnectPorts, ... arrive in later milestones). */
+/** Base shape of every player command. */
 export interface Command {
   type: string;
 }
 
 export type CommandResult =
-  | { seq: number; type: string; ok: true }
+  | { seq: number; type: string; ok: true; entity?: string }
   | { seq: number; type: string; ok: false; reason: string };
+
+/** `null` = success, string = rejection reason, `{ entity }` = success that created an entity. */
+export type HandlerResult = string | null | { entity: string };
 
 /**
  * A handler validates first and only then mutates, so a rejected command leaves state unchanged
- * (atomic commit-or-no-change, spec §15.2). It returns `null` on success or a rejection reason.
+ * (atomic commit-or-no-change, spec §15.2).
  */
-export type CommandHandler = (state: WorldState, command: Command, rng: Random) => string | null;
+export type CommandHandler = (state: WorldState, command: Command, rng: Random) => HandlerResult;
 
-export type TickPhase =
-  | 'commands'
-  | 'maturation'
-  | 'transfers'
-  | 'recipes'
-  | 'ecology'
-  | 'objectives';
+export type TickPhase = 'commands' | 'maturation' | 'transfers' | 'recipes' | 'ecology' | 'objectives';
 
 /** Tick order from spec §7.1 (steps 1–6). */
-export const TICK_ORDER: readonly TickPhase[] = [
-  'commands',
-  'maturation',
-  'transfers',
-  'recipes',
-  'ecology',
-  'objectives',
-];
+export const TICK_ORDER: readonly TickPhase[] = ['commands', 'maturation', 'transfers', 'recipes', 'ecology', 'objectives'];
 
 /** Compact read-only view published to render/UI after every tick. */
 export interface SimView {
@@ -41,37 +40,61 @@ export interface SimView {
   readonly time: number;
   readonly stage: number;
   readonly biomass: number;
+  readonly ap: number;
   readonly lastCommandResults: readonly CommandResult[];
 }
 
 export interface SimulationOptions {
+  /** Defaults to the game's command handlers. */
   handlers?: Readonly<Record<string, CommandHandler>>;
   /** Optional observer for diagnostics/tests; must not mutate state. */
   onPhase?: (phase: TickPhase, state: Readonly<WorldState>) => void;
 }
 
+export const GAME_HANDLERS = COMMAND_HANDLERS as unknown as Readonly<Record<string, CommandHandler>>;
+
 export class Simulation {
-  static readonly DT = 0.25;
+  static readonly DT = SIM.dt;
   readonly queue = new CommandQueue<Command>();
   private readonly rng: Random;
   private readonly handlers: Readonly<Record<string, CommandHandler>>;
   private readonly onPhase: SimulationOptions['onPhase'];
   private results: CommandResult[] = [];
   private currentView: SimView;
+  private recipeResult: RecipeTickResult | null = null;
+  /** Every command result since the last drain (UI feedback, including pause-time commands). */
+  private resultLog: CommandResult[] = [];
 
   constructor(readonly state: WorldState, opts: SimulationOptions = {}) {
     this.rng = new Random(state.rng);
-    this.handlers = opts.handlers ?? {};
+    this.handlers = opts.handlers ?? GAME_HANDLERS;
     this.onPhase = opts.onPhase;
     this.currentView = this.buildView();
   }
 
-  enqueue(command: Command): EnqueueResult {
+  enqueue(command: Command | GameCommand): EnqueueResult {
     return this.queue.enqueue(command);
   }
 
   get view(): SimView {
     return this.currentView;
+  }
+
+  /** Results produced since the last call (for UI toasts). */
+  drainResults(): CommandResult[] {
+    const r = this.resultLog;
+    this.resultLog = [];
+    return r;
+  }
+
+  /**
+   * Apply queued commands at a transaction boundary without advancing time (spec §15.2: panel
+   * operations validate while the simulation is paused).
+   */
+  applyPending(): readonly CommandResult[] {
+    this.applyCommands();
+    this.currentView = this.buildView();
+    return this.results;
   }
 
   /** Advance exactly one fixed step (dt = 0.25 s). */
@@ -88,17 +111,38 @@ export class Simulation {
   }
 
   private runPhase(phase: TickPhase): void {
+    const s = this.state;
     switch (phase) {
       case 'commands':
+        // Step 1: commands, event state, host inputs to designated collectors.
         this.applyCommands();
+        runHost(s);
         return;
-      // Phases 2–6 are filled in by later milestones (maturation, network transfers,
-      // atomic recipes, colonies/environment, objectives). They are intentionally empty in M0.
       case 'maturation':
+        // Step 2: maturation and operational multipliers from last tick's regional conditions.
+        for (const m of Object.values(s.machines)) {
+          if (m.maturation < 1) {
+            const secs = machineDef(m.defId).maturationSeconds;
+            m.maturation = secs <= 0 ? 1 : Math.min(1, m.maturation + Simulation.DT / secs);
+          }
+        }
+        runIntegrity(s);
+        return;
       case 'transfers':
+        runTransfers(s);
+        return;
       case 'recipes':
-      case 'ecology':
+        this.recipeResult = runRecipes(s);
+        return;
+      case 'ecology': {
+        const rr = this.recipeResult ?? { colonies: [], absorbed: new Map() };
+        runColonies(s, rr.colonies);
+        runEnvironment(s, rr);
+        this.recipeResult = null;
+        return;
+      }
       case 'objectives':
+        runProgression(s);
         return;
     }
   }
@@ -111,15 +155,18 @@ export class Simulation {
         results.push({ seq, type: command.type, ok: false, reason: `unknown command ${command.type}` });
         continue;
       }
-      let reason: string | null;
+      let r: HandlerResult;
       try {
-        reason = handler(this.state, command, this.rng);
+        r = handler(this.state, command, this.rng);
       } catch (err) {
-        reason = err instanceof Error ? err.message : String(err);
+        r = err instanceof Error ? err.message : String(err);
       }
-      results.push(reason === null ? { seq, type: command.type, ok: true } : { seq, type: command.type, ok: false, reason });
+      if (r === null) results.push({ seq, type: command.type, ok: true });
+      else if (typeof r === 'string') results.push({ seq, type: command.type, ok: false, reason: r });
+      else results.push({ seq, type: command.type, ok: true, entity: r.entity });
     }
     this.results = results;
+    if (results.length) this.resultLog.push(...results);
   }
 
   private buildView(): SimView {
@@ -128,6 +175,7 @@ export class Simulation {
       time: this.state.time,
       stage: this.state.stage,
       biomass: this.state.biomass,
+      ap: this.state.adaptationPoints,
       lastCommandResults: Object.freeze(this.results.slice()),
     });
   }
