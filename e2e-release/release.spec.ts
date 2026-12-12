@@ -43,8 +43,24 @@ async function enter(page: Page): Promise<'locked' | 'refused'> {
 
 test('extracted ZIP: boots over HTTP, plays, saves to IndexedDB, survives a reload via Continue — no errors, no external requests', async ({ page, browserName }) => {
   const { errors, external } = watch(page);
+  const consoleLines: string[] = [];
+  page.on('console', (m) => consoleLines.push(`${m.type()}: ${m.text()}`));
   await page.goto('/?debug&quality=low');
-  await page.waitForFunction(() => (window as unknown as { __gf?: Hook }).__gf?.state() === 'MENU', null, { timeout: 60_000 });
+  // Boot ends in the menu, or in the error screen (e.g. no WebGL 2): report which, with the reason.
+  await page.waitForFunction(() => {
+    const s = (window as unknown as { __gf?: Hook }).__gf?.state();
+    return s === 'MENU' || !!document.querySelector('[data-screen="error"]:not([hidden])');
+  }, null, { timeout: 90_000 }).catch(() => undefined);
+  const boot = await page.evaluate(() => ({
+    state: (window as unknown as { __gf?: Hook }).__gf?.state() ?? 'no hook',
+    error: document.querySelector('.error-text')?.textContent ?? '',
+    status: document.querySelector('.boot-status')?.textContent ?? '',
+    webgl2: !!document.createElement('canvas').getContext('webgl2'),
+    ua: navigator.userAgent,
+  }));
+  test.info().annotations.push({ type: 'boot', description: `${browserName}: ${JSON.stringify(boot)}` });
+  if (boot.state !== 'MENU') console.log(`[release] ${browserName} boot did not reach the menu: ${JSON.stringify(boot)}\n${consoleLines.slice(-20).join('\n')}`);
+  expect(boot.state, JSON.stringify(boot)).toBe('MENU');
   await expect(page.getByRole('heading', { name: 'GUT FEELING' })).toBeVisible();
   expect(await gf(page, () => (window as unknown as { __gf: Hook }).__gf.test === undefined)).toBe(true); // no test bridge shipped
   expect((await gf(page, () => (window as unknown as { __gf: Hook }).__gf.samplePixels())).distinct).toBeGreaterThan(50);
