@@ -5,6 +5,9 @@
  * points the camera at a port and clicks, exactly like a player.
  */
 import { NICHE } from '../data/niche';
+import { VILLUS } from '../data/villus';
+import { MACHINES } from '../data/machines';
+import { runReferenceCampaign } from '../testing/referenceStage2';
 import { getDef, portDef, portWorld } from '../sim/Pools';
 import type { GameCommand } from '../sim/Commands';
 import { earnBiomass } from '../sim/ResourceLedger';
@@ -78,18 +81,55 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       resync();
       return { time: s.sim.state.time, gate: s.sim.state.progress.gateTimes['gate-1'] ?? null, log };
     },
-    /** Stress layout through real commands: relays/vacuoles/colonies/distributors with links. */
+    /** Fast-forward the Stage 1 + Stage 2 reference factory (real commands) on this session. */
+    runReferenceCampaign(maxSeconds = 900) {
+      const s = need();
+      const run = runReferenceCampaign(s.sim, maxSeconds);
+      resync();
+      return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
+    },
+    /** Machines near a world point (for aiming at things the test just grew). */
+    machinesNear(x: number, z: number, r = 1) {
+      return Object.values(need().sim.state.machines)
+        .filter((m) => Math.hypot(m.position[0] - x, m.position[2] - z) <= r)
+        .map((m) => ({ id: m.id, defId: m.defId, x: m.position[0], y: m.position[1], z: m.position[2] }));
+    },
+    /**
+     * Stress layout through real commands: Stage 1–2 fittings and colonies on every pad of every
+     * open region, chained by links so packets flow (both regions populated when the villus is open).
+     */
     stress(target = 40) {
       const s = need();
-      earnBiomass(s.sim.state, 'event', 2000);
-      const defs = ['vacuole', 'distributor', 'relay', 'starterColony'];
+      earnBiomass(s.sim.state, 'event', 4000);
+      const villusOpen = s.sim.state.regions.villus.unlocked;
+      const defs = villusOpen ? ['vacuole', 'splitter', 'merger', 'proteinColony', 'relay', 'fibreColony', 'distributor', 'waterRecycler', 'absorptionNode', 'generalistColony'] : ['vacuole', 'distributor', 'relay', 'starterColony'];
       let placed = 0;
-      for (const pad of NICHE.pads) {
-        for (let x = pad.minX + 1.5; x <= pad.maxX - 1.5 && placed < target; x += 3) {
-          for (let z = pad.minZ + 1.5; z <= pad.maxZ - 1.5 && placed < target; z += 3) {
+      const pads = villusOpen ? [...NICHE.pads, ...VILLUS.pads] : NICHE.pads;
+      // Alternate regions so both fill even when the target is reached early.
+      const order = villusOpen ? pads.slice().sort((a, b) => (a.region === b.region ? 0 : a.region === 'villus' ? -1 : 1)) : pads;
+      const perPad = Math.ceil(target / order.length);
+      for (const pad of order) {
+        let onPad = 0;
+        for (let x = pad.minX + 1.5; x <= pad.maxX - 1.5 && placed < target && onPad < perPad; x += 3) {
+          for (let z = pad.minZ + 1.5; z <= pad.maxZ - 1.5 && placed < target && onPad < perPad; z += 3) {
             const defId = defs[placed % defs.length]!;
+            if (!MACHINES[defId] || MACHINES[defId]!.stage > s.sim.state.stage) continue;
             const r = s.gameplay.command({ type: 'PlaceMachine', defId, position: [Math.round(x * 2) / 2, pad.y, Math.round(z * 2) / 2], yaw: 0 }, true);
-            if (r[0]?.ok) placed++;
+            if (r[0]?.ok) {
+              placed++;
+              onPad++;
+            }
+          }
+        }
+      }
+      if (placed < target) {
+        for (const pad of pads) {
+          for (let x = pad.minX + 1.5; x <= pad.maxX - 1.5 && placed < target; x += 3) {
+            for (let z = pad.minZ + 1.5; z <= pad.maxZ - 1.5 && placed < target; z += 3) {
+              const defId = defs[placed % defs.length]!;
+              const r = s.gameplay.command({ type: 'PlaceMachine', defId, position: [Math.round(x * 2) / 2 + 0.5, pad.y, Math.round(z * 2) / 2 + 0.5], yaw: 0 }, true);
+              if (r[0]?.ok) placed++;
+            }
           }
         }
       }
@@ -100,19 +140,24 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       for (let i = 0; i + 1 < ms.length; i++) {
         const a = ms[i]!;
         const b = ms[i + 1]!;
-        const ao = getDef(a).ports.find((p) => p.direction === 'out');
+        const ao = getDef(a).ports.find((p) => p.direction === 'out' && (p.resource === 'config' || p.resource === 'water'));
         const bi = getDef(b).ports.find((p) => p.direction === 'in' && (p.resource === 'config' || p.resource === 'water'));
-        if (!ao || !bi) continue;
+        if (!ao || !bi || a.region !== b.region) continue;
         if (a.settings.resource === null && getDef(a).configurable) s.gameplay.command({ type: 'SetMachineConfig', id: a.id, resource: 'water' }, true);
         const r = s.gameplay.command({ type: 'ConnectPorts', source: a.id, sourcePort: ao.id, target: b.id, targetPort: bi.id }, true);
         if (r[0]?.ok) links++;
       }
       // Feed the chain from the collector water so packets flow.
-      const first = ms.find((m) => getDef(m).id === 'vacuole');
-      if (first) {
+      const first = ms.find((m) => getDef(m).id === 'vacuole' && m.region === 'niche' && !Object.values(s.sim.state.links).some((l) => l.target === m.id));
+      if (first && !villusOpen) {
         const old = Object.values(s.sim.state.links).find((l) => l.source === 'start-collector' && l.sourcePort === 'waterOut');
         if (old) s.gameplay.command({ type: 'RemoveLink', id: old.id }, true);
         s.gameplay.command({ type: 'ConnectPorts', source: 'start-collector', sourcePort: 'waterOut', target: first.id, targetPort: 'in' }, true);
+      }
+      // In the villus, the tissue seep feeds the first free fitting so packets flow there too.
+      const vFirst = ms.find((m) => m.region === 'villus' && getDef(m).ports.some((p) => p.id === 'in') && !Object.values(s.sim.state.links).some((l) => l.target === m.id && l.targetPort === 'in'));
+      if (villusOpen && vFirst && !Object.values(s.sim.state.links).some((l) => l.source === 'v-sock-seep')) {
+        s.gameplay.command({ type: 'ConnectPorts', source: 'v-sock-seep', sourcePort: 'waterOut', target: vFirst.id, targetPort: 'in' }, true);
       }
       resync();
       return { machines: Object.keys(s.sim.state.machines).length, placed, links: Object.keys(s.sim.state.links).length, newLinks: links };

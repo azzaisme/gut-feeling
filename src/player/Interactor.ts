@@ -5,7 +5,7 @@
  */
 import { Ray, Vector3 } from 'three';
 import { MACHINES } from '../data/machines';
-import { NICHE } from '../data/niche';
+import { ALL_PADS } from '../data/world';
 import { portWorld } from '../sim/Pools';
 import type { Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
@@ -136,7 +136,7 @@ export function resolveAim(
     }
   }
   if (opts.wantPads && best.kind === 'none' && Math.abs(dir.y) > 1e-6) {
-    for (const p of NICHE.pads) {
+    for (const p of ALL_PADS) {
       const t = (p.y - origin.y) / dir.y;
       if (t < 0 || t > limit) continue;
       const x = origin.x + dir.x * t;

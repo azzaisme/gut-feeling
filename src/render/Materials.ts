@@ -106,3 +106,29 @@ export function ghostMaterial(): MeshBasicMaterial {
 export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
   return new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: AdditiveBlending });
 }
+
+/**
+ * Swaying villus material shared by the niche fringe and the giant villus forest (one program).
+ * `droop` 0–1 bends unhealthy villi over; healing stands them upright (spec §11 Stage 2 payoff).
+ */
+export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.55, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms.uTime = u.time;
+    shader.uniforms.uDroop = droop;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
+        float h = max(0.0, position.y);
+        float bend = h * 0.07;
+        transformed.x += sin(uTime * 0.9 + phase) * bend + uDroop * h * h * 0.09 * sin(phase * 3.1);
+        transformed.z += cos(uTime * 0.7 + phase * 1.3) * bend + uDroop * h * h * 0.09 * cos(phase * 2.3);
+        transformed.y -= uDroop * h * h * 0.05;`,
+      );
+  };
+  m.customProgramCacheKey = () => 'villus-sway-v2';
+  return m;
+}

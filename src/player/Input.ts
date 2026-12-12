@@ -5,7 +5,7 @@
  * - All key state is cleared on blur, visibility change and pointer-lock loss, so no key sticks.
  * - When a UI panel has focus (`enabled = false`), nothing leaks into gameplay.
  */
-export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'link' | 'catalogue' | 'rotate' | 'demolish' | 'undo';
+export type Action = 'forward' | 'back' | 'left' | 'right' | 'sprint' | 'jump' | 'interact' | 'link' | 'catalogue' | 'rotate' | 'demolish' | 'undo' | 'journal' | 'map';
 
 export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   forward: ['KeyW', 'ArrowUp'],
@@ -20,6 +20,8 @@ export const DEFAULT_BINDINGS: Readonly<Record<Action, readonly string[]>> = {
   rotate: ['KeyR'],
   demolish: ['KeyX'],
   undo: ['KeyZ'],
+  journal: ['KeyJ'],
+  map: ['KeyM'],
 };
 
 export const SLOT_KEYS: readonly string[] = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'];

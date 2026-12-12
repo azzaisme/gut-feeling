@@ -7,7 +7,6 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
-  CapsuleGeometry,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -15,6 +14,7 @@ import {
   DirectionalLight,
   DoubleSide,
   FogExp2,
+  Group,
   HemisphereLight,
   InstancedMesh,
   Mesh,
@@ -28,20 +28,21 @@ import {
   SphereGeometry,
   TorusGeometry,
   BoxGeometry,
-  type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { NICHE } from '../data/niche';
 import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { gateGapHalfAngle, rampBox } from '../world/NicheLayout';
-import { flipFaces, hash3, mergeParts, wobble, type Part } from './GeometryKit';
+import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from './GeometryKit';
 import { pathogenGeometry } from './MachineModels';
-import { tissueMaterial, type SharedUniforms } from './Materials';
+import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
 export interface NicheView {
   readonly scene: Scene;
+  /** Everything that belongs to the niche region (lights and patches stay at scene root). */
+  readonly region: Group;
   readonly uniforms: SharedUniforms;
   /** Mutable visual state read by animate(). */
   setBuildMode(on: boolean): void;
@@ -52,7 +53,7 @@ export interface NicheView {
   dispose(): void;
 }
 
-function softSprite(size = 32): DataTexture {
+export function softSprite(size = 32): DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -156,6 +157,9 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   scene.fog = new FogExp2('#3d1d28', 0.018);
   const uniforms: SharedUniforms = { time: { value: 0 }, heal: { value: 0 } };
   const disposables: { dispose(): void }[] = [];
+  const region = new Group();
+  region.name = 'niche-region';
+  scene.add(region);
 
   // Fixed light set (part of every shader key): one hemisphere + one directional, no shadows.
   scene.add(new HemisphereLight('#ffd9bd', '#5a2333', 1.9));
@@ -170,7 +174,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   tissue.name = 'niche-tissue';
   tissue.matrixAutoUpdate = false;
   tissue.updateMatrix();
-  scene.add(tissue);
+  region.add(tissue);
   disposables.push(tissueGeo, tissueMat);
 
   // Build pads: paler, softly lit tissue mats; brighter in build mode.
@@ -186,7 +190,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   const pads = new Mesh(padGeo, padMat);
   pads.name = 'build-pads';
   pads.renderOrder = 1;
-  scene.add(pads);
+  region.add(pads);
   disposables.push(padGeo, padMat);
 
   // Outlet ring landmark + sealed membrane.
@@ -199,13 +203,13 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   const ring = new Mesh(ringGeo, ringMat);
   ring.position.set(NICHE.radius - 0.1, g.center[1], 0);
   ring.rotation.y = -Math.PI / 2;
-  scene.add(ring);
+  region.add(ring);
   const memGeo = new CircleGeometry(g.ringRadius - 0.2, 40);
   const memMat = new MeshStandardMaterial({ color: '#7a3048', emissive: new Color('#c0506a'), emissiveIntensity: 0.25, roughness: 0.3, transparent: true, opacity: 0.82, side: DoubleSide, depthWrite: false });
   const membrane = new Mesh(memGeo, memMat);
   membrane.position.set(NICHE.radius - 0.15, g.center[1], 0);
   membrane.rotation.y = -Math.PI / 2;
-  scene.add(membrane);
+  region.add(membrane);
   disposables.push(ringGeo, ringMat, memGeo, memMat);
 
   // Gold inlet beam (vertex alpha fades at both ends) and meal fragments.
@@ -224,7 +228,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   const beamMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.35, depthWrite: false, blending: AdditiveBlending, side: DoubleSide });
   const beam = new Mesh(beamGeo, beamMat);
   beam.position.set(NICHE.inlet[0], beamH / 2, NICHE.inlet[2]);
-  scene.add(beam);
+  region.add(beam);
   disposables.push(beamGeo, beamMat);
 
   const sprite = softSprite();
@@ -245,33 +249,17 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   const fragMat = new PointsMaterial({ map: sprite, color: '#ffd28a', size: 0.45, transparent: true, opacity: 0.0, depthWrite: false, blending: AdditiveBlending });
   const frags = new Points(fragGeo, fragMat);
   frags.frustumCulled = false;
-  scene.add(frags);
+  region.add(frags);
   disposables.push(fragGeo, fragMat);
 
   // Villus fringe along the wall foot (instanced, swaying in the vertex shader, no collision).
-  const villusGeo = new CapsuleGeometry(0.42, 1.2, 4, 8);
-  villusGeo.translate(0, 1.0, 0);
-  const villusMat = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
-  villusMat.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    shader.uniforms.uTime = uniforms.time;
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;')
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
-        float bend = max(0.0, position.y) * 0.07;
-        transformed.x += sin(uTime * 0.9 + phase) * bend;
-        transformed.z += cos(uTime * 0.7 + phase * 1.3) * bend;`,
-      );
-  };
-  villusMat.customProgramCacheKey = () => 'niche-villus-v1';
+  const villusGeo = gradientCapsule(0.42, 1.2, 4, 8, '#e58a7a', '#8fe0c8');
+  villusGeo.translate(0, -0.02, 0);
+  const villusMat = villusSwayMaterial(uniforms, { value: 0 });
   const maxVilli = 220;
   const villi = new InstancedMesh(villusGeo, villusMat, maxVilli);
   const dummy = new Object3D();
   const tint = new Color();
-  const base = new Color('#e58a7a');
-  const tip = new Color('#7fd8c4');
   const gap = gateGapHalfAngle() + 0.08;
   let vi = 0;
   while (vi < maxVilli) {
@@ -285,14 +273,14 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     dummy.scale.set(rng.range(0.6, 1.1), h / 2.2, rng.range(0.6, 1.1));
     dummy.updateMatrix();
     villi.setMatrixAt(vi, dummy.matrix);
-    villi.setColorAt(vi, tint.copy(base).lerp(tip, rng.range(0, 0.4)));
+    villi.setColorAt(vi, tint.setHSL(0.02 + rng.range(-0.02, 0.05), 0.25, rng.range(0.72, 0.95)));
     vi++;
   }
   villi.instanceMatrix.needsUpdate = true;
   if (villi.instanceColor) villi.instanceColor.needsUpdate = true;
   villi.computeBoundingSphere();
   villi.matrixAutoUpdate = false;
-  scene.add(villi);
+  region.add(villi);
   disposables.push(villusGeo, villusMat);
 
   // Drifting motes (one Points draw, rotated as a whole).
@@ -310,7 +298,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   moteGeo.computeBoundingSphere();
   const moteMat = new PointsMaterial({ map: sprite, color: '#ffd49a', size: 0.13, transparent: true, opacity: 0.7, depthWrite: false, blending: AdditiveBlending });
   const motes = new Points(moteGeo, moteMat);
-  scene.add(motes);
+  region.add(motes);
   disposables.push(moteGeo, moteMat);
 
   // Residual pathogen patches (spec §9.1 subset): scaled by strength.
@@ -335,6 +323,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
 
   const view: NicheView = {
     scene,
+    region,
     uniforms,
     setBuildMode(on: boolean) {
       if (buildMode === on) return;

@@ -6,6 +6,7 @@ import { GameRenderer } from '../render/GameRenderer';
 import { MachineViews } from '../render/MachineViews';
 import { MembraneViews } from '../render/MembraneViews';
 import { buildNicheView, type NicheView } from '../render/NicheScene';
+import { buildVillusView, type VillusView } from '../render/VillusScene';
 import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
 import { ToolViews } from '../render/ToolViews';
 import { createNewGame } from '../sim/Entities';
@@ -18,7 +19,10 @@ import { Inspector } from '../ui/Inspector';
 import { PerfOverlay, type PerfSnapshot } from '../ui/PerfOverlay';
 import { Screens } from '../ui/Screens';
 import { CollisionWorld } from '../world/CollisionWorld';
-import { buildNicheCollision } from '../world/NicheLayout';
+import { buildWorldCollision, type WorldGates } from '../world/WorldLayout';
+import { NeuralLog } from '../ui/NeuralLog';
+import { RegionMap } from '../ui/RegionMap';
+import { Color, FogExp2 } from 'three';
 import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { installTestBridge } from './TestBridge';
@@ -47,6 +51,9 @@ const INTRO_SWEEP_SECONDS = 2.8;
 const _eye = new Vector3();
 const _q = new Quaternion();
 const _lookTarget = new Vector3(0, 1.2, -5);
+const FOG_NICHE = new Color('#3d1d28');
+const FOG_VILLUS = new Color('#3a2230');
+const _fogTarget = new Color();
 
 /**
  * Owns the screen/state machine, the fixed simulation clock, the render loop and the lifecycle
@@ -58,12 +65,15 @@ export class GameApp {
   readonly clock = new FixedClock();
   private renderer: GameRenderer | null = null;
   private world: NicheView | null = null;
+  private villus: VillusView | null = null;
   private machineViews: MachineViews | null = null;
   private membraneViews: MembraneViews | null = null;
   private toolViews: ToolViews | null = null;
   private readonly catalogue: Catalogue;
   private readonly inspector: Inspector;
-  private gateCollisionOpen = false;
+  private collisionKey = '';
+  private readonly journal: NeuralLog;
+  private readonly map: RegionMap;
   private menuState: WorldState = createNewGame('menu');
   private readonly collision = new CollisionWorld();
   private input: Input | null = null;
@@ -156,6 +166,7 @@ export class GameApp {
       onRemoveLink: (id) => this.panelCommand({ type: 'RemoveLink', id }),
       onSetResource: (id, resource) => this.panelCommand({ type: 'SetMachineConfig', id, resource }),
       onSetReserve: (id, reserve) => this.panelCommand({ type: 'SetMachineConfig', id, reserve }),
+      onSetSplit: (id, ratio, overflow) => this.panelCommand({ type: 'SetMachineConfig', id, ...(ratio !== undefined ? { ratio } : {}), ...(overflow !== undefined ? { overflow } : {}) }),
       onRepair: (id) => this.panelCommand({ type: 'Repair', id }),
       onDemolish: (id) => {
         this.panelCommand({ type: 'DemolishMachine', id });
@@ -167,6 +178,8 @@ export class GameApp {
       },
       onClose: () => this.closePanel(),
     });
+    this.journal = new NeuralLog(uiLayer, { onClose: () => this.closePanel() });
+    this.map = new RegionMap(uiLayer, { onClose: () => this.closePanel() });
     this.perfOverlay = opts.debug ? new PerfOverlay(uiLayer) : null;
     this.sm.onChange((to, from) => this.onStateChange(to, from));
     this.settings.onChange((s) => this.applySettings(s));
@@ -212,7 +225,8 @@ export class GameApp {
       this.screens.setBootProgress(0.3, 'Growing the landing niche…');
       await nextFrame();
       this.world = buildNicheView(renderer.preset);
-      this.setGateCollision(false);
+      this.villus = buildVillusView(this.world.scene, this.world.uniforms, renderer.preset);
+      this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
 
       this.screens.setBootProgress(0.55, 'Growing living machines…');
       await nextFrame();
@@ -232,10 +246,12 @@ export class GameApp {
       this.machineViews.primeForWarmup(true);
       this.membraneViews.primeForWarmup(true);
       this.toolViews.primeForWarmup(true);
+      this.villus.primeForWarmup(true);
       renderer.warm(this.world.scene);
       this.machineViews.primeForWarmup(false);
       this.membraneViews.primeForWarmup(false);
       this.toolViews.primeForWarmup(false);
+      this.villus.primeForWarmup(false);
       this.showMenuWorld();
 
       this.screens.setBootProgress(1, 'Ready');
@@ -275,6 +291,8 @@ export class GameApp {
     this.membraneViews = null;
     this.toolViews?.dispose();
     this.toolViews = null;
+    this.villus?.dispose();
+    this.villus = null;
     this.world?.dispose();
     this.world = null;
     this.collision.clear();
@@ -301,6 +319,8 @@ export class GameApp {
     if (to !== 'PANEL') {
       this.catalogue.close();
       this.inspector.close();
+      this.journal.close();
+      this.map.close();
     }
     if (!controlling) this.toolViews?.hideAll();
     switch (to) {
@@ -340,10 +360,10 @@ export class GameApp {
   private startSession(): void {
     const state = createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
-    this.setGateCollision(false);
+    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
     const controller = new PlayerController(this.collision, SPAWN, NICHE.spawnYaw);
     const world = this.world;
-    if (!world || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
+    if (!world || !this.villus || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
     const gameplay = new Gameplay({
       sim,
       controller,
@@ -352,21 +372,25 @@ export class GameApp {
       membranes: this.membraneViews,
       tools: this.toolViews,
       niche: world,
+      villus: this.villus,
       collision: this.collision,
       openCatalogue: () => this.openPanel('catalogue'),
       openInspector: (id) => this.openPanel('inspector', id),
+      openJournal: () => this.openPanel('journal'),
+      openMap: () => this.openPanel('map'),
     });
-    gameplay.onGateOpened = () => this.setGateCollision(true);
+    gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east') });
     this.session = { sim, controller, gameplay };
     this.clock.reset();
     this.tickTimes.clear();
   }
 
-  /** Static niche collision; the sealed outlet membrane disappears once the Stage 1 gate opens. */
-  private setGateCollision(open: boolean): void {
-    if (this.gateCollisionOpen === open && this.collision.triangleCount > 0) return;
-    this.gateCollisionOpen = open;
-    this.collision.build(buildNicheCollision(open));
+  /** Static world collision; sealed membranes disappear (and the corridor opens) as gates open. */
+  private setWorldCollision(g: WorldGates): void {
+    const key = `${g.nicheOpen}/${g.villusEastOpen}`;
+    if (this.collisionKey === key && this.collision.triangleCount > 0) return;
+    this.collisionKey = key;
+    this.collision.build(buildWorldCollision(g));
   }
 
   /** The menu shows the withered starter niche (not ticking). */
@@ -376,16 +400,22 @@ export class GameApp {
     this.machineViews?.sync(this.menuState);
     this.membraneViews?.sync(this.menuState);
     this.world?.sync(this.menuState);
+    this.villus?.sync(this.menuState);
     this.world?.setBuildMode(false);
-    this.setGateCollision(false);
+    this.villus?.setBuildMode(false);
+    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false });
   }
 
-  private openPanel(kind: 'catalogue' | 'inspector', id?: string): void {
+  private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map', id?: string): void {
     const s = this.session;
     if (!s || !CONTROL_STATES.has(this.sm.state)) return;
     this.go('PANEL');
     if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass);
-    else if (id) this.inspector.open(id, s.sim.state);
+    else if (kind === 'journal') this.journal.open(s.sim.state);
+    else if (kind === 'map') {
+      const f = s.controller.getFeet(new Vector3());
+      this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw);
+    } else if (id) this.inspector.open(id, s.sim.state);
   }
 
   /** Commands from panels validate at a paused transaction boundary (spec §15.2). */
@@ -400,6 +430,8 @@ export class GameApp {
   private closePanel(): void {
     this.catalogue.close();
     this.inspector.close();
+    this.journal.close();
+    this.map.close();
     if (this.sm.state === 'PANEL') void this.enterWorld();
   }
 
@@ -452,10 +484,12 @@ export class GameApp {
         e.preventDefault();
         this.catalogue.close();
         this.inspector.close();
+        this.journal.close();
+        this.map.close();
         this.go('PAUSED');
         return;
       }
-      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen))) {
+      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen))) {
         e.preventDefault();
         this.closePanel();
       }
@@ -496,6 +530,7 @@ export class GameApp {
       r.camera.fov = s.fov;
       r.camera.updateProjectionMatrix();
     }
+    this.villus?.applyQuality(r.preset);
     if (this.world) {
       this.world.applyQuality(r.preset);
       if (prevShadows !== r.preset.shadows) {
@@ -574,7 +609,17 @@ export class GameApp {
         cam.quaternion.slerpQuaternions(this.intro.fromQ, _q, e);
       }
 
+      // Region visibility culling (spec §15.4): a region is drawn only when the camera is in it or
+      // can see it through the corridor portal.
+      cam.updateMatrixWorld();
+      if (this.villus) {
+        const v = this.villus.updateVisibility(cam);
+        const nicheVisible = !v.inVillus || v.portalInView;
+        if (world.region.visible !== nicheVisible) world.region.visible = nicheVisible;
+        this.updateFog(world, cam.position.x, dt);
+      }
       world.animate(this.elapsed, dt, reducedMotion);
+      this.villus?.animate(this.elapsed, dt, reducedMotion);
       this.machineViews?.animate(dt, reducedMotion);
       this.membraneViews?.animate(this.elapsed, dt, reducedMotion);
       renderer.render(world.scene);
@@ -592,6 +637,19 @@ export class GameApp {
     } catch (err) {
       this.fatal(err);
     }
+  }
+
+  /** Fog colour and density follow the region the camera is in (no recompiles: uniforms only). */
+  private updateFog(world: NicheView, x: number, dt: number): void {
+    const fog = world.scene.fog;
+    if (!(fog instanceof FogExp2)) return;
+    const k = Math.max(0, Math.min(1, (x - 24) / 16));
+    const target = 0.018 - 0.005 * k;
+    fog.density += (target - fog.density) * Math.min(1, dt * 2 + (dt === 0 ? 1 : 0));
+    _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k);
+    fog.color.lerp(_fogTarget, Math.min(1, dt * 2 + (dt === 0 ? 1 : 0)));
+    const bg = world.scene.background;
+    if (bg instanceof Color) bg.copy(fog.color).multiplyScalar(0.72);
   }
 
   private placeMenuCamera(t: number): void {
@@ -700,6 +758,14 @@ export class GameApp {
           caption: this.hud.captionShown,
           mode: this.session?.gameplay.mode ?? 'none',
           biomassFromColonies: s.ledger.biomassEarned.colony ?? 0,
+          region: this.session?.gameplay.playerRegion ?? 'niche',
+          unlocked: Object.values(s.regions).filter((r) => r.unlocked).map((r) => r.id),
+          structures: Object.values(s.machines).map((m) => ({ id: m.id, defId: m.defId, region: m.region, resource: m.settings.resource, mature: m.maturation >= 1, gifted: m.gifted })),
+          event: s.host.event ? { id: s.host.event.id, phase: s.host.event.phase } : null,
+          results: s.host.results.map((r) => ({ id: r.id, success: r.success })),
+          villusVisible: this.villus?.group.visible ?? false,
+          nicheVisible: this.world?.region.visible ?? false,
+          slots: this.session?.gameplay.slots.slice() ?? [],
         };
       },
       player: () => {

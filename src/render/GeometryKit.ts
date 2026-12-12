@@ -2,7 +2,9 @@
  * Small procedural-geometry kit: paint vertex colours, add the `aGlow` emissive mask, transform
  * and merge parts into one non-indexed geometry (one draw per material), flip faces.
  */
-import { BufferAttribute, BufferGeometry, Color, Matrix4, Euler, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CapsuleGeometry, Color, Matrix4, Euler, Quaternion, Vector3 } from 'three';
+
+const THREE_GEOMS = { CapsuleGeometry };
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export interface Part {
@@ -105,5 +107,30 @@ export function wobble(g: BufferGeometry, amount: number, freq = 1.3, seed = 0):
     pos.setXYZ(i, x + nor.getX(i) * n * amount, y + nor.getY(i) * n * amount, z + nor.getZ(i) * n * amount);
   }
   g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Capsule (base at y = 0) with a vertex-colour gradient from `base` to `tip` over its height —
+ * the instance colour then only varies health/hue, so one material draws every villus.
+ */
+export function gradientCapsule(radius: number, length: number, capSegments: number, radial: number, base: string, tip: string): BufferGeometry {
+  const { CapsuleGeometry } = THREE_GEOMS;
+  const g = new CapsuleGeometry(radius, length, capSegments, radial);
+  const h = length + radius * 2;
+  g.translate(0, h / 2, 0);
+  const pos = g.getAttribute('position');
+  const col = new Float32Array(pos.count * 3);
+  const a = new Color(base);
+  const b = new Color(tip);
+  const c = new Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, Math.min(1, pos.getY(i) / h));
+    c.copy(a).lerp(b, t * t * (3 - 2 * t) * 0.85);
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  g.setAttribute('color', new BufferAttribute(col, 3));
   return g;
 }

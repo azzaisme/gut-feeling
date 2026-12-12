@@ -8,7 +8,10 @@ import { ECONOMY } from '../data/balance';
 import { EVENTS } from '../data/events';
 import { MACHINES } from '../data/machines';
 import { RESOURCES } from '../data/resources';
-import { conditionValue, currentGuideStep, gateFor, guideStepDef } from '../sim/Progression';
+import { conditionValue, currentGuideStep, gateFor, globalHealth, guideStepDef } from '../sim/Progression';
+import { REGIONS } from '../data/regions';
+import { STAGE_GATES } from '../data/objectives';
+import type { RegionId } from '../sim/types';
 import type { DirectorMessage, WorldState } from '../sim/WorldState';
 import { el, setText } from './dom';
 
@@ -62,7 +65,7 @@ export class Hud {
   private lastResults = 0;
 
   constructor(parent: HTMLElement) {
-    this.hint = el('p', { class: 'hud-hint' }, 'WASD move · F link · B catalogue · 1–6 grow · E inspect · X remove · Z undo · Esc pause');
+    this.hint = el('p', { class: 'hud-hint' }, 'WASD move · F link · B catalogue · 1–8 grow · E inspect · X remove · Z undo · J log · M map · Esc pause');
     this.biomass = el('span', { class: 'res-value', id: 'hud-biomass' });
     this.ap = el('span', { class: 'res-value', id: 'hud-ap' });
     this.reserve = el('span', { class: 'res-reserve', title: 'Host emergency reserve: +0.15 Biomass/s while you have less than 12' }, '⚕ host emergency reserve active');
@@ -78,7 +81,7 @@ export class Hud {
     this.objStep = el('div', { class: 'obj-step', id: 'hud-objective' });
     this.objHint = el('div', { class: 'obj-hint' });
     const objBarsEl = el('div', { class: 'obj-bars' });
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       const b = bar();
       const label = el('span', { class: 'obj-label' });
       const text = el('span', { class: 'obj-val' });
@@ -167,6 +170,8 @@ export class Hud {
       }
       s.classList.toggle('selected', i === selected);
       s.classList.toggle('unaffordable', !!def && (biomass < def.cost || def.stage > stage));
+      const title = def ? (def.stage > stage ? `Locked: unlocks at Stage ${def.stage}` : `${def.name} — ${def.cost} Biomass`) : 'Empty slot (assign one in the catalogue, B)';
+      if (s.title !== title) s.title = title;
     });
   }
 
@@ -199,7 +204,7 @@ export class Hud {
   }
 
   /** Refresh from canonical state (called ~8 Hz). `now` is real seconds for caption timing. */
-  update(s: Readonly<WorldState>, now: number): void {
+  update(s: Readonly<WorldState>, now: number, here: RegionId = 'niche'): void {
     setText(this.biomass, s.biomass.toFixed(1));
     setText(this.ap, String(s.adaptationPoints));
     const emergency = s.biomass < ECONOMY.emergencyCap;
@@ -208,25 +213,25 @@ export class Hud {
     // Objective: stage gate progress + current guided step.
     const gate = gateFor(s.stage);
     const step = guideStepDef(currentGuideStep(s as WorldState));
+    const rows: { label: string; value: number; max: number; digits: number }[] = [];
     if (gate) {
       setText(this.objTitle, gate.title);
-      gate.conditions.forEach((c, i) => {
-        const row = this.objBars[i];
-        if (!row) return;
-        const v = conditionValue(s as WorldState, c);
-        setText(row.label, c.label);
-        setText(row.text, `${Math.min(v, c.gte).toFixed(c.metric === 'sugarDelivered' ? 1 : 0)} / ${c.gte}`);
-        const w = `${Math.round(Math.min(1, v / c.gte) * 100)}%`;
-        if (row.fill.style.width !== w) row.fill.style.width = w;
-      });
+      for (const c of gate.conditions) rows.push({ label: c.label, value: conditionValue(s as WorldState, c), max: c.gte, digits: c.metric === 'sugarDelivered' ? 1 : 0 });
+      if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0 });
     } else {
-      setText(this.objTitle, 'Stage 1 complete ✓');
-      for (const row of this.objBars) {
-        setText(row.label, '');
-        setText(row.text, '');
-        if (row.fill.style.width !== '0%') row.fill.style.width = '0%';
-      }
+      const last = STAGE_GATES[STAGE_GATES.length - 1];
+      setText(this.objTitle, `${last ? `Stage ${last.stage}` : 'Stage'} complete ✓`);
     }
+    this.objBars.forEach((row, i) => {
+      const r = rows[i];
+      setText(row.label, r ? r.label : '');
+      setText(row.text, r ? `${Math.min(r.value, r.max).toFixed(r.digits)} / ${r.max}` : '');
+      const w = `${r ? Math.round(Math.min(1, r.value / r.max) * 100) : 0}%`;
+      if (row.fill.style.width !== w) row.fill.style.width = w;
+      const hide = !r;
+      const parent = row.label.parentElement;
+      if (parent && parent.hidden !== hide) parent.hidden = hide;
+    });
     setText(this.objStep, `▸ ${step.text}`);
     setText(this.objHint, step.hint);
 
@@ -235,7 +240,8 @@ export class Hud {
     if (ev) {
       const def = EVENTS[ev.id];
       const name = def?.name ?? ev.id;
-      const text = ev.phase === 'forecast' ? `${def?.forecastText ?? name} in ${fmtTime(ev.remaining)}` : ev.phase === 'active' ? `${name}: food arriving · ${fmtTime(ev.remaining)} left` : `${name}: settling · ${fmtTime(ev.remaining)}`;
+      const what = def && def.foodRate > 0 ? 'food arriving' : 'water arriving';
+      const text = ev.phase === 'forecast' ? `${def?.forecastText ?? name} in ${fmtTime(ev.remaining)}` : ev.phase === 'active' ? `${name}: ${what} · ${fmtTime(ev.remaining)} left` : `${name}: settling · ${fmtTime(ev.remaining)}`;
       setText(this.forecastText, text);
       this.forecast.hidden = false;
     } else if (!this.forecast.hidden) {
@@ -252,10 +258,12 @@ export class Hud {
     }
     if (!this.result.hidden && now > this.resultUntil) this.result.hidden = true;
 
-    // Region indicator.
-    const r = s.regions.niche;
+    // Region indicator: the region the player stands in, plus global health over open regions.
+    const regionId = s.regions[here].unlocked ? here : 'niche';
+    const r = s.regions[regionId];
     const arrow = r.recovery > r.recoveryTrend + 0.3 ? '▲' : r.recovery < r.recoveryTrend - 0.3 ? '▼' : '▶';
-    setText(this.region, `Safe Niche · Recovery ${Math.round(r.recovery)} ${arrow}`);
+    const open = Object.values(s.regions).filter((x) => x.unlocked).length;
+    setText(this.region, `${REGIONS[regionId].name} · Recovery ${Math.round(r.recovery)} ${arrow}${open > 1 ? ` · Global ${Math.round(globalHealth(s))}` : ''}`);
     const vals: Record<string, number> = { H: r.hydration, N: r.nutrients, B: r.barrier, P: r.pathogen };
     for (const [k, b] of Object.entries(this.regionBars)) {
       const v = vals[k] ?? 0;

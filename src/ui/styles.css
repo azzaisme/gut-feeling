@@ -295,6 +295,22 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .intro-art { width: min(22rem, 70vw); }
 .intro-art svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 0 18px rgba(255, 150, 120, 0.25)); }
 
+/* ---------- neural log (J) and regional map (M) ---------- */
+.region-map { width: min(52rem, 98vw); }
+.log-body h3, .map-body h3 { margin: 0.9rem 0 0.3rem; color: var(--accent); font-size: 0.95rem; letter-spacing: 0.05em; text-transform: uppercase; }
+.log-body h4 { margin: 0.6rem 0 0.2rem; font-size: 0.85rem; color: var(--ink-dim); }
+.log-list { padding-left: 1.1rem; margin: 0.2rem 0; font-size: 0.85rem; }
+.log-list li { margin-bottom: 0.3rem; }
+.log-list li.ok::marker { color: #b8ffcf; }
+.log-list li.warn { color: #ffd6a0; }
+.map-svg { width: 100%; height: auto; background: rgba(15, 5, 10, 0.6); border: 1px solid var(--line); border-radius: 0.6rem; }
+.map-label { font-size: 3px; fill: #fff1de; paint-order: stroke; stroke: rgba(20, 8, 14, 0.85); stroke-width: 0.8px; }
+.map-patch { font-size: 3px; fill: #ff9a5a; }
+.map-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; margin-top: 0.5rem; font-variant-numeric: tabular-nums; }
+.map-table th, .map-table td { border-bottom: 1px solid var(--line); padding: 0.25rem 0.3rem; text-align: left; vertical-align: top; }
+.obj-row[hidden] { display: none; }
+.cat-lock { color: #ffd6a0; font-size: 0.8rem; }
+
 @media (prefers-reduced-motion: reduce) {
   .wave i { animation: none; }
   .fade-in { animation: none; }

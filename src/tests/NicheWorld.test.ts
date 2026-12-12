@@ -4,6 +4,8 @@ import { NICHE } from '../data/niche';
 import { PlayerController, type MoveIntent } from '../player/Controller';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { buildNicheCollision } from '../world/NicheLayout';
+import { buildWorldCollision } from '../world/WorldLayout';
+import { VILLUS } from '../data/villus';
 
 function world(gateOpen: boolean): CollisionWorld {
   const w = new CollisionWorld();
@@ -54,5 +56,48 @@ describe('Safe Niche layout collision (spec §4, §5)', () => {
     walk(open, 3, { sprint: true });
     expect(feet(open).x).toBeGreaterThan(NICHE.radius + 1);
     expect(feet(open).x).toBeLessThan(NICHE.radius + NICHE.gate.tunnelDepth + 0.1);
+  });
+});
+
+describe('World layout: outlet corridor and Villus Forest (spec §4, M2)', () => {
+  const worldOf = (nicheOpen: boolean, villusEastOpen = false) => {
+    const w = new CollisionWorld();
+    w.build(buildWorldCollision({ nicheOpen, villusEastOpen }));
+    return w;
+  };
+
+  it('once the outlet opens, the player walks from the niche through the corridor into the villus hall', () => {
+    const c = new PlayerController(worldOf(true), new Vector3(18, 0, 0), -Math.PI / 2);
+    walk(c, 6, { sprint: true });
+    const f = feet(c);
+    expect(f.x).toBeGreaterThan(VILLUS.boundaryX + 10);
+    expect(c.grounded).toBe(true);
+    expect(f.y).toBeCloseTo(0, 1);
+  });
+
+  it('before Stage 1 the world is exactly the sealed niche', () => {
+    const c = new PlayerController(worldOf(false), new Vector3(18, 0, 0), -Math.PI / 2);
+    walk(c, 4, { sprint: true });
+    expect(feet(c).x).toBeLessThan(NICHE.radius);
+  });
+
+  it('both villus ramps climb onto the build shelves; the hall wall holds; the basin gate is sealed until Stage 2', () => {
+    for (const r of VILLUS.ramps) {
+      const yaw = Math.atan2(-(r.to[0] - r.from[0]), -(r.to[2] - r.from[2]));
+      const start = new Vector3(r.from[0] + (r.from[0] - r.to[0]) * 0.3, 0, r.from[2] + (r.from[2] - r.to[2]) * 0.3);
+      const c = new PlayerController(worldOf(true), start, yaw);
+      walk(c, 2.8, {});
+      expect(feet(c).y, `ramp to ${r.to.join(',')}`).toBeGreaterThan(1.4);
+    }
+    const wall = new PlayerController(worldOf(true), new Vector3(63, 0, 15), Math.PI); // face +z
+    walk(wall, 5, { sprint: true });
+    expect(Math.hypot(feet(wall).x - 63, feet(wall).z)).toBeLessThan(VILLUS.radius);
+    const sealed = new PlayerController(worldOf(true, false), new Vector3(80, 0, 0), -Math.PI / 2);
+    walk(sealed, 4, { sprint: true });
+    expect(feet(sealed).x).toBeLessThan(VILLUS.center[0] + VILLUS.radius);
+    const open = new PlayerController(worldOf(true, true), new Vector3(80, 0, 0), -Math.PI / 2);
+    walk(open, 4, { sprint: true });
+    expect(feet(open).x).toBeGreaterThan(VILLUS.center[0] + VILLUS.radius + 1);
+    expect(feet(open).x).toBeLessThan(VILLUS.center[0] + VILLUS.radius + VILLUS.gate.tunnelDepth + 0.1);
   });
 });

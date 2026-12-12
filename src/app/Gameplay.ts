@@ -4,8 +4,12 @@
  * simulation validates and applies them at the next tick (or at a paused transaction boundary).
  */
 import { Vector3 } from 'three';
-import { MACHINES, STAGE1_HOTBAR } from '../data/machines';
+import { MACHINES, STAGE1_HOTBAR, STAGE_HOTBAR_ADDITIONS } from '../data/machines';
+import { regionAtPoint } from '../data/world';
+import { suitabilityOf } from '../sim/Entities';
 import { RESOURCES } from '../data/resources';
+import { NICHE } from '../data/niche';
+import { VILLUS } from '../data/villus';
 import { BuildTool } from '../player/BuildTool';
 import { resolveAim, type Aim } from '../player/Interactor';
 import { SLOT_KEYS, type Input } from '../player/Input';
@@ -14,6 +18,7 @@ import type { PlayerController } from '../player/Controller';
 import type { MachineViews } from '../render/MachineViews';
 import type { MembraneViews } from '../render/MembraneViews';
 import type { NicheView } from '../render/NicheScene';
+import type { VillusView } from '../render/VillusScene';
 import type { ToolViews } from '../render/ToolViews';
 import type { GameCommand } from '../sim/Commands';
 import { demolishPreview } from '../sim/Commands';
@@ -36,13 +41,17 @@ export interface GameplayDeps {
   membranes: MembraneViews;
   tools: ToolViews;
   niche: NicheView;
+  villus: VillusView;
   collision: CollisionWorld;
   openCatalogue(): void;
   openInspector(id: string): void;
+  openJournal(): void;
+  openMap(): void;
 }
 
 const _eye = new Vector3();
 const _dir = new Vector3();
+const _feet = new Vector3();
 
 const COMMAND_LABEL: Record<string, string> = {
   PlaceMachine: 'Germinating',
@@ -66,9 +75,10 @@ export class Gameplay {
   private lastSyncedTick = -1;
   private hudTimer = 0;
   private realTime = 0;
-  private gateOpenApplied = false;
-  /** Raised when the outlet gate opens so the app rebuilds collision. */
-  onGateOpened: (() => void) | null = null;
+  private gatesApplied = '';
+  private stageSeen = 1;
+  /** Raised when a sealed gate opens so the app rebuilds collision (gates never relock). */
+  onGatesChanged: ((open: readonly string[]) => void) | null = null;
 
   constructor(readonly d: GameplayDeps) {
     d.membranes.reset();
@@ -121,11 +131,31 @@ export class Gameplay {
     this.d.machines.sync(s);
     this.d.membranes.sync(s);
     this.d.niche.sync(s);
-    const open = s.progress.openGates.includes('niche-outlet');
-    if (open && !this.gateOpenApplied) {
-      this.gateOpenApplied = true;
-      this.onGateOpened?.();
+    this.d.villus.sync(s);
+    const gates = s.progress.openGates.join(',');
+    if (gates !== this.gatesApplied) {
+      this.gatesApplied = gates;
+      this.onGatesChanged?.(s.progress.openGates);
     }
+    if (s.stage !== this.stageSeen) {
+      const unlocked: string[] = [];
+      for (let st = this.stageSeen + 1; st <= s.stage; st++) {
+        for (const id of STAGE_HOTBAR_ADDITIONS[st] ?? []) {
+          if (this.slots.includes(id)) continue;
+          const free = this.slots.indexOf(null);
+          if (free >= 0) this.slots[free] = id;
+          unlocked.push(MACHINES[id]?.name ?? id);
+        }
+      }
+      this.stageSeen = s.stage;
+      if (unlocked.length) this.d.hud.showToast(`New structures unlocked (B): ${unlocked.join(', ')}`, false, this.realTime);
+    }
+  }
+
+  /** Region the player stands in (for HUD and map). */
+  get playerRegion() {
+    const f = this.d.controller.getFeet(_feet);
+    return regionAtPoint(f.x, f.z);
   }
 
   setMode(mode: ToolMode): void {
@@ -138,6 +168,7 @@ export class Gameplay {
     if (mode !== 'link') this.link.cancel();
     this.demolishPending = null;
     this.d.niche.setBuildMode(mode === 'build');
+    this.d.villus.setBuildMode(mode === 'build');
     this.d.tools.hideAll();
   }
 
@@ -188,6 +219,14 @@ export class Gameplay {
       this.d.openCatalogue();
       return;
     }
+    if (input.wasPressed('journal')) {
+      this.d.openJournal();
+      return;
+    }
+    if (input.wasPressed('map')) {
+      this.d.openMap();
+      return;
+    }
 
     this.aim = resolveAim(s, _eye, _dir, this.d.collision, this.d.membranes.linkSamples(), {
       preferPorts: this.mode === 'link' || this.mode === 'none',
@@ -211,7 +250,9 @@ export class Gameplay {
         const p = this.build.preview(s, aim.point);
         if (p) {
           tools.showGhost(p.defId, p.position, p.yaw, p.ok);
-          this.d.hud.setPrompt(p.reason, 'R rotate 45° · click to grow · right-click cancel', p.ok ? 'ok' : 'bad');
+          const guild = MACHINES[p.defId]?.colony?.guild;
+          const suit = guild ? ` · suitability here ${Math.round(suitabilityOf(guild, regionAtPoint(p.position[0], p.position[2])) * 100)}%` : '';
+          this.d.hud.setPrompt(p.reason + (p.ok ? suit : ''), 'R rotate 45° · click to grow · right-click cancel', p.ok ? 'ok' : 'bad');
           if (left) {
             if (p.ok) this.command({ type: 'PlaceMachine', defId: p.defId, position: p.position, yaw: p.yaw });
             else this.d.hud.showToast(p.reason, true, seconds);
@@ -344,6 +385,20 @@ export class Gameplay {
     } else if (step === 'clearOutputs' && dig) {
       const port = ['fibreOut', 'aminoOut', 'lipidOut'].find((p) => !linked(dig.id, p));
       if (port) target = at(dig.id, port);
+    } else if (step === 'reachVillus' || step === 'villusCollector') {
+      target = step === 'reachVillus' && this.playerRegion === 'niche' ? [NICHE.gate.center[0], 1.6, 0] : [VILLUS.inflowSockets[0]!.position[0], 1.2, VILLUS.inflowSockets[0]!.position[2]];
+    } else if (step === 'villusDigester') {
+      const vc = Object.values(s.machines).find((m) => m.region === 'villus' && m.defId === 'collector');
+      const vd = Object.values(s.machines).find((m) => m.region === 'villus' && m.defId === 'digester');
+      target = vd && this.link.source ? at(vd.id, 'foodIn') : at(vc?.id, 'foodOut');
+    } else if (step === 'byproducts') {
+      const col = Object.values(s.machines).find((m) => m.colony && getDef(m).ports.some((p) => p.direction === 'out' && !linked(m.id, p.id)));
+      const port = col ? getDef(col).ports.find((p) => p.direction === 'out' && !linked(col.id, p.id)) : undefined;
+      if (col && port) target = at(col.id, port.id);
+    } else if (s.director.shown.waterDeficit !== undefined && s.time - (s.director.shown.waterDeficit ?? 0) < 20) {
+      // First water deficit (§8.3): point at the region's collector water output.
+      const vc = Object.values(s.machines).find((m) => m.region === this.playerRegion && m.defId === 'collector');
+      if (vc) target = at(vc.id, 'waterOut');
     }
     this.d.tools.showBeacon(target, seconds);
   }
@@ -357,7 +412,7 @@ export class Gameplay {
     if (this.hudTimer >= 0.125) {
       this.hudTimer = 0;
       const s = this.state;
-      this.d.hud.update(s, seconds);
+      this.d.hud.update(s, seconds, this.playerRegion);
       this.d.hud.setHotbar(this.slots, this.selected, s.biomass, s.stage);
       this.d.hud.setTool(this.mode === 'build' ? `Grow: ${MACHINES[this.build.defId ?? '']?.name ?? ''}` : this.mode === 'link' ? 'Link tool (F)' : this.mode === 'demolish' ? 'Remove tool (X)' : '');
       this.d.hud.setPinned(this.pinned ? compactSummary(s, this.pinned) : null);

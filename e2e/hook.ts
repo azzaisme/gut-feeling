@@ -14,6 +14,14 @@ export type Game = {
   caption: string;
   mode: string;
   biomassFromColonies: number;
+  region: string;
+  unlocked: string[];
+  structures: { id: string; defId: string; region: string; resource: string | null; mature: boolean; gifted: boolean }[];
+  event: { id: string; phase: string } | null;
+  results: { id: string; success: boolean }[];
+  villusVisible: boolean;
+  nicheVisible: boolean;
+  slots: (string | null)[];
 };
 
 export type Bridge = {
@@ -23,6 +31,9 @@ export type Bridge = {
   teleport(x: number, y: number, z: number, yaw?: number): void;
   runTicks(n: number): number;
   runReferenceStage1(max?: number): { time: number; gate: number | null; log: { label: string; results: string[] }[] };
+  runReferenceCampaign(max?: number): { time: number; gate1: number | null; gate2: number | null; log: { label: string; results: string[] }[] };
+  machinesNear(x: number, z: number, r?: number): { id: string; defId: string; x: number; y: number; z: number }[];
+  portPosition(m: string, p: string): [number, number, number];
 };
 
 export type Hook = {

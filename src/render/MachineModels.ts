@@ -153,6 +153,135 @@ function wasteDrain(): MachineModel {
   };
 }
 
+// ---- Stage 2 models (spec §12.2 machine bible) ----
+
+/** Y-shaped living node whose two outlet lobes contract with the output ratio (port buds scale). */
+function splitter(): MachineModel {
+  return {
+    body: mergeParts([
+      rootPad(0.8),
+      { geometry: new CapsuleGeometry(0.24, 0.55, 4, 12), color: '#e7a08a', color2: '#c4706c', position: [0, 0.45, -0.3], rotation: [Math.PI / 2.4, 0, 0] },
+      { geometry: wobble(new SphereGeometry(0.3, 14, 10), 0.03, 6), color: '#f4b59a', color2: '#d98a7a', glow: 0.4, position: [-0.42, 0.5, 0.35], scale: [1, 0.9, 1.25] },
+      { geometry: wobble(new SphereGeometry(0.3, 14, 10), 0.03, 6, 2), color: '#f4b59a', color2: '#d98a7a', glow: 0.4, position: [0.42, 0.5, 0.35], scale: [1, 0.9, 1.25] },
+      { geometry: new SphereGeometry(0.33, 14, 10), color: '#ffd0a8', glow: 0.65, position: [0, 0.58, 0] },
+      // Muscular ring that sets the ratio.
+      { geometry: new TorusGeometry(0.3, 0.06, 6, 20), color: '#b3505e', position: [0, 0.58, 0.1], rotation: [Math.PI / 2.4, 0, 0] },
+    ]),
+    sac: null,
+  };
+}
+
+/** Inverted Y: two translucent inlet sacs and a single rhythmic outlet. */
+function merger(): MachineModel {
+  return {
+    body: mergeParts([
+      rootPad(0.8),
+      { geometry: new CapsuleGeometry(0.2, 0.45, 4, 12), color: '#e39383', color2: '#c66e6e', position: [-0.35, 0.42, -0.3], rotation: [-Math.PI / 2.6, 0, -Math.PI / 6] },
+      { geometry: new CapsuleGeometry(0.2, 0.45, 4, 12), color: '#e39383', color2: '#c66e6e', position: [0.35, 0.42, -0.3], rotation: [-Math.PI / 2.6, 0, Math.PI / 6] },
+      { geometry: lathe([[0.32, 0], [0.26, 0.25], [0.2, 0.45], [0.26, 0.6]], 16), color: '#f0a890', glow: 0.55, position: [0, 0.5, 0.35], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([
+      { geometry: new SphereGeometry(0.3, 14, 10), color: '#ffe0cc', glow: 0.3, position: [-0.5, 0.55, -0.45] },
+      { geometry: new SphereGeometry(0.3, 14, 10), color: '#ffe0cc', glow: 0.3, position: [0.5, 0.55, -0.45] },
+    ]),
+  };
+}
+
+/** Brush-like villus cup that draws particles into the tissue beneath. */
+function absorptionNode(): MachineModel {
+  const brush: Part[] = [];
+  for (let ring = 0; ring < 2; ring++) {
+    const n = ring === 0 ? 14 : 8;
+    const r = ring === 0 ? 0.72 : 0.38;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + ring * 0.2;
+      const h = 0.55 + ring * 0.25;
+      brush.push({ geometry: new CapsuleGeometry(0.07, h, 2, 6), color: ring === 0 ? '#ffb3a0' : '#9ff0d8', glow: 0.6, position: [Math.cos(a) * r, 0.35 + h / 2, Math.sin(a) * r], rotation: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] });
+    }
+  }
+  return {
+    body: mergeParts([
+      { geometry: lathe([[0.95, 0], [0.9, 0.22], [0.7, 0.38], [0.3, 0.3], [0, 0.22]], 24), color: '#d9786c', color2: '#b65660' },
+      ...brush,
+    ]),
+    sac: null,
+  };
+}
+
+/** Layered translucent filtering organ with a cyan clean-water sac and a separate waste port. */
+function waterRecycler(): MachineModel {
+  const layers: Part[] = [];
+  for (let i = 0; i < 4; i++) {
+    layers.push({ geometry: wobble(new CylinderGeometry(0.75 - i * 0.08, 0.8 - i * 0.08, 0.22, 22, 1), 0.03, 5, i), color: i % 2 ? '#c98a8a' : '#e3a69a', color2: '#b07074', glow: 0.25, position: [0.25, 0.35 + i * 0.3, -0.1] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.25),
+      ...layers,
+      { geometry: lathe([[0.18, 0], [0.24, 0.3], [0.16, 0.5]], 12), color: '#6d4a4f', position: [1.1, 0.2, 0.4], rotation: [0, 0, -Math.PI / 2] },
+      { geometry: new TorusGeometry(0.5, 0.05, 6, 20), color: '#9ff5ff', glow: 0.9, position: [-0.75, 1.0, 0.2], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([
+      { geometry: new SphereGeometry(0.55, 18, 14), color: '#7fe8ff', glow: 0.55, position: [-0.75, 0.95, 0.2], scale: [1, 1.15, 1] },
+      { geometry: new SphereGeometry(0.7, 18, 12), color: '#ffd9cc', glow: 0.15, position: [0.25, 1.55, -0.1], scale: [1, 0.45, 1] },
+    ]),
+  };
+}
+
+function colonyPad(color: string, color2: string): Part[] {
+  return [
+    { geometry: wobble(new CylinderGeometry(1.15, 1.3, 0.24, 24, 1), 0.06, 2.6), color: '#7b4a3c', color2: '#5e3a32', position: [0, 0.1, 0] },
+    { geometry: wobble(new SphereGeometry(0.75, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0.05, 3), color, color2, glow: 0.2, position: [0, 0.18, 0], scale: [1.2, 0.32, 1.2] },
+  ];
+}
+
+/** Generalist guild: rounded buds on a root pad. */
+function generalistColony(): MachineModel {
+  const buds: Part[] = [];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9;
+    buds.push({ geometry: new SphereGeometry(0.22 + (i % 3) * 0.05, 12, 8), color: '#f6c48a', color2: '#e8a070', glow: 0.35, position: [Math.cos(a) * 0.6, 0.32, Math.sin(a) * 0.6] });
+  }
+  return { body: mergeParts([...colonyPad('#a26a4a', '#7d4f3a'), ...buds]), sac: null };
+}
+
+/** Fibre guild: a forest of thin swaying filaments. */
+function fibreColony(): MachineModel {
+  const fil: Part[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i * 2.399;
+    const r = 0.25 + (i % 4) * 0.22;
+    const h = 0.8 + (i % 5) * 0.22;
+    fil.push({ geometry: new CapsuleGeometry(0.045, h, 2, 5), color: '#8fe07a', color2: '#5fae54', glow: 0.5, position: [Math.cos(a) * r, 0.3 + h / 2, Math.sin(a) * r], rotation: [Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18] });
+  }
+  return { body: mergeParts([...colonyPad('#6f7a45', '#4f5a33'), ...fil]), sac: null };
+}
+
+/** Protein guild: stacked capsule cells. */
+function proteinColony(): MachineModel {
+  const caps: Part[] = [];
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.257;
+    for (let k = 0; k < 3; k++) {
+      caps.push({ geometry: new CapsuleGeometry(0.15, 0.22, 3, 8), color: '#f08ab8', color2: '#c65a8c', glow: 0.4, position: [Math.cos(a) * 0.62, 0.34 + k * 0.34, Math.sin(a) * 0.62], rotation: [0, 0, Math.PI / 2 + k * 0.4] });
+    }
+  }
+  return { body: mergeParts([...colonyPad('#8a4a5a', '#673744'), ...caps]), sac: null };
+}
+
+/** Tissue seep: a wet cleft in the floor that wells clean water. */
+function waterSeep(): MachineModel {
+  const lips: Part[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    lips.push({ geometry: new SphereGeometry(0.2, 10, 8), color: '#d98a80', position: [Math.cos(a) * 0.6, 0.12, Math.sin(a) * 0.6], scale: [1.4, 0.6, 0.8], rotation: [0, -a, 0] });
+  }
+  return {
+    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.18], [0.45, 0.22], [0.25, 0.06], [0, 0.04]], 22), color: '#c9776e', color2: '#a65a5c' }, ...lips]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.4, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), color: '#7fe8ff', glow: 0.6, position: [0, 0.05, 0], scale: [1, 0.5, 1] }]),
+  };
+}
+
 export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
   collector,
   digester,
@@ -163,6 +292,14 @@ export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
   uptakeSocket,
   fibreOverflow,
   wasteDrain,
+  splitter,
+  merger,
+  absorptionNode,
+  waterRecycler,
+  generalistColony,
+  fibreColony,
+  proteinColony,
+  waterSeep,
 };
 
 /** A single cute rounded bacterium for colony clusters (instanced). */

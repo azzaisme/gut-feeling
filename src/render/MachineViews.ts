@@ -181,6 +181,12 @@ const _pw: Vec3 = [0, 0, 0];
 const COL_DORMANT = new Color('#8c8590');
 const COL_HEALTHY = new Color('#7dffc8');
 const COL_RECOVERING = new Color('#ffd27a');
+const GUILD_LOOK: Readonly<Record<string, { tint: Color; scale: [number, number, number] }>> = {
+  generalist: { tint: new Color('#ffe0a0'), scale: [1, 1, 1] },
+  fibre: { tint: new Color('#9cf07a'), scale: [0.55, 2.1, 0.55] },
+  protein: { tint: new Color('#ff8ac4'), scale: [1.35, 0.8, 1.35] },
+  defensive: { tint: new Color('#e8f0ff'), scale: [1.2, 0.6, 1.2] },
+};
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -369,6 +375,9 @@ export class MachineViews {
         const n = Math.min(BACTERIA_PER_COLONY, Math.round(3 + (c.population / 100) * (BACTERIA_PER_COLONY - 3)));
         const vit = c.vitality / 100;
         _c.setRGB(0.55, 0.42, 0.36).lerp(c.dormant ? COL_DORMANT : vit > 0.55 ? COL_HEALTHY : COL_RECOVERING, c.dormant ? 0.4 : 0.35 + vit * 0.65);
+        // Distinct guild silhouettes (spec §6.3, §12.2): fibre filaments, protein capsules, round generalists.
+        const guild = GUILD_LOOK[c.guild] ?? GUILD_LOOK.generalist!;
+        _c.lerp(guild.tint, 0.35);
         for (let k = 0; k < n && bacteria < MAX_BACTERIA; k++) {
           const a = hash(`${m.id}:${k}`) * 6.283;
           const rr = 0.25 + hash(`${m.id}:r${k}`) * 0.85;
@@ -376,7 +385,7 @@ export class MachineViews {
           const sc = (0.8 + hash(`${m.id}:s${k}`) * 0.7) * (0.6 + 0.4 * m.maturation) * (0.75 + vit * 0.5);
           _p.set(m.position[0] + Math.cos(a) * rr, m.position[1] + 0.3 + (k % 3) * 0.12, m.position[2] + Math.sin(a) * rr);
           _q.setFromAxisAngle(_dir.set(Math.sin(a), 0, -Math.cos(a)), tilt);
-          _m.compose(_p, _q, _s.set(sc, sc, sc));
+          _m.compose(_p, _q, _s.set(sc * guild.scale[0], sc * guild.scale[1], sc * guild.scale[2]));
           this.bacteria.mesh.setMatrixAt(bacteria, _m);
           this.bacteria.mesh.setColorAt(bacteria, _c);
           this.bacteria.anim.setXYZW(bacteria, phase + k, c.dormant ? 0 : c.feed, 1, c.dormant ? 2 : 0);
@@ -408,7 +417,9 @@ export class MachineViews {
         _dir.set(_pw[0] - m.position[0], 0, _pw[2] - m.position[2]).normalize();
         _q.setFromUnitVectors(_up, _dir.lengthSq() > 0 ? _dir.set(_dir.x * 0.85, 0.5, _dir.z * 0.85).normalize() : _up);
         const linked = connected.has(`${m.id}/${port.id}`);
-        const sc = (linked ? 0.9 : 1.15) * Math.max(0.2, m.maturation);
+        // Splitter lobes visibly follow the output ratio (spec §12.2).
+        const share = def.split?.adjustable ? (port.id === def.split.outA ? m.settings.ratio : port.id === def.split.outB ? 1 - m.settings.ratio : 0.5) : 0.5;
+        const sc = (linked ? 0.9 : 1.15) * Math.max(0.2, m.maturation) * (0.7 + share * 0.6);
         _m.compose(_p.set(_pw[0], _pw[1], _pw[2]), _q, _s.set(sc, sc, sc));
         b.mesh.setMatrixAt(idx, _m);
         b.mesh.setColorAt(idx, _c.set(r ? RESOURCES[r].color : '#9c8a90'));

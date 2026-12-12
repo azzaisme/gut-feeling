@@ -110,7 +110,9 @@ test('Stage 1 gate opens from gameplay predicates; starter factory screenshot', 
   expect(g.openGates).toContain('niche-outlet');
   expect(g.biomassFromColonies).toBeGreaterThan(0);
   await page.waitForTimeout(400);
-  await expect(page.locator('.obj-title')).toContainText('Stage 1 complete');
+  // Stage 1 done: the objective moves on to Stage 2 and the villus forest is open.
+  await expect(page.locator('.obj-title')).toContainText('Stage 2');
+  expect((await game(page)).unlocked).toContain('villus');
   // Starter factory screenshot (person-facing: deviceScaleFactor 2 context below).
   await page.evaluate(() => {
     window.__gf.test.teleport(9, 0, 9);

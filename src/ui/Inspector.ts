@@ -3,7 +3,7 @@
  * rate, buffer bars, colony growth, link list, configuration (resource, reserve), repair and
  * dismantle with an exact refund preview. Requests commands only; never mutates state.
  */
-import { ECONOMY } from '../data/balance';
+import { COLONY, ECONOMY } from '../data/balance';
 import { MACHINES } from '../data/machines';
 import { RESOURCES } from '../data/resources';
 import { harvestFactor } from '../sim/Colonies';
@@ -15,10 +15,13 @@ import { recipeText } from './Catalogue';
 import { statusClass, statusSentence } from './StatusText';
 import { button, el } from './dom';
 
+const GUILD_NAME: Record<string, string> = { generalist: 'Generalist', fibre: 'Fibre', protein: 'Protein', defensive: 'Defensive' };
+
 export interface InspectorCallbacks {
   onRemoveLink(id: string): void;
   onSetResource(id: string, resource: ResourceId | null): void;
   onSetReserve(id: string, reserve: number): void;
+  onSetSplit(id: string, ratio?: number, overflow?: boolean): void;
   onRepair(id: string): void;
   onDemolish(id: string): void;
   onPin(id: string | null): void;
@@ -85,8 +88,12 @@ export class Inspector {
     parts.push(bars);
     if (m.colony) {
       const c = m.colony;
-      const rate = 0.12 * c.feed * harvestFactor(c);
-      parts.push(el('p', { id: 'insp-colony' }, `Vitality ${c.vitality.toFixed(1)} · Population ${c.population.toFixed(1)} · Fed ${Math.round(c.feed * 100)}% · ${c.dormant ? 'Dormant' : 'Active'} · Biomass ${rate.toFixed(3)}/s · harvested ${c.harvested.toFixed(1)}`));
+      const recipe = def.recipes.find((r) => r.kind === 'colony');
+      const base = recipe && recipe.kind === 'colony' ? recipe.biomass : 0.12;
+      const rate = base * c.feed * harvestFactor(c) * (c.suitability ?? 1);
+      const viable = !c.dormant && c.vitality >= COLONY.viableVitality && c.population >= COLONY.viablePopulation && c.feed >= 0.5;
+      parts.push(el('p', { id: 'insp-colony' }, `${GUILD_NAME[c.guild] ?? c.guild} guild · Vitality ${c.vitality.toFixed(1)} · Population ${c.population.toFixed(1)} · Fed ${Math.round(c.feed * 100)}% · ${c.dormant ? 'Dormant' : 'Active'} · Biomass ${rate.toFixed(3)}/s · harvested ${c.harvested.toFixed(1)}`));
+      parts.push(el('p', { class: 'fineprint' }, `Suitability here ${Math.round((c.suitability ?? 1) * 100)}% · ${viable ? 'Viable: counts toward guild diversity' : `Counts toward diversity when fed with vitality ≥ ${COLONY.viableVitality} and population ≥ ${COLONY.viablePopulation}`}`));
     }
     // Links.
     const links = Object.values(s.links).filter((l) => l.source === m.id || l.target === m.id);
@@ -118,6 +125,18 @@ export class Inspector {
       input.addEventListener('input', () => (out.textContent = input.value));
       input.addEventListener('change', () => this.cb.onSetReserve(m.id, Number(input.value)));
       parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Reserve'), el('span', { class: 'range' }, input, out), el('small', {}, 'Units kept back from the output link for later (e.g. after a meal).')));
+    }
+    if (def.split?.adjustable) {
+      const pct = Math.round(m.settings.ratio * 100);
+      const input = el('input', { type: 'range', min: 0, max: 100, step: 5, value: pct, id: 'insp-ratio' });
+      const out = el('output', {}, `${pct}% A · ${100 - pct}% B`);
+      input.addEventListener('input', () => (out.textContent = `${input.value}% A · ${100 - Number(input.value)}% B`));
+      input.addEventListener('change', () => this.cb.onSetSplit(m.id, Number(input.value) / 100, undefined));
+      parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Split'), el('span', { class: 'range' }, input, out), el('small', {}, 'Share of up to 2/s sent to Out A; the rest goes to Out B.')));
+      const box = el('input', { type: 'checkbox', id: 'insp-overflow' });
+      box.checked = m.settings.overflow;
+      box.addEventListener('change', () => this.cb.onSetSplit(m.id, undefined, box.checked));
+      parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Overflow'), box, el('small', {}, 'On: a blocked branch’s share reroutes to the other. Off: it waits in the splitter.')));
     }
     // Actions.
     const actions = el('div', { class: 'menu-row' });

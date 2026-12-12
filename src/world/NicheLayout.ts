@@ -45,8 +45,11 @@ export function rampBox(r: RampSpec, thickness = 0.6): SolidBox {
   };
 }
 
-/** Every solid in the niche. `gateOpen` removes the sealed membrane across the outlet ring. */
-export function nicheSolids(gateOpen: boolean): SolidBox[] {
+/**
+ * Every solid in the niche. `gateOpen` removes the sealed membrane across the outlet ring;
+ * `throughToVillus` replaces the short outlet tunnel with the corridor of the world layout.
+ */
+export function nicheSolids(gateOpen: boolean, throughToVillus = false): SolidBox[] {
   const out: SolidBox[] = [];
   const R = NICHE.radius;
   const H = NICHE.wallHeight + 2;
@@ -68,17 +71,56 @@ export function nicheSolids(gateOpen: boolean): SolidBox[] {
   const hw = g.tunnelHalfWidth;
   const x0 = R * Math.cos(gap + seg) - 1.5;
   const x1 = R + g.tunnelDepth;
-  for (const side of [-1, 1]) {
-    out.push({ size: [x1 - x0, H, 1], position: [(x0 + x1) / 2, H / 2, side * (hw + 0.5)], yaw: 0, pitch: 0 });
+  if (!throughToVillus) {
+    for (const side of [-1, 1]) {
+      out.push({ size: [x1 - x0, H, 1], position: [(x0 + x1) / 2, H / 2, side * (hw + 0.5)], yaw: 0, pitch: 0 });
+    }
+    out.push({ size: [1, H, hw * 2 + 2], position: [x1 + 0.5, H / 2, 0], yaw: 0, pitch: 0 });
   }
-  out.push({ size: [1, H, hw * 2 + 2], position: [x1 + 0.5, H / 2, 0], yaw: 0, pitch: 0 });
   if (!gateOpen) out.push({ size: [0.5, H, hw * 2 + 0.4], position: [R - 0.2, H / 2, 0], yaw: 0, pitch: 0 });
   for (const s of NICHE.shelves) out.push({ size: [...s.size] as Vec3, position: [...s.position] as Vec3, yaw: 0, pitch: 0 });
   for (const r of NICHE.ramps) out.push(rampBox(r));
   return out;
 }
 
+/** Ring wall of a round chamber as tangent boxes, leaving openings at the given angles. */
+export function chamberWallSolids(cx: number, cz: number, radius: number, height: number, gaps: readonly { angle: number; halfAngle: number }[], segments = 48): SolidBox[] {
+  const out: SolidBox[] = [];
+  const seg = (Math.PI * 2) / segments;
+  const chord = 2 * (radius + 0.5) * Math.sin(seg / 2) + 0.4;
+  for (let i = 0; i < segments; i++) {
+    const a = i * seg;
+    let blocked = false;
+    for (const g of gaps) {
+      let d = a - g.angle;
+      while (d > Math.PI) d -= Math.PI * 2;
+      while (d < -Math.PI) d += Math.PI * 2;
+      if (Math.abs(d) - seg / 2 < g.halfAngle) blocked = true;
+    }
+    if (blocked) continue;
+    out.push({ size: [chord, height, 1], position: [cx + Math.cos(a) * (radius + 0.5), height / 2, cz + Math.sin(a) * (radius + 0.5)], yaw: -a + Math.PI / 2, pitch: 0 });
+  }
+  return out;
+}
+
 const _o = new Object3D();
+
+/** Collision group from solid boxes (dedicated proxies, never render meshes). */
+export function solidsToGroup(solids: readonly SolidBox[], name: string): Group {
+  const group = new Group();
+  group.name = name;
+  for (const b of solids) {
+    const mesh = new Mesh(new BoxGeometry(...b.size));
+    _o.position.set(...b.position);
+    _o.rotation.set(b.pitch, b.yaw, 0, 'YXZ');
+    _o.updateMatrix();
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(_o.matrix);
+    group.add(mesh);
+  }
+  group.updateMatrixWorld(true);
+  return group;
+}
 
 export function buildNicheCollision(gateOpen: boolean): Group {
   const group = new Group();
