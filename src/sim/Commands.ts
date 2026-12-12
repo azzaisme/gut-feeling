@@ -18,7 +18,7 @@ export type GameCommand =
   | { type: 'DemolishMachine'; id: string }
   | { type: 'ConnectPorts'; source: string; sourcePort: string; target: string; targetPort: string; waypoints?: Vec3[] }
   | { type: 'RemoveLink'; id: string }
-  | { type: 'SetMachineConfig'; id: string; resource?: ResourceId | null; reserve?: number }
+  | { type: 'SetMachineConfig'; id: string; resource?: ResourceId | null; reserve?: number; ratio?: number; overflow?: boolean }
   | { type: 'Repair'; id: string }
   | { type: 'Undo' };
 
@@ -153,8 +153,23 @@ export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameComma
       if (!Number.isFinite(c.reserve) || c.reserve < 0 || c.reserve > def.reserve.max) return `Reserve must be 0–${def.reserve.max}`;
       reserve = c.reserve;
     }
+    let ratio = m.settings.ratio;
+    let overflow = m.settings.overflow;
+    if (c.ratio !== undefined || c.overflow !== undefined) {
+      if (!def.split?.adjustable) return `${def.name} has no adjustable split`;
+      if (c.ratio !== undefined) {
+        if (!Number.isFinite(c.ratio) || c.ratio < 0 || c.ratio > 1) return 'Split ratio must be 0–100 %';
+        ratio = c.ratio;
+      }
+      if (c.overflow !== undefined) {
+        if (typeof c.overflow !== 'boolean') return 'Overflow must be on or off';
+        overflow = c.overflow;
+      }
+    }
     m.settings.resource = resource;
     m.settings.reserve = reserve;
+    m.settings.ratio = ratio;
+    m.settings.overflow = overflow;
     return null;
   },
 

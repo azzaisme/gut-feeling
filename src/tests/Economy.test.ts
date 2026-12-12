@@ -71,7 +71,7 @@ describe('data catalogue (spec §18.1)', () => {
         if (p.resource === 'config') expect(def.configurable?.length, def.id).toBeGreaterThan(0);
       }
       for (const r of def.recipes) {
-        const ios = r.kind === 'convert' ? [...r.inputs, ...r.outputs] : r.kind === 'colony' ? r.inputs : r.kind === 'separate' ? [{ pool: r.foodPool, rate: r.rate }, ...r.sideInputs] : [{ pool: r.pool, rate: 1 }];
+        const ios = r.kind === 'convert' ? [...r.inputs, ...r.outputs] : r.kind === 'colony' ? [...r.inputs, ...(r.outputs ?? [])] : r.kind === 'separate' ? [{ pool: r.foodPool, rate: r.rate }, ...r.sideInputs] : [{ pool: r.pool, rate: 1 }];
         for (const io of ios) {
           expect(pools.has(io.pool), `${def.id}.${r.id}.${io.pool}`).toBe(true);
           expect(io.rate).toBeGreaterThan(0);

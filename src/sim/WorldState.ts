@@ -3,7 +3,7 @@ import { REGION_IDS, type EntityId, type FoodLedger, type LinkState, type Machin
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 2;
+export const WORLD_STATE_VERSION = 3;
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -36,6 +36,10 @@ export interface ActiveEvent {
   remaining: number;
   deliveredFood: number;
   deliveredWater: number;
+  /** Food the collectors could not hold during this event (spilled to waste). */
+  spilledFood: number;
+  /** Time the forecast began. */
+  startedAt: number;
 }
 
 export interface EventResult {
@@ -43,6 +47,20 @@ export interface EventResult {
   time: number;
   success: boolean;
   summary: string;
+  /** Regions that struggled (empty on success). */
+  struggled: RegionId[];
+  /** Reward actually granted: 'ap', 'biomass' or 'none'. */
+  reward: 'ap' | 'biomass' | 'none';
+}
+
+/** Seeded event scheduler state (spec §8.2), persisted with the world. */
+export interface SchedulerState {
+  /** Simulation time of the next forecast, or null when it has not been drawn yet. */
+  nextAt: number | null;
+  /** Event ids started by the scheduler, oldest first (anti-repeat window). */
+  history: string[];
+  /** Stages whose authored first event has been started. */
+  authoredDone: number[];
 }
 
 export interface HostState {
@@ -54,6 +72,7 @@ export interface HostState {
   results: EventResult[];
   /** Food spilled from full collectors during the last tick (for warnings). */
   spilling: boolean;
+  scheduler: SchedulerState;
 }
 
 export interface OpeningState {
@@ -89,6 +108,12 @@ export interface ProgressState {
   firstBiomassAt: number | null;
   /** Sealed gates that have opened (never relock). */
   openGates: string[];
+  /** Seconds a broken hold predicate has been forgiven (spec §11: 1 s grace). */
+  graces: Record<string, number>;
+  /** Guilds whose first viability already paid its AP (spec §6.4). */
+  guildsRewarded: string[];
+  /** When each region unlocked. */
+  regionUnlockedAt: Record<string, number>;
 }
 
 export type UndoEntry =
@@ -196,10 +221,10 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
       biomassSpent: {},
       biomassRefunded: 0,
     },
-    host: { event: null, quiet: false, succeeded: [], results: [], spilling: false },
+    host: { event: null, quiet: false, succeeded: [], results: [], spilling: false, scheduler: { nextAt: null, history: [], authoredDone: [] } },
     opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
     director: { shown: {}, since: {}, messages: [], seq: 0 },
-    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [] },
+    progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 } },
     undo: null,
     stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0 },
   };

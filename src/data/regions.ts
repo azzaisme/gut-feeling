@@ -23,7 +23,11 @@ export const REGIONS: Readonly<Record<RegionId, RegionDef>> = {
     name: 'Villus Forest',
     stage: 2,
     initial: { hydration: 48, nutrients: 35, barrier: 45, pathogen: 15, pressure: 10 },
-    patches: [],
+    // Two small residual patches among the villi (strength sum / 2 = 15 = table P).
+    patches: [
+      { id: 'villus-p1', kind: 'opportunist', position: [47.5, 0, 16], strength: 16 },
+      { id: 'villus-p2', kind: 'filament', position: [83, 0, -15], strength: 14 },
+    ],
   },
   basin: {
     id: 'basin',

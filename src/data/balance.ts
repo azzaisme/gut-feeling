@@ -128,4 +128,58 @@ export const HOST = {
   quietFood: 0.3,
   quietWater: 0.25,
   quietMix: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 } satisfies Record<FoodComponent, number>,
+  /**
+   * Quiet supply per accessible collector site by campaign stage (spec §7.3: 0.6/0.40 per site from
+   * Stage 2, 0.9/0.55 from Stage 3, 1.2/0.75 from Stage 4).
+   */
+  quietByStage: [
+    { fromStage: 1, food: 0.3, water: 0.25 },
+    { fromStage: 2, food: 0.6, water: 0.4 },
+    { fromStage: 3, food: 0.9, water: 0.55 },
+    { fromStage: 4, food: 1.2, water: 0.75 },
+  ],
+  /**
+   * Authored quiet composition per site (spec §7.3 "authored schedule of composition"). The villus
+   * site is protein-rich so its protein guild can be fed locally (tuning, see STATUS M2 log).
+   */
+  siteMix: {
+    niche: { sugar: 0.45, amino: 0.2, lipid: 0.1, fibre: 0.25 },
+    villus: { sugar: 0.36, amino: 0.37, lipid: 0.1, fibre: 0.17 },
+    basin: { sugar: 0.25, amino: 0.15, lipid: 0.1, fibre: 0.5 },
+    distal: { sugar: 0.3, amino: 0.2, lipid: 0.15, fibre: 0.35 },
+  } satisfies Record<string, Record<FoodComponent, number>>,
+  /**
+   * Part of a site's quiet water share delivered through its tissue seep (a named host source),
+   * the rest to its collector. Allocated exactly once: seep + collector = the site's water.
+   */
+  seepWater: 0.12,
+} as const;
+
+/** Local suitability of each guild per region, 0.75–1.0 (spec §6.3, §7.2). Scales growth and yield. */
+export const SUITABILITY: Readonly<Record<string, Readonly<Record<string, number>>>> = {
+  generalist: { niche: 1, villus: 0.9, basin: 0.85, distal: 0.8 },
+  protein: { niche: 0.8, villus: 1, basin: 0.95, distal: 0.9 },
+  fibre: { niche: 0.75, villus: 0.85, basin: 1, distal: 1 },
+  defensive: { niche: 0.9, villus: 0.9, basin: 1, distal: 1 },
+};
+
+/** Progression rewards beyond stage gates (spec §6.4). */
+export const PROGRESSION = {
+  /** First viable new guild (other than the starter generalist) grants this much AP once. */
+  firstGuildAP: 1,
+  /** Hold counters tolerate a harmless flicker of this many seconds (spec §11). */
+  holdGrace: 1,
+} as const;
+
+/** Seeded event scheduler (spec §8.2). */
+export const SCHEDULER = {
+  /** First Stage 2 event starts its forecast this long after the villus forest opens. */
+  firstGapAfterUnlock: 75,
+  /** Quiet gap between one event's result and the next forecast (seeded uniform). */
+  gapMin: 70,
+  gapMax: 130,
+  /** An event type may not repeat within this many previous events (relaxed if nothing else fits). */
+  antiRepeat: 2,
+  /** Authored first event of a stage, before weighted seeded selection takes over. */
+  authoredFirst: { 2: 'breakfast' } as Readonly<Record<number, string>>,
 } as const;

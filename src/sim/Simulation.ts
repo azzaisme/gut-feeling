@@ -116,7 +116,7 @@ export class Simulation {
       case 'commands':
         // Step 1: commands, event state, host inputs to designated collectors.
         this.applyCommands();
-        runHost(s);
+        runHost(s, this.rng);
         return;
       case 'maturation':
         // Step 2: maturation and operational multipliers from last tick's regional conditions.

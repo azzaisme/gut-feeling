@@ -16,7 +16,7 @@ function bump(rec: Record<string, number>, key: string, v: number): void {
 }
 
 export type SourceKind = 'host' | 'gift';
-export type SinkKindAll = 'uptake' | 'overflow' | 'drain' | 'spill' | 'dismantle';
+export type SinkKindAll = 'uptake' | 'absorption' | 'overflow' | 'drain' | 'spill' | 'dismantle';
 
 export function recordSource(s: WorldState, kind: SourceKind, r: ResourceId, qty: number, comp: FoodLedger | null): void {
   bump(s.ledger.sources, `${kind}:${r}`, qty);

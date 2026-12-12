@@ -1,8 +1,9 @@
 /** Construction of canonical entities and the New Game state (spec §6.2, §11). */
-import { COLONY, ECONOMY, INTEGRITY } from '../data/balance';
+import { COLONY, ECONOMY, INTEGRITY, SUITABILITY } from '../data/balance';
 import { LINK_RULES, machineDef } from '../data/machines';
 import { NICHE } from '../data/niche';
 import { REGIONS } from '../data/regions';
+import { REGION_SOCKETS } from '../data/world';
 import { linkRoute, routeLength } from './Placement';
 import type { EntityId, LinkState, MachineState, RegionId, ResourceId, Vec3 } from './types';
 import { createWorldState, type WorldState } from './WorldState';
@@ -25,15 +26,35 @@ export function makeMachine(id: EntityId, defId: string, region: RegionId, posit
     awake: opts.fixed,
     buffers,
     food: {},
-    settings: { resource: opts.resource ?? null, reserve: 0 },
+    settings: { resource: opts.resource ?? null, reserve: 0, ratio: 0.5, overflow: true },
     status: { code: opts.mature ? 'idle' : 'building', resource: null, pool: null },
     activity: 0,
     statusFor: 0,
   };
   if (def.colony) {
-    m.colony = { guild: def.colony.guild, vitality: COLONY.startVitality, population: COLONY.startPopulation, dormant: false, feed: 0, harvested: 0 };
+    m.colony = { guild: def.colony.guild, vitality: COLONY.startVitality, population: COLONY.startPopulation, dormant: false, feed: 0, harvested: 0, suitability: suitabilityOf(def.colony.guild, region) };
   }
   return m;
+}
+
+/** Local suitability (0.75–1.0) of a guild in a region (spec §6.3), shown before building. */
+export function suitabilityOf(guild: string, region: RegionId): number {
+  return SUITABILITY[guild]?.[region] ?? 1;
+}
+
+/**
+ * Unlock a region (spec §7.2 "locked regions start simulating on unlock", §7.3 fixed sockets):
+ * mark it accessible and create its authored tissue sockets once. Idempotent; gates never relock.
+ */
+export function unlockRegion(s: WorldState, region: RegionId): void {
+  const r = s.regions[region];
+  if (r.unlocked) return;
+  r.unlocked = true;
+  s.progress.regionUnlockedAt[region] = s.time;
+  for (const sock of REGION_SOCKETS[region] ?? []) {
+    if (s.machines[sock.id]) continue;
+    s.machines[sock.id] = makeMachine(sock.id, sock.defId, region, sock.position, sock.yaw, { paidCost: 0, gifted: true, fixed: true, mature: true, resource: sock.resource ?? null });
+  }
 }
 
 export function makeLink(state: WorldState, id: EntityId, source: EntityId, sourcePort: string, target: EntityId, targetPort: string, resource: ResourceId, waypoints: Vec3[], paidCost: number, gifted: boolean): LinkState {

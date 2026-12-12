@@ -41,6 +41,10 @@ export interface MachineSettings {
   resource: ResourceId | null;
   /** Reserve threshold for storage (units held back from outgoing links). */
   reserve: number;
+  /** Splitter: share of throughput sent to Out A, 0–1 (spec §6.2 ratio 0–100 %). */
+  ratio: number;
+  /** Splitter: a blocked branch's share reroutes to the other branch (spec §6.2 overflow mode). */
+  overflow: boolean;
 }
 
 export interface ColonyState {
@@ -52,6 +56,8 @@ export interface ColonyState {
   feed: number;
   /** Total Biomass harvested by this colony. */
   harvested: number;
+  /** Local suitability multiplier (0.75–1.0) of this guild in this region (spec §6.3). */
+  suitability: number;
 }
 
 export interface MachineState {

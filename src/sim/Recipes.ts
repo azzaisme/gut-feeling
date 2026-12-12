@@ -6,7 +6,7 @@
  */
 import { FOOD_COMPONENTS, type FoodComponent } from '../data/resources';
 import { SIM } from '../data/balance';
-import type { MachineDef, RecipeDef } from '../data/machines';
+import { MIXED_FEED, type MachineDef, type RecipeDef, type RecipeIO } from '../data/machines';
 import { amount, capacity, foodTotal, getDef, poolDef, poolResource, put, room, take } from './Pools';
 import { recordConsumed, recordDigested, recordProduced, recordSink } from './ResourceLedger';
 import type { MachineState, MachineStatus, ResourceId, StatusCode } from './types';
@@ -51,6 +51,24 @@ function setStatus(m: MachineState, code: StatusCode, resource: ResourceId | nul
   s.resource = resource;
   s.pool = pool;
   m.statusFor = SIM.dt;
+}
+
+/**
+ * Mixed-nutrient alternate feed hook (spec §6.2): a colony whose definition names a `mixedPool`
+ * runs 0.45 mixed + 0.08 water/s *instead of* its primary feed when the primary feed is short and
+ * the mixed buffer can fill a whole batch. The two recipes are mutually exclusive per tick.
+ */
+export function colonyRecipeChoice(m: MachineState, def: MachineDef, recipe: Extract<RecipeDef, { kind: 'colony' }>, dt: number): { alternate: boolean; inputs: readonly RecipeIO[] } {
+  const mixedPool = def.colony?.mixedPool;
+  if (mixedPool) {
+    let primaryShort = false;
+    for (const io of recipe.inputs) if (amount(m, io.pool) < io.rate * dt - 1e-12) primaryShort = true;
+    const waterIO = recipe.inputs.find((io) => poolResource(m, poolDef(def, io.pool)) === 'water');
+    if (primaryShort && waterIO && amount(m, mixedPool) >= MIXED_FEED.rate * dt - 1e-12) {
+      return { alternate: true, inputs: [{ pool: mixedPool, rate: MIXED_FEED.rate }, { pool: waterIO.pool, rate: MIXED_FEED.water }] };
+    }
+  }
+  return { alternate: false, inputs: recipe.inputs };
 }
 
 function regionBucket(res: RecipeTickResult, region: string) {
@@ -107,12 +125,17 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
       if (!r || q <= 0) return;
       const comp = take(m, recipe.pool, q);
       recordSink(state, recipe.sinkKind, r, q, comp);
-      if (recipe.sinkKind === 'uptake') {
+      if (recipe.sinkKind === 'uptake' || recipe.sinkKind === 'absorption') {
         const b = regionBucket(result, m.region);
-        b.absorb += q;
-        if (r === 'sugar') {
-          state.progress.sugarDelivered[m.region] += q;
+        if (r === 'scfa') {
+          // SCFA incorporation heals the barrier (spec §7.2 term s); it is not nutrient absorption.
           b.heal += q;
+        } else {
+          b.absorb += q;
+          if (r === 'sugar') {
+            state.progress.sugarDelivered[m.region] += q;
+            b.heal += q;
+          }
         }
       }
       return;
@@ -216,25 +239,63 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
     case 'colony': {
       const col = m.colony;
       if (!col) return;
-      const [feed, water] = recipe.inputs;
-      if (!feed || !water) return;
-      const fs = Math.min(1, amount(m, feed.pool) / (feed.rate * dt));
-      const fw = Math.min(1, amount(m, water.pool) / (water.rate * dt));
+      const choice = colonyRecipeChoice(m, def, recipe, dt);
+      const inputs = choice.inputs;
+      const outputs = choice.alternate ? [] : recipe.outputs ?? [];
+      let waterIO: (typeof inputs)[number] | null = null;
+      for (const io of inputs) if (poolResource(m, poolDef(def, io.pool)) === 'water') waterIO = io;
+      // Availability of the primary feed (the scarcest non-water input) and of water.
+      let fs = Infinity;
+      let feedLimit: { res: ResourceId | null; pool: string } | null = null;
+      let desiredFeed = 0;
+      for (const io of inputs) {
+        if (io === waterIO) continue;
+        desiredFeed += io.rate * dt;
+        const ratio = Math.min(1, amount(m, io.pool) / (io.rate * dt));
+        if (ratio < fs) {
+          fs = ratio;
+          feedLimit = { res: poolResource(m, poolDef(def, io.pool)), pool: io.pool };
+        }
+      }
+      if (fs === Infinity) fs = 1;
+      const fw = waterIO ? Math.min(1, amount(m, waterIO.pool) / (waterIO.rate * dt)) : 1;
+      // By-products need room (spec §6.3 protein waste, fibre SCFA): a full output stops the batch.
+      let fo = 1;
+      let outLimit: { res: ResourceId | null; pool: string } | null = null;
+      for (const io of outputs) {
+        const ratio = room(m, def, io.pool) / (io.rate * dt);
+        if (ratio < fo) {
+          fo = ratio;
+          outLimit = { res: poolResource(m, poolDef(def, io.pool)), pool: io.pool };
+        }
+      }
       // Colonies eat at nominal rate whatever their vitality (they still accept recovery feed
-      // while dormant); the batch is atomic across both inputs.
-      const f = Math.max(0, Math.min(fs, fw, op > 0 ? 1 : 0));
-      const qf = feed.rate * dt * f;
-      const qw = water.rate * dt * f;
-      const feedRes = poolResource(m, poolDef(def, feed.pool));
-      if (qf > 0) {
-        take(m, feed.pool, qf);
-        if (feedRes) recordConsumed(state, feedRes, qf);
-        if (feedRes === 'sugar') state.progress.sugarDelivered[m.region] += qf;
+      // while dormant); the batch is atomic across every input and output.
+      const f = Math.max(0, Math.min(fs, fw, fo, op > 0 ? 1 : 0));
+      let deliveredFeed = 0;
+      let deliveredWater = 0;
+      if (f > 0) {
+        for (const io of inputs) {
+          const q = io.rate * dt * f;
+          if (q <= 0) continue;
+          take(m, io.pool, q);
+          const r = poolResource(m, poolDef(def, io.pool));
+          if (r) recordConsumed(state, r, q);
+          if (io === waterIO) deliveredWater += q;
+          else {
+            deliveredFeed += q;
+            if (r === 'sugar') state.progress.sugarDelivered[m.region] += q;
+          }
+        }
+        for (const io of outputs) {
+          const q = io.rate * dt * f;
+          if (q <= 0) continue;
+          put(m, io.pool, q, null);
+          const r = poolResource(m, poolDef(def, io.pool));
+          if (r) recordProduced(state, r, q);
+        }
       }
-      if (qw > 0) {
-        take(m, water.pool, qw);
-        recordConsumed(state, 'water', qw);
-      }
+      const feedRes = feedLimit?.res ?? null;
       col.feed = f;
       m.activity = f;
       if (f > 0) m.awake = true;
@@ -243,16 +304,17 @@ function runRecipe(state: WorldState, m: MachineState, def: MachineDef, recipe: 
         f,
         fs,
         fw,
-        desiredFeed: feed.rate * dt,
-        desiredWater: water.rate * dt,
-        deliveredFeed: qf,
-        deliveredWater: qw,
+        desiredFeed,
+        desiredWater: waterIO ? waterIO.rate * dt : 0,
+        deliveredFeed,
+        deliveredWater,
         biomassRate: recipe.biomass,
       });
       if (col.dormant) setStatus(m, 'dormant', null, null);
       else if (f >= 1 - 1e-9) setStatus(m, 'working', null, null);
-      else if (fw < fs) setStatus(m, 'waiting', 'water', water.pool);
-      else setStatus(m, 'waiting', feedRes, feed.pool);
+      else if (outLimit && fo <= Math.min(fs, fw) + 1e-9) setStatus(m, 'blocked', outLimit.res, outLimit.pool);
+      else if (fw < fs && waterIO) setStatus(m, 'waiting', 'water', waterIO.pool);
+      else setStatus(m, 'waiting', feedRes, feedLimit?.pool ?? null);
       return;
     }
   }

@@ -6,7 +6,12 @@
  * - Each link wants min(link rate, port rates) × dt, limited by the target pool's snapshot room.
  * - Links sharing one source pool split its snapshot availability by water-filling: equal shares,
  *   and any share a branch cannot take (blocked) spills to the others (two-way distributor rule).
- * - Links sharing one target pool are scaled down together if they would overfill it.
+ * - Splitting fittings (spec §6.2, §7.3) divide their throughput by ratio: the adjustable splitter
+ *   sends `ratio` of at most 2/s to Out A and the rest to Out B; with overflow on, a share a blocked
+ *   branch cannot take goes to the other branch, with it off the share stays in the buffer.
+ *   The two-way distributor is the fixed 50/50 always-overflow case (= water-filling).
+ * - Links sharing one target pool (merger inlets) share its snapshot room fairly by water-filling
+ *   (equal shares; a quiet input's unused share goes to the busy one).
  * - Storage reserve thresholds hold units back from outgoing links ("Reserved").
  */
 import { SIM } from '../data/balance';
@@ -62,6 +67,25 @@ export function waterFill(caps: readonly number[], total: number, out: number[])
 const _caps: number[] = [];
 const _grants: number[] = [];
 
+/**
+ * Ratio split of a splitting fitting's snapshot availability between its two output links.
+ * Returns grants for (A, B); either cap may be 0 (unlinked or blocked branch).
+ */
+export function splitGrants(avail: number, total: number, ratio: number, overflow: boolean, capA: number, capB: number): [number, number] {
+  const T = Math.max(0, Math.min(avail, total));
+  const r = Math.max(0, Math.min(1, ratio));
+  let a = Math.min(capA, T * r);
+  let b = Math.min(capB, T * (1 - r));
+  if (overflow) {
+    let left = T - a - b;
+    const addA = Math.min(capA - a, left);
+    a += addA;
+    left -= addA;
+    b += Math.min(capB - b, left);
+  }
+  return [Math.max(0, a), Math.max(0, b)];
+}
+
 export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState) => number = () => 1): void {
   const dt = SIM.dt;
   const plans: Plan[] = [];
@@ -92,6 +116,18 @@ export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState
     const first = group[0];
     if (!first) continue;
     const avail = availableForLinks(first.src, first.srcPool);
+    const split = getDef(first.src).split;
+    if (split) {
+      const pa = group.find((p) => p.link.sourcePort === split.outA);
+      const pb = group.find((p) => p.link.sourcePort === split.outB);
+      const ratio = split.adjustable ? first.src.settings.ratio : 0.5;
+      const overflow = split.adjustable ? first.src.settings.overflow : true;
+      const total = split.total === null ? avail : split.total * dt;
+      const [ga, gb] = splitGrants(avail, total, ratio, overflow, pa?.cap ?? 0, pb?.cap ?? 0);
+      if (pa) pa.grant = ga;
+      if (pb) pb.grant = gb;
+      continue;
+    }
     _caps.length = 0;
     for (const p of group) _caps.push(p.cap);
     waterFill(_caps, avail, _grants);
@@ -113,8 +149,11 @@ export function runTransfers(state: WorldState, rateMultiplier: (link: LinkState
     let total = 0;
     for (const p of group) total += p.grant;
     if (total > r) {
-      const k = r / total;
-      for (const p of group) p.grant *= k;
+      // Fair arbitration of the room (merger rule): water-fill with each link's grant as its cap.
+      _caps.length = 0;
+      for (const p of group) _caps.push(p.grant);
+      waterFill(_caps, r, _grants);
+      group.forEach((p, i) => (p.grant = Math.min(p.grant, _grants[i] ?? 0)));
     }
   }
   // Commit together. Sources only lose ≤ their snapshot availability and targets only gain ≤

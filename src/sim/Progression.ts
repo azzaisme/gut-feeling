@@ -3,12 +3,15 @@
  * Gates are explicit predicates over authoritative counters; rewards fire once and are idempotent;
  * completed stages never roll back. Director lines fire from observed, persisting conditions.
  */
-import { ECONOMY, SIM } from '../data/balance';
+import { ECONOMY, PROGRESSION, SIM } from '../data/balance';
 import { DIRECTOR_LINES } from '../data/dialogue';
-import { GUIDE_STEPS, STAGE_GATES, type GateCondition, type GuideStepId, type StageGateDef } from '../data/objectives';
+import { GATE_OPENS, GUIDE_STEPS, STAGE_GATES, type GateCondition, type GuideStepId, type StageGateDef } from '../data/objectives';
+import { viableGuilds } from './Colonies';
+import { unlockRegion } from './Entities';
+import { intakeSites } from './HostDirector';
 import { earnBiomass } from './ResourceLedger';
 import { getDef } from './Pools';
-import type { MachineState } from './types';
+import { REGION_IDS, type MachineState } from './types';
 import type { WorldState } from './WorldState';
 
 export function conditionValue(state: WorldState, c: GateCondition): number {
@@ -24,6 +27,8 @@ export function conditionValue(state: WorldState, c: GateCondition): number {
       }
       return best;
     }
+    case 'guildsViable':
+      return viableGuilds(state).length;
   }
 }
 
@@ -74,11 +79,25 @@ function digesterOutputsClear(state: WorldState): boolean {
 
 /** Current guided step, derived from observed state (never stored, never forgeable). */
 export function currentGuideStep(state: WorldState): GuideStepId {
-  if (state.progress.gatesCompleted.includes(1)) return 'expand';
+  if (state.progress.gatesCompleted.includes(2)) return 'expand';
+  if (state.progress.gatesCompleted.includes(1)) return stage2Step(state);
   if (!hasLinkInto(state, 'sugar', isColony)) return 'connectSugar';
   if (!hasLinkInto(state, 'food', (m) => getDef(m).id === 'digester')) return 'feedDigester';
   if (!digesterOutputsClear(state)) return 'clearOutputs';
   return 'stage1';
+}
+
+function stage2Step(state: WorldState): GuideStepId {
+  const villus = Object.values(state.machines).filter((m) => m.region === 'villus');
+  if (intakeSites(state, 'villus').length === 0 && !villus.some((m) => m.defId === 'collector')) {
+    return villus.some((m) => !m.fixed) || state.time - (state.progress.regionUnlockedAt.villus ?? state.time) > 45 ? 'villusCollector' : 'reachVillus';
+  }
+  if (!hasLinkInto(state, 'food', (m) => m.region === 'villus' && m.defId === 'digester')) return 'villusDigester';
+  const guilds = new Set(Object.values(state.machines).filter((m) => m.colony && m.colony.guild !== 'generalist').map((m) => m.colony!.guild));
+  if (guilds.size === 0) return 'newGuild';
+  const needsSink = Object.values(state.machines).some((m) => m.colony && getDef(m).ports.some((p) => p.direction === 'out' && !Object.values(state.links).some((l) => l.source === m.id && l.sourcePort === p.id)));
+  if (needsSink) return 'byproducts';
+  return 'stage2';
 }
 
 export function guideStepDef(id: GuideStepId) {
@@ -108,19 +127,57 @@ export function runProgression(state: WorldState): void {
   const machines = Object.values(state.machines);
   when(state, 'firstBlocked', machines.some((m) => m.defId === 'digester' && m.status.code === 'blocked'));
   when(state, 'collectorSpill', state.host.spilling);
-  const niche = state.regions.niche;
-  when(state, 'waterDeficit', state.host.quiet && niche.derived.W < 0.6 && machines.some((m) => m.colony && m.maturation >= 1));
+  // First water deficit in any accessible region with colonies (spec §8.3).
+  const thirsty = REGION_IDS.some((id) => {
+    const r = state.regions[id];
+    return r.unlocked && r.derived.W < 0.6 && machines.some((m) => m.region === id && m.colony && m.maturation >= 1);
+  });
+  when(state, 'waterDeficit', state.host.quiet && thirsty);
   if (state.progress.firstBiomassAt !== null) say(state, 'firstBiomass');
-  when(state, 'colonyStarving', state.host.quiet && machines.some((m) => m.colony && m.maturation >= 1 && m.colony.feed < 0.3));
+  when(state, 'colonyStarving', state.host.quiet && machines.some((m) => m.colony && m.maturation >= 1 && m.colony.feed < 0.3 && m.status.code !== 'blocked'));
+  when(state, 'byproductBlocked', machines.some((m) => m.colony && m.status.code === 'blocked'));
+  when(state, 'recyclerResidual', machines.some((m) => m.defId === 'waterRecycler' && m.status.code === 'blocked' && m.status.resource === 'residualWaste'));
 
-  // Stage gates (idempotent; never roll back).
+  // Villus forest arrival and its water warning (spec §11 Stage 2 sequence).
+  const vAt = state.progress.regionUnlockedAt.villus;
+  if (vAt !== undefined) {
+    if (state.time - vAt >= 8) say(state, 'villusArrival');
+    when(state, 'waterWarning', state.time - vAt >= 30 && (intakeSites(state, 'villus').length === 0 || state.regions.villus.hydration < 45));
+  }
+  // Event forecasts and results (spec §8.2 HUD + director).
+  if (ev && ev.id !== 'firstMeal' && ev.phase === 'forecast') {
+    if (ev.id === 'breakfast') say(state, 'breakfastForecast');
+    else if (ev.id === 'waterBreak') say(state, 'waterBreakForecast');
+    else say(state, 'eventForecast');
+  }
+  const last = state.host.results[state.host.results.length - 1];
+  if (last && last.id !== 'firstMeal' && Math.abs(last.time - state.time) < 1e-9) say(state, last.success ? 'eventBuffered' : 'eventStruggled');
+
+  // First viability of each new guild pays AP once (spec §6.4).
+  for (const g of viableGuilds(state)) {
+    if (g === 'generalist' || state.progress.guildsRewarded.includes(g)) continue;
+    state.progress.guildsRewarded.push(g);
+    state.adaptationPoints += PROGRESSION.firstGuildAP;
+    say(state, 'newGuildViable');
+  }
+
+  // Stage gates: hold counters with a 1 s grace for harmless flicker (spec §11); idempotent.
   const gate = gateFor(state.stage);
   if (gate && !state.progress.gatesCompleted.includes(gate.stage)) {
     const met = gate.conditions.every((c) => conditionValue(state, c) >= c.gte - 1e-9);
     const key = `gate-${gate.stage}`;
-    const held = met ? (state.progress.holds[key] ?? 0) + SIM.dt : 0;
-    state.progress.holds[key] = held;
-    if (met && held >= gate.holdSeconds) completeGate(state, gate);
+    const p = state.progress;
+    if (met) {
+      p.holds[key] = (p.holds[key] ?? 0) + SIM.dt;
+      p.graces[key] = 0;
+    } else if ((p.holds[key] ?? 0) > 0) {
+      p.graces[key] = (p.graces[key] ?? 0) + SIM.dt;
+      if (p.graces[key]! > PROGRESSION.holdGrace + 1e-9) {
+        p.holds[key] = 0;
+        p.graces[key] = 0;
+      }
+    }
+    if (met && (p.holds[key] ?? 0) >= gate.holdSeconds - 1e-9) completeGate(state, gate);
   }
 }
 
@@ -131,6 +188,24 @@ function completeGate(state: WorldState, gate: StageGateDef): void {
   state.adaptationPoints += gate.reward.ap;
   state.stage = gate.stage + 1;
   if (gate.reward.stipend > 0) earnBiomass(state, 'stipend', gate.reward.stipend);
-  if (gate.stage === 1 && !state.progress.openGates.includes('niche-outlet')) state.progress.openGates.push('niche-outlet');
+  const opens = GATE_OPENS[gate.stage];
+  if (opens) {
+    if (!state.progress.openGates.includes(opens.gate)) state.progress.openGates.push(opens.gate);
+    if (opens.unlocks) unlockRegion(state, opens.unlocks);
+  }
   if (gate.stage === 1) say(state, 'stage1Complete');
+  if (gate.stage === 2) say(state, 'stage2Complete');
+}
+
+/** Global health (spec §7.2): mean recovery over accessible regions. */
+export function globalHealth(state: Readonly<WorldState>): number {
+  let t = 0;
+  let n = 0;
+  for (const id of REGION_IDS) {
+    const r = state.regions[id];
+    if (!r.unlocked) continue;
+    t += r.recovery;
+    n++;
+  }
+  return n ? t / n : 0;
 }

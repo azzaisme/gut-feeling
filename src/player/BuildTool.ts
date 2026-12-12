@@ -4,7 +4,7 @@
  */
 import { ECONOMY } from '../data/balance';
 import { machineDef } from '../data/machines';
-import { NICHE } from '../data/niche';
+import { INFLOW_SITES } from '../data/world';
 import { validatePlacement } from '../sim/Placement';
 import type { Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
@@ -43,7 +43,7 @@ export class BuildTool {
     let pos: Vec3 = [snap(point[0]), point[1], snap(point[2])];
     if (def.placement === 'inflow') {
       // Collectors snap onto the nearest host inflow socket.
-      for (const s of NICHE.inflowSockets) {
+      for (const s of INFLOW_SITES) {
         if (Math.hypot(s.position[0] - point[0], s.position[2] - point[2]) < 3) pos = [s.position[0], s.position[1], s.position[2]];
       }
     }

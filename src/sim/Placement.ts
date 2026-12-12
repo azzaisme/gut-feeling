@@ -5,7 +5,8 @@
  */
 import { ECONOMY } from '../data/balance';
 import { LINK_RULES, MACHINES, linkCost, type MachineDef } from '../data/machines';
-import { NICHE, type BuildPad } from '../data/niche';
+import type { BuildPad } from '../data/niche';
+import { ALL_PADS, INFLOW_SITES, regionAtPoint } from '../data/world';
 import { RESOURCES } from '../data/resources';
 import { getDef, portDef, portResource, portWorld } from './Pools';
 import type { MachineState, RegionId, ResourceId, Vec3 } from './types';
@@ -30,7 +31,7 @@ export function footprintRadius(def: MachineDef): number {
   return Math.hypot(def.footprint[0], def.footprint[1]) / 2;
 }
 
-export function padAt(x: number, z: number, y: number, pads: readonly BuildPad[] = NICHE.pads): BuildPad | null {
+export function padAt(x: number, z: number, y: number, pads: readonly BuildPad[] = ALL_PADS): BuildPad | null {
   for (const p of pads) {
     if (x >= p.minX && x <= p.maxX && z >= p.minZ && z <= p.maxZ && Math.abs(y - p.y) < 0.3) return p;
   }
@@ -72,8 +73,8 @@ function rectsOverlap(a: [number, number][], b: [number, number][], clearance: n
   return true;
 }
 
-export function regionAt(_x: number, _z: number): RegionId {
-  return 'niche';
+export function regionAt(x: number, z: number): RegionId {
+  return regionAtPoint(x, z);
 }
 
 export interface PlacementInfo {
@@ -94,10 +95,10 @@ export function validatePlacement(state: WorldState, defId: string, position: Ve
   const stepK = yaw / ECONOMY.rotationStep;
   if (Math.abs(stepK - Math.round(stepK)) > 1e-6) return { ok: false, reason: 'Rotation must be a 45° step' };
   const region = regionAt(x, z);
-  if (!state.regions[region].unlocked) return { ok: false, reason: 'Region locked' };
+  if (!state.regions[region].unlocked) return { ok: false, reason: 'Locked: this region opens at a later stage' };
   let surfaceY = y;
   if (def.placement === 'inflow') {
-    const site = NICHE.inflowSockets.find((s) => Math.hypot(s.position[0] - x, s.position[2] - z) <= s.radius);
+    const site = INFLOW_SITES.find((s) => Math.hypot(s.position[0] - x, s.position[2] - z) <= s.radius);
     if (!site) return { ok: false, reason: 'Wrong surface: collectors grow only on a host inflow socket' };
     if (Math.abs(site.position[0] - x) > 1e-6 || Math.abs(site.position[2] - z) > 1e-6) return { ok: false, reason: 'Centre the collector on the inflow socket' };
     surfaceY = site.position[1];
@@ -166,7 +167,7 @@ export function validateLink(state: WorldState, sourceId: string, sourcePort: st
   if (!sp || !dp) return { ok: false, reason: 'Unknown port' };
   if (sp.direction !== 'out') return { ok: false, reason: 'Start from an output port' };
   if (dp.direction !== 'in') return { ok: false, reason: 'Incompatible port: that is an output' };
-  if (src.region !== dst.region) return { ok: false, reason: 'Blocked route: sealed gate between regions' };
+  if (src.region !== dst.region) return { ok: false, reason: 'Blocked route: each region grows its own network — link structures in the same region' };
   if (waypoints.length > 4) return { ok: false, reason: 'Too many waypoints' };
   for (const l of Object.values(state.links)) {
     if (l.source === src.id && l.sourcePort === sourcePort) return { ok: false, reason: `Output already connected (${sp.label})` };
