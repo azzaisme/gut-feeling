@@ -16,6 +16,7 @@ import { acceptEmergency, sendOrder } from './Immunity';
 import { TRAVEL_NODES } from '../data/world';
 import { purchaseAdaptation, resetAdaptations, storageScale } from './Adaptations';
 import { forgetMachine, removeRule, setRule, type RuleInput } from './Automation';
+import { beginSandbox, returnToBuilding, skipSandboxGoal, startFinale } from './Finale';
 
 /** Configuration fields a player can set (all optional; validated per machine definition). */
 export interface ConfigPatch {
@@ -52,7 +53,11 @@ export type GameCommand =
   | { type: 'RemoveRegulatorRule'; id: string; ruleId: string }
   | { type: 'ResumeValveControl'; id: string }
   | { type: 'PurchaseAdaptation'; id: string }
-  | { type: 'ResetAdaptations' };
+  | { type: 'ResetAdaptations' }
+  | { type: 'StartFinale' }
+  | { type: 'ReturnToBuilding' }
+  | { type: 'BeginSandbox' }
+  | { type: 'SkipSandboxGoal' };
 
 /** Blueprint limits (spec §10: a local cluster of up to 8 machines and 12 links). */
 export const BLUEPRINT_LIMITS = { machines: 8, links: 12, nameLength: 32, saved: 12 } as const;
@@ -109,6 +114,27 @@ export function travelProblem(state: Readonly<WorldState>, nodeId: string): stri
 }
 
 export const COMMAND_HANDLERS: Record<string, (state: WorldState, cmd: GameCommand) => HandlerResult> = {
+  // Final test and post-game (spec §11.1, §11.2): validated transitions of canonical state only.
+  StartFinale(state, c) {
+    if (c.type !== 'StartFinale') return 'bad command';
+    return startFinale(state);
+  },
+
+  ReturnToBuilding(state, c) {
+    if (c.type !== 'ReturnToBuilding') return 'bad command';
+    return returnToBuilding(state);
+  },
+
+  BeginSandbox(state, c) {
+    if (c.type !== 'BeginSandbox') return 'bad command';
+    return beginSandbox(state);
+  },
+
+  SkipSandboxGoal(state, c) {
+    if (c.type !== 'SkipSandboxGoal') return 'bad command';
+    return skipSandboxGoal(state);
+  },
+
   SetRegulatorRule(state, c) {
     if (c.type !== 'SetRegulatorRule') return 'bad command';
     const r = setRule(state, c.id, c.rule, c.ruleId);

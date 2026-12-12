@@ -36,5 +36,27 @@ describe('StateMachine', () => {
     expect(canTransition('MENU', 'FINALE')).toBe(false);
     expect(canTransition('PAUSED', 'MENU')).toBe(true);
     expect(canTransition('ERROR', 'BOOT')).toBe(true);
+    // M6: win → ending tour → results; failure → retry (FINALE) or return to building (PLAYING).
+    expect(canTransition('FINALE', 'ENDING')).toBe(true);
+    expect(canTransition('ENDING', 'RESULTS')).toBe(true);
+    expect(canTransition('ENDING', 'PLAYING')).toBe(false);
+    expect(canTransition('RESULTS', 'FINALE')).toBe(true);
+    expect(canTransition('RESULTS', 'PLAYING')).toBe(true);
+    // Pause and panels return to the variant they came from.
+    expect(canTransition('PAUSED', 'FINALE')).toBe(true);
+    expect(canTransition('PANEL', 'SANDBOX')).toBe(true);
+    expect(canTransition('FINALE', 'PANEL')).toBe(true);
+    // A saved post-game ecosystem continues from the menu.
+    expect(canTransition('MENU', 'SANDBOX')).toBe(true);
+  });
+
+  it('only PLAYING, FINALE and SANDBOX tick the simulation (menus, results and the ending never do)', () => {
+    const sm = new StateMachine();
+    sm.go('MENU');
+    expect(sm.ticking).toBe(false);
+    for (const st of ['INTRO', 'PLAYING', 'FINALE', 'ENDING', 'RESULTS', 'SANDBOX', 'PAUSED', 'MENU'] as const) {
+      expect(sm.go(st)).toBe(true);
+      expect(sm.ticking).toBe(st === 'PLAYING' || st === 'FINALE' || st === 'SANDBOX');
+    }
   });
 });

@@ -1,6 +1,9 @@
 /**
  * Top-level screen/state machine (spec §15.1):
- * BOOT → MENU → INTRO → PLAYING; PLAYING ↔ PAUSED/PANEL; PLAYING → FINALE → RESULTS → SANDBOX or MENU.
+ * BOOT → MENU → INTRO → PLAYING; PLAYING ↔ PAUSED/PANEL; PLAYING → FINALE → (ENDING →) RESULTS →
+ * SANDBOX or MENU; a failed final test's RESULTS → FINALE (retry from checkpoint) or PLAYING
+ * (return to building). FINALE and SANDBOX pause and open panels like PLAYING and return to
+ * themselves. ENDING is the real-time tour after a win (not ticking, no player control).
  */
 export type AppState =
   | 'BOOT'
@@ -12,17 +15,19 @@ export type AppState =
   | 'FINALE'
   | 'RESULTS'
   | 'SANDBOX'
+  | 'ENDING'
   | 'ERROR';
 
 const TRANSITIONS: Readonly<Record<AppState, readonly AppState[]>> = {
   BOOT: ['MENU', 'ERROR'],
-  MENU: ['INTRO', 'PLAYING', 'ERROR'],
+  MENU: ['INTRO', 'PLAYING', 'SANDBOX', 'ERROR'],
   INTRO: ['PLAYING', 'MENU', 'ERROR'],
   PLAYING: ['PAUSED', 'PANEL', 'FINALE', 'ERROR'],
-  PAUSED: ['PLAYING', 'PANEL', 'MENU', 'ERROR'],
-  PANEL: ['PLAYING', 'PAUSED', 'ERROR'],
-  FINALE: ['PAUSED', 'RESULTS', 'ERROR'],
-  RESULTS: ['SANDBOX', 'MENU', 'PLAYING', 'ERROR'],
+  PAUSED: ['PLAYING', 'FINALE', 'SANDBOX', 'PANEL', 'MENU', 'ERROR'],
+  PANEL: ['PLAYING', 'FINALE', 'SANDBOX', 'PAUSED', 'ERROR'],
+  FINALE: ['PAUSED', 'PANEL', 'RESULTS', 'ENDING', 'ERROR'],
+  ENDING: ['RESULTS', 'ERROR'],
+  RESULTS: ['SANDBOX', 'MENU', 'PLAYING', 'FINALE', 'ERROR'],
   SANDBOX: ['PAUSED', 'PANEL', 'MENU', 'ERROR'],
   ERROR: ['BOOT', 'MENU'],
 };

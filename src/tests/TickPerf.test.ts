@@ -4,6 +4,8 @@ import { DISTAL } from '../data/distal';
 import { REGIONS } from '../data/regions';
 import { seedPatch } from '../sim/Pathogens';
 import { describe, expect, it } from 'vitest';
+import { runReferenceToFinale } from '../testing/referenceFinale';
+import { decodeSave, encodeSave } from '../sim/SaveCodec';
 import { MACHINES } from '../data/machines';
 import { NICHE } from '../data/niche';
 import { createNewGame } from '../sim/Entities';
@@ -360,6 +362,32 @@ describe('tick cost at the full §15.4 stress scale (M5: 150+ structures, 250 li
     expect(machines - Object.values(st.machines).filter((m) => m.fixed).length).toBeGreaterThanOrEqual(150);
     expect(links).toBeGreaterThanOrEqual(250);
     expect(orderTicks).toBeGreaterThan(900);
+    expect(p95).toBeLessThan(8);
+  });
+});
+
+describe('tick cost during the final test (M6: reference factory + Stage 6 prep, all four phases)', () => {
+  it('stays far below the 8 ms p95 budget, and a checkpoint encode/decode costs milliseconds', () => {
+    const sim = new Simulation(createNewGame('perf-finale'));
+    const run = runReferenceToFinale(sim);
+    expect(run.begunAt).not.toBeNull();
+    const samples: number[] = [];
+    while (sim.state.finale.status === 'forecast' || sim.state.finale.status === 'running') {
+      const t0 = performance.now();
+      sim.tick();
+      samples.push(performance.now() - t0);
+    }
+    samples.sort((a, b) => a - b);
+    const p50 = samples[Math.floor(samples.length * 0.5)]!;
+    const p95 = samples[Math.floor(samples.length * 0.95)]!;
+    const t1 = performance.now();
+    const text = encodeSave(sim.state);
+    const t2 = performance.now();
+    const back = decodeSave(text);
+    const t3 = performance.now();
+    console.info(`tick cost (M6 final test): ${Object.keys(sim.state.machines).length} structures, ${Object.keys(sim.state.links).length} links, ${samples.length} ticks → p50 ${p50.toFixed(3)} ms, p95 ${p95.toFixed(3)} ms; save ${(text.length / 1024).toFixed(0)} KiB, encode ${(t2 - t1).toFixed(1)} ms, decode+validate ${(t3 - t2).toFixed(1)} ms`);
+    expect(back.ok).toBe(true);
+    expect(sim.state.finale.status).toBe('won');
     expect(p95).toBeLessThan(8);
   });
 });

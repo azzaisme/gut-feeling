@@ -2,7 +2,7 @@ import type { Settings } from '../app/Settings';
 import { QUALITY_PRESETS, type QualityLevel } from '../render/QualityPresets';
 import { button, el, setText } from './dom';
 
-export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credits' | 'error' | 'none';
+export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credits' | 'error' | 'results' | 'ending' | 'none';
 
 export interface ScreenCallbacks {
   onNewGame(): void;
@@ -19,7 +19,34 @@ export interface ScreenCallbacks {
   onMainMenu(): void;
   onRetryBoot(): void;
   onReload(): void;
+  /** Menu: continue the saved post-game ecosystem (only shown when a valid save exists). */
+  onContinue(): void;
+  /** Results: Retry from checkpoint / Return to Building (failure), Continue ecosystem (success). */
+  onRetryFinale(): void;
+  onReturnToBuilding(): void;
+  onContinueEcosystem(): void;
+  onSkipEnding(): void;
 }
+
+/** Everything the results screen shows (spec §11.2: real stats; §11.1: specific failed metrics). */
+export interface ResultsData {
+  success: boolean;
+  attempt: number;
+  weakest: string;
+  metrics: { label: string; value: number; target: string; ok: boolean }[];
+  stats: { label: string; value: string }[];
+  achievement: string | null;
+}
+
+/** Abstract host silhouettes for the ending's final shot (spec §11.2): walking outside, sharing a meal. Original SVG. */
+const ENDING_ART = `<svg viewBox="0 0 640 260" role="img" aria-label="Abstract silhouettes: the host walks outside in the sun, then shares a meal with a friend">
+<defs><radialGradient id="sun" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffe9b8"/><stop offset="1" stop-color="#ffb86b" stop-opacity="0"/></radialGradient></defs>
+<circle cx="520" cy="70" r="70" fill="url(#sun)"/>
+<path d="M0 214q160-26 320-6t320-10v62H0z" fill="#3a1a28"/>
+<g fill="#ffe4cf" opacity=".92"><circle cx="150" cy="118" r="11"/><path d="M140 132h20l6 38-8 2-4-22-2 28 10 38h-9l-10-32-8 32h-9l8-40 2-30-6 22-7-2z"/></g>
+<g fill="#ffe4cf" opacity=".85"><circle cx="420" cy="138" r="10"/><path d="M410 150h20l4 30h-28z"/><circle cx="492" cy="136" r="10"/><path d="M482 148h20l4 32h-28z"/><rect x="398" y="180" width="118" height="8" rx="4"/><path d="M404 188h6v26h-6zM504 188h6v26h-6z"/><circle cx="456" cy="176" r="7" fill="#9dffcf"/></g>
+<g fill="#9dffcf" opacity=".75"><circle cx="150" cy="150" r="3"><animate attributeName="opacity" values="1;.4;1" dur="2s" repeatCount="indefinite"/></circle><circle cx="420" cy="166" r="2.5"/><circle cx="492" cy="164" r="2.5"/></g>
+</svg>`;
 
 /**
  * Stylised pre-story silhouettes (spec §2): host illness, treatment, microbial lights fading, the
@@ -73,6 +100,13 @@ export class Screens {
   private settingsError!: HTMLElement;
   private readonly contextOverlay: HTMLElement;
   reducedMotion = false;
+  private continueBtn!: HTMLButtonElement;
+  private resultsBody!: HTMLElement;
+  private endingLine!: HTMLElement;
+  private endingArt!: HTMLElement;
+  private endingTitle!: HTMLElement;
+  private endingSkip!: HTMLButtonElement;
+  private endingPanel!: HTMLElement;
 
   constructor(parent: HTMLElement, private readonly cb: ScreenCallbacks) {
     this.root = el('div', { id: 'screens' });
@@ -84,6 +118,8 @@ export class Screens {
     this.add('settings', this.buildSettings());
     this.add('credits', this.buildCredits());
     this.add('error', this.buildError());
+    this.add('results', this.buildResults());
+    this.add('ending', this.buildEnding());
     this.contextOverlay = this.buildContextLost();
     parent.append(this.contextOverlay);
   }
@@ -143,13 +179,19 @@ export class Screens {
       el(
         'nav',
         { class: 'menu-buttons' },
+        (this.continueBtn = button('Continue ecosystem', () => this.cb.onContinue(), { id: 'btn-continue', class: 'btn btn-primary', hidden: true })),
         button('New Game', () => this.cb.onNewGame(), { id: 'btn-new-game' }),
         button('Settings', () => this.cb.onOpenSettings(), { id: 'btn-settings' }),
         button('Credits', () => this.cb.onCredits(), { id: 'btn-credits' }),
         button('Story', () => this.cb.onStory(), { id: 'btn-story' }),
       ),
-      el('p', { class: 'fineprint' }, 'This build has no save slots yet; Continue appears once a valid save exists.'),
+      el('p', { class: 'fineprint' }, 'Save slots arrive in a later build; Continue appears once a won ecosystem is saved in this browser.'),
     );
+  }
+
+  /** Show Continue only for a valid save (spec §13.1). */
+  setContinue(available: boolean): void {
+    this.continueBtn.hidden = !available;
   }
 
   // ---------- intro ----------
@@ -326,14 +368,79 @@ export class Screens {
   private buildCredits(): HTMLElement {
     return el(
       'section',
-      { class: 'panel panel-center', 'aria-label': 'Credits' },
+      { class: 'panel panel-center panel-credits', 'aria-label': 'Credits' },
       el('h2', {}, 'Credits'),
       el('p', {}, 'GUT FEELING — an original first-person biological factory game.'),
       el('p', {}, 'Design, code and procedural art: the Gut Feeling team.'),
-      el('p', {}, 'Built with three.js (MIT licence), Vite and TypeScript.'),
-      el('p', { class: 'fineprint' }, 'A stylised fictional digestive ecosystem; not medical advice.'),
+      el('h3', {}, 'Assets'),
+      el('p', {}, 'Every model, texture, shader, icon, silhouette and scene is original and generated in code (procedural geometry, canvas-drawn glyphs, inline SVG). No third-party art, fonts or audio are bundled; resource glyphs use system fonts. The full register is in ASSETS.md.'),
+      el('h3', {}, 'Software'),
+      el('p', {}, 'three.js (MIT licence), Vite (MIT), TypeScript (Apache 2.0).'),
+      el('p', { class: 'disclaimer', id: 'credits-disclaimer' }, 'A stylised fictional digestive ecosystem; not medical advice.'),
+      el('p', { class: 'fineprint' }, 'Meals, events and recovery numbers are game balance, not health or nutrition guidance. If you are unwell, talk to a medical professional.'),
       button('Back', () => this.cb.onCloseCredits(), { id: 'btn-credits-back', class: 'btn btn-primary' }),
     );
+  }
+
+  // ---------- results (spec §11.1 failure, §11.2 victory stats) ----------
+  private buildResults(): HTMLElement {
+    this.resultsBody = el('div', { class: 'results-body', id: 'results-body' });
+    return el('section', { class: 'panel panel-center panel-results', 'aria-label': 'Results', id: 'results' }, this.resultsBody);
+  }
+
+  renderResults(d: ResultsData): void {
+    const parts: HTMLElement[] = [];
+    parts.push(el('h2', { id: 'results-title' }, d.success ? 'The ecosystem held' : 'The ecosystem gave way'));
+    parts.push(el('p', { class: 'tagline' }, d.success ? `Final test passed on attempt ${d.attempt}.` : `Attempt ${d.attempt}: ${d.weakest}.`));
+    const list = el('ul', { class: 'readiness results-metrics', id: 'results-metrics' });
+    for (const m of d.metrics) list.append(el('li', { class: m.ok ? 'ok' : 'warn', 'data-ok': m.ok ? '1' : '0' }, `${m.ok ? '✓' : '✗'} ${m.label}: ${m.value.toFixed(0)} (needs ${m.target})`));
+    parts.push(list);
+    if (d.success) {
+      const stats = el('dl', { class: 'results-stats', id: 'results-stats' });
+      for (const s of d.stats) stats.append(el('dt', {}, s.label), el('dd', {}, s.value));
+      parts.push(stats);
+      if (d.achievement) parts.push(el('p', { class: 'achievement', id: 'results-achievement' }, `✶ ${d.achievement}`));
+      parts.push(
+        el(
+          'nav',
+          { class: 'menu-row' },
+          button('Continue ecosystem', () => this.cb.onContinueEcosystem(), { id: 'btn-continue-ecosystem', class: 'btn btn-primary' }),
+          button('Main menu', () => this.cb.onMainMenu(), { id: 'btn-results-menu' }),
+          button('Credits', () => this.cb.onCredits(), { id: 'btn-results-credits' }),
+        ),
+      );
+    } else {
+      parts.push(el('p', { class: 'fineprint' }, 'Retry restores the exact moment you pressed Begin (world, Biomass, AP and the host’s rhythm). Return to Building keeps the world as it is now, ends the test’s conditions and lets you strengthen the factory before trying again — as often as you like.'));
+      parts.push(
+        el(
+          'nav',
+          { class: 'menu-row' },
+          button('Retry from checkpoint', () => this.cb.onRetryFinale(), { id: 'btn-retry-finale', class: 'btn btn-primary' }),
+          button('Return to Building', () => this.cb.onReturnToBuilding(), { id: 'btn-return-building' }),
+          button('Main menu', () => this.cb.onMainMenu(), { id: 'btn-results-menu' }),
+        ),
+      );
+    }
+    this.resultsBody.replaceChildren(...parts);
+  }
+
+  // ---------- ending (spec §11.2) ----------
+  private buildEnding(): HTMLElement {
+    this.endingLine = el('p', { class: 'ending-line', id: 'ending-line', 'aria-live': 'polite' });
+    this.endingArt = el('div', { class: 'ending-art' });
+    this.endingArt.innerHTML = ENDING_ART;
+    this.endingTitle = el('h1', { class: 'title ending-title' }, 'GUT FEELING');
+    this.endingSkip = button('Skip', () => this.cb.onSkipEnding(), { id: 'btn-skip-ending', class: 'btn ending-skip' });
+    this.endingPanel = el('section', { class: 'panel panel-ending', 'aria-label': 'Ending', id: 'ending' }, this.endingArt, this.endingTitle, this.endingLine, this.endingSkip);
+    return this.endingPanel;
+  }
+
+  /** Ending overlay beats, driven by the app's real-time ending director. */
+  setEnding(beat: 'tour' | 'silhouette' | 'title', line: string | null, fade: number): void {
+    this.endingPanel.dataset.beat = beat;
+    this.endingPanel.style.setProperty('--fade', fade.toFixed(3));
+    setText(this.endingLine, line ?? '');
+    this.endingPanel.classList.toggle('reduced', this.reducedMotion);
   }
 
   // ---------- error ----------

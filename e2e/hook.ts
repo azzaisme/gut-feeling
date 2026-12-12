@@ -47,9 +47,17 @@ export type Game = {
   buffers: Record<string, Record<string, number>>;
   membraneMeshes: number;
   neuralLines: number;
+  finale: { status: string; elapsed: number; forecastLeft: number; attempt: number; interventions: number; success: boolean | null; wonAt: number | null; history: number };
+  sandbox: { active: boolean; goal: number; completed: number };
+  checkpoint: number;
+  rng: number[];
+  consoleOpen: boolean;
+  endingT: number | null;
 };
 
 export type Bridge = {
+  setAutoTick(on: boolean): void;
+  runReferenceFinalePrep(undersized?: boolean): { time: number; gate5: number | null; log: { label: string; results: string[] }[] };
   approachPort(m: string, p: string): void;
   lookAtPort(m: string, p: string): void;
   lookAt(x: number, y: number, z: number): void;

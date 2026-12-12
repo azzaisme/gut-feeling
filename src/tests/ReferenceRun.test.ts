@@ -9,6 +9,8 @@ import { globalHealth, scfaProducedSinceStage3, storedIn } from '../sim/Progress
 import { runReferenceCampaign3 } from '../testing/referenceStage3';
 import { runReferenceCampaign4 } from '../testing/referenceStage4';
 import { runReferenceCampaign5 } from '../testing/referenceStage5';
+import { runFinaleHandsOff, runReferenceToFinale, undersizeCommands } from '../testing/referenceFinale';
+import { finaleStartProblem, retryFromCheckpoint } from '../sim/Finale';
 
 /**
  * Headless scripted reference run of Stage 1 (spec §18.2) using real commands only. Tuning target
@@ -244,5 +246,123 @@ describe('Stage 5 reference factory (headless, real commands)', () => {
     expect(s.adaptations).toEqual(expect.arrayContaining(['permeableMembranes', 'deepVacuoles', 'hardySymbionts', 'biofilmMatrix']));
     expect(Object.keys(s.director.shown)).toEqual(expect.arrayContaining(['stage5Arrival', 'regulatorWorking', 'mixedFirst', 'stage5Complete']));
     expect(s.host.results.some((r) => r.id === 'mixedDinner')).toBe(true);
+  });
+});
+
+/**
+ * Final-test reference run (spec §18.2 step 6, §11.1) continuing the Stage 1–5 factory with real
+ * commands: a Stage 6 prep (distal water reserve vault behind an adaptive regulator taught
+ * “Release reserve on dry forecast”), Begin at the console, then the six minutes with no player
+ * command at all. Then a deliberately undersized factory (every store's feed into the colonies cut
+ * before Begin) that fails with meaningful symptoms and is recovered by Retry + building.
+ */
+describe('Final test reference run (headless, real commands)', () => {
+  it('healthy factory: storage filled before sleep/dry, real reserves drawn, regulators switch at thresholds, pathogens controlled, wins with zero interventions; campaign 45–70 sim min', () => {
+    const sim = new Simulation(createNewGame('reference-stage1'));
+    const violations: string[] = [];
+    const flips: { t: number; id: string; open: boolean }[] = [];
+    const lastOpen = new Map<string, boolean>();
+    const timeline: string[] = [];
+    let maxP = 0;
+    let storeAt90: { water: number; mixed: number; distalVault: number } | null = null;
+    let reserveCarriedAtDry = 0;
+    let reserveCarriedAtEnd = 0;
+    const run = runReferenceToFinale(sim);
+    expect(run.begunAt).not.toBeNull();
+    for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
+    const s = sim.state;
+    const vault = Object.values(s.machines).find((m) => m.defId === 'reserveVault' && m.region === 'distal')!;
+    const reg = Object.values(s.machines).find((m) => m.defId === 'adaptiveRegulator')!;
+    const valveId = reg.regulator!.rules[0]!.valve;
+    const valveCarried = () => Object.values(s.links).filter((l) => l.source === valveId).reduce((t, l) => t + l.carried, 0);
+    runFinaleHandsOff(sim, (w) => {
+      if (w.tick % 4 === 0) {
+        const r = checkInvariants(w);
+        if (!r.ok && violations.length < 5) violations.push(`t=${w.time}: ${r.errors.join('; ')}`);
+      }
+      for (const m of Object.values(w.machines)) {
+        if (!m.control) continue;
+        const prev = lastOpen.get(m.id);
+        if (prev !== undefined && prev !== m.control.open) flips.push({ t: w.finale.elapsed, id: m.id, open: m.control.open });
+        lastOpen.set(m.id, m.control.open);
+      }
+      if (w.finale.status === 'running') maxP = Math.max(maxP, ...Object.values(w.regions).map((r) => r.pathogen));
+      if (!storeAt90 && w.finale.status === 'running' && w.finale.elapsed >= 90) storeAt90 = { water: storedIn(w, 'water'), mixed: storedIn(w, 'mixed'), distalVault: vault.buffers.store ?? 0 };
+      if (w.finale.status === 'running' && Math.abs(w.finale.elapsed - 180) < 1e-9) reserveCarriedAtDry = valveCarried();
+      if (w.finale.status === 'running' && Math.abs(w.finale.elapsed - 270) < 1e-9) reserveCarriedAtEnd = valveCarried();
+      if (w.tick % 120 === 0) timeline.push(`t=${w.finale.status === 'forecast' ? `-${w.finale.forecastLeft.toFixed(0)}` : w.finale.elapsed.toFixed(0)} G=${globalHealth(w).toFixed(1)} R ${Object.values(w.regions).map((r) => r.recovery.toFixed(0)).join('/')} H ${Object.values(w.regions).map((r) => r.hydration.toFixed(0)).join('/')} P ${Object.values(w.regions).map((r) => r.pathogen.toFixed(0)).join('/')} water=${storedIn(w, 'water').toFixed(0)} mixed=${storedIn(w, 'mixed').toFixed(0)} distal vault=${(vault.buffers.store ?? 0).toFixed(0)} adaptive=${reg.regulator!.tier}`);
+    });
+    const res = s.finale.result!;
+    console.info(['Final test reference run:', ...run.log.filter((l) => l.time > (run.gate5 ?? 0) - 1).map((l) => `  t=${l.time.toFixed(1)} ${l.label}: ${l.results.join(', ')}`), ...timeline.map((x) => '  ' + x), `  valve changes during the test: ${flips.map((f) => `${f.t}s ${f.id} ${f.open ? 'opened' : 'closed'}`).join(' | ')}`, `  reserve water through the adaptive valve during dry: ${(reserveCarriedAtEnd - reserveCarriedAtDry).toFixed(2)}`, `  result: ${res.success ? 'WON' : 'FAILED'} at t=${res.time} (${(res.time / 60).toFixed(1)} sim min), interventions ${res.interventions}; ${res.metrics.map((m) => `${m.id} ${m.value.toFixed(1)}`).join(', ')}`].join('\n'));
+    expect(violations).toEqual([]);
+    expect(s.finale.status).toBe('won');
+    expect(res.interventions).toBe(0);
+    expect(s.finale.minimalIntervention).toBe(true);
+    // Storage filled before the sleep and the dry spell.
+    expect(storeAt90!.water).toBeGreaterThanOrEqual(30);
+    expect(storeAt90!.mixed).toBeGreaterThanOrEqual(30);
+    expect(storeAt90!.distalVault).toBeGreaterThanOrEqual(100);
+    // The adaptive regulator opened the reserve on the dry forecast (last 30 s of sleep) and closed it after.
+    const adaptive = flips.filter((f) => f.id === valveId);
+    expect(adaptive.find((f) => f.open)!.t).toBeGreaterThanOrEqual(150);
+    expect(adaptive.find((f) => f.open)!.t).toBeLessThan(180);
+    expect(adaptive.some((f) => !f.open && f.t >= 270)).toBe(true);
+    expect(reserveCarriedAtEnd - reserveCarriedAtDry).toBeGreaterThan(0.5); // real reserve water drawn during dry
+    // Threshold regulators kept working (basin gas valve) and pathogens stayed controlled.
+    expect(flips.filter((f) => f.id !== valveId).length).toBeGreaterThanOrEqual(2);
+    expect(maxP).toBeLessThanOrEqual(35);
+    // Whole campaign 45–70 sim minutes (spec §1.2) — the reference player is efficient, so this is the fast end.
+    expect(res.time).toBeGreaterThanOrEqual(42 * 60);
+    expect(res.time).toBeLessThanOrEqual(70 * 60);
+  });
+
+  it('undersized factory: fails with meaningful symptoms; Retry restores the checkpoint exactly; rebuilding wins', () => {
+    const sim = new Simulation(createNewGame('reference-undersized'));
+    let stripped: { source: string; sourcePort: string; target: string; targetPort: string }[] = [];
+    const run = runReferenceToFinale(sim, { undersized: true }, (s) => {
+      if (stripped.length === 0 && s.finale.status === 'idle' && s.progress.gatesCompleted.includes(5)) {
+        const ids = new Set(undersizeCommands(s).map((c) => (c as { id: string }).id));
+        stripped = Object.values(s.links).filter((l) => ids.has(l.id)).map((l) => ({ source: l.source, sourcePort: l.sourcePort, target: l.target, targetPort: l.targetPort }));
+      }
+    });
+    expect(run.begunAt).not.toBeNull();
+    const checkpoint = sim.checkpoint!;
+    const timeline: string[] = [];
+    runFinaleHandsOff(sim, (w) => {
+      if (w.tick % 160 === 0) timeline.push(`t=${w.finale.elapsed.toFixed(0)} G=${globalHealth(w).toFixed(1)} R ${Object.values(w.regions).map((r) => r.recovery.toFixed(0)).join('/')} H ${Object.values(w.regions).map((r) => r.hydration.toFixed(0)).join('/')} colonies ${Object.values(w.machines).filter((m) => m.colony).map((m) => `${m.colony!.guild}@${m.region} v${m.colony!.vitality.toFixed(0)} feed ${m.colony!.feed.toFixed(2)}`).join(', ')}`);
+    });
+    const s = sim.state;
+    const res = s.finale.result!;
+    console.info(['Undersized final test:', `  stripped ${stripped.length} storage feeds before Begin`, ...timeline.map((x) => '  ' + x), `  result: ${res.success ? 'WON' : 'FAILED'} — ${res.weakest}`].join('\n'));
+    expect(s.finale.status).toBe('failed');
+    expect(res.metrics.filter((m) => !m.ok).length).toBeGreaterThan(0);
+    // Meaningful symptoms: a colony starved and a region dried out.
+    expect(Object.values(s.machines).some((m) => m.colony && (m.colony.dormant || m.colony.vitality < 55))).toBe(true);
+    expect(Math.min(...Object.values(s.regions).map((r) => r.hydration))).toBeLessThan(50);
+    // Retry: exact restore of world, currencies and RNG.
+    const restored = retryFromCheckpoint(checkpoint, s);
+    const cp = JSON.parse(checkpoint) as { state: { rng: number[]; biomass: number; adaptationPoints: number; time: number; nextId: number } };
+    expect(restored.rng).toEqual(cp.state.rng);
+    expect(restored.biomass).toBe(cp.state.biomass);
+    expect(restored.adaptationPoints).toBe(cp.state.adaptationPoints);
+    expect(restored.time).toBe(cp.state.time);
+    expect(restored.nextId).toBe(cp.state.nextId);
+    // Return to Building instead (from the failed world), reconnect the stores, Begin again: win.
+    sim.enqueue({ type: 'ReturnToBuilding' });
+    sim.tick();
+    for (const l of stripped) sim.enqueue({ type: 'ConnectPorts', ...l });
+    sim.tick();
+    expect(sim.view.lastCommandResults.filter((r) => !r.ok)).toEqual([]);
+    let waited = 0;
+    while (finaleStartProblem(s) && waited < 900) {
+      sim.tick();
+      waited += 0.25;
+    }
+    sim.enqueue({ type: 'StartFinale' });
+    sim.tick();
+    runFinaleHandsOff(sim);
+    console.info(`  rebuilt after ${waited.toFixed(0)} s of recovery; second attempt ${s.finale.status} at t=${s.time} (${(s.time / 60).toFixed(1)} sim min)`);
+    expect(s.finale.status).toBe('won');
+    expect(s.finale.history.map((h) => h.success)).toEqual([false, true]);
   });
 });

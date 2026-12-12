@@ -5,20 +5,26 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M5 Automation** — Stage 5 (Symbiosis) adds the **reserve vault** (100 units,
-an emergency reserve that only its Emergency out may draw, a priority-fill threshold, 3/s ports), the
-**nutrient mixer** (sugar + amino + fibre + water → *mixed nutrient*, a pale-rainbow resource every
-beneficial guild can eat instead of its own feed) and the **regulator**: a synapse that watches a
-buffer in its region and opens, closes or throttles up to four routing valves (threshold, hysteresis
-5, checked once a second, ≥ 3 s between changes, manual override until Resume, plain-language preview,
-editable presets). **Reinforced membranes** (R in the link tool) carry 3/s. The **Neural Adaptations**
-menu (N) spends AP on twelve optional upgrades (one-time reset before the finale). Stress signal and
-Mixed dinner complete the 11 host events. Stage 5 asks for every region at recovery ≥ 65, all three
-guilds viable and 30 water + 30 mixed nutrient in storage for 15 s; then the **adaptive regulator**
-(switches presets on forecasts) unlocks and the final-test console in the Waste Outlet wakes with a
-readiness checklist (the six-minute test itself is M6). The map zooms, pans, filters overlays and takes
-a free waypoint; the neural log adds readiness, reminders and lore. An untended distal colon now
-plateaus (P ≈ 65, B ≥ 20) instead of collapsing. M1–M4 content is unchanged.
+**Current milestone: M6 Full campaign** — the campaign now ends. When Stage 5 completes, the neural
+console in the Waste Outlet (fast travel: *Waste Outlet*) shows a readiness checklist — the Stage 5
+conditions again — and a **Begin** button (confirm twice). Begin saves an immutable pre-test
+checkpoint (world, Biomass/AP, the host's random rhythm) and starts the **final six-minute
+resilience test**: a 30 s forecast, then Dinner (0–1:30, +2.5 food/s per site, mixed), Quiet sleep
+(1:30–3:00, food ×0.35, water ×0.65), a Dry, stressful afternoon (3:00–4:30, water ×0.35, hydration
+−0.15/s, demand ×1.10, pathogens ×1.25) and Return to normal (4:30–6:00, +0.5 water/s for 30 s). The
+host's ordinary events pause; building, inspecting and immune support stay available. The HUD shows
+the timeline, the current goal and the live final-window readiness. At 6:00 the last 30 s are judged:
+average global recovery ≥ 75, a viable fed colony of each guild, every region's pathogen load ≤ 35
+and none below recovery 55. **Pass** → a 33 s tour of *your* network (a nutrient droplet along a real
+membrane into your best colony, a pull-back through recovered tissue, the host silhouette, “Stable.
+The system can take it from here.”, the title with a recovery pulse; Skip/Esc skips; reduced motion
+uses still shots and fades) → results with real stats → **Continue ecosystem** (post-game sandbox:
+seeded host events, optional rotating goals), Main menu or Credits. **Fail** → the specific failed
+metrics → **Retry from checkpoint** (exact restore) or **Return to Building** (keep the world, fix it,
+Begin again), as often as you like. The won ecosystem is kept in this browser: the main menu then
+offers *Continue ecosystem*. `SaveCodec` (strict validation of every field, reference and
+progression flag) underpins the checkpoint; save slots, autosave and import/export are M8. M1–M5
+content is unchanged.
 
 ## Requirements
 
@@ -65,6 +71,8 @@ node scripts/screenshot-m4.mjs     # m4-distal-arrival, m4-map-patches, m4-immun
 # M5: Stage 1–5 campaign, stress structures, dense links (~250), 12 patches, two orders; view distal|niche|basin
 node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=150 --campaign5 --links=250 --view=distal
 node scripts/screenshot-m5.mjs     # m5-niche-automation, m5-diagnostics-neural-lines, m5-regulator-inspector, m5-adaptations, m5-map, m5-final-console
+# M6: Stage 1–5 campaign + Stage 6 prep, console Begin, accelerated final test, ending tour, results
+node scripts/screenshot-m6.mjs     # m6-console-readiness, m6-final-test-hud, m6-ending-droplet/pullback/silhouette, m6-results
 ```
 
 OpenGame quality gate (no login, no deploy):
@@ -102,6 +110,8 @@ opengame check . --build --json
 | Teach a regulator (Stage 5) | E on the regulator → pick a preset, the watched buffer, the valve and the threshold → Add rule. A regulated valve's inspector shows who controls it; changing it by hand is a manual override until **Resume** |
 | Immune beacon: choose a patch (inspector target list) | E on the beacon |
 | Accept the director-assisted emergency dispatch (safety net, when offered) | H |
+| Final-test console (after Stage 4; Begin after Stage 5) | E at the crown of light in the Waste Outlet |
+| Skip the ending tour | Skip button or Esc |
 | Diagnostics overlay (per-region causes, trends, one recommendation, top bottlenecks) | Tab (stays in the world; Tab again closes) |
 | Show flows on nearby links | hold Alt |
 | Copy a structure’s kind, rotation and settings into the build tool | Middle click |
@@ -142,6 +152,15 @@ into enzymes that speed a digester to 1.8 food/s. Stage 3 completes after 35 SCF
 from Stage 3 on while the basin’s pressure stays below 60 for 90 s. Stage 3 also raises every site’s
 quiet supply (0.9 food / 0.55 water per site), so earlier digesters may need new outlets.
 
+### How to play Stage 6 (the final test)
+
+Fast travel to the Waste Outlet and press E at the neural console. Everything on the checklist must be
+green (it is the Stage 5 goal again). Before you Begin, make sure your stores can carry a sleep and a
+dry spell: vaults and vacuoles full, and ideally an adaptive regulator (Stage 6) taught “Release
+reserve on dry forecast” on a vault's Emergency out — it opens in the last 30 s of the sleep and closes
+after the dry spell so the vault refills. A healthy factory wins with no clicks at all; if it doesn't,
+the results list exactly what gave way.
+
 ### How to play Stage 5
 
 Stage 5 asks the whole body to work together: every region at recovery ≥ 65 (each needs a fed, viable
@@ -181,6 +200,7 @@ src/
   main.ts            boot
   app/               GameApp (lifecycle, frame loop), StateMachine, Settings, PerfStats
   app/Gameplay.ts    per-session tool modes, hotbar, aim, prompts, guided beacon, view sync
+  app/Ending.ts      the ending tour (camera along the player's real network, reduced-motion stills)
   app/TestBridge.ts  test-only command bridge (compiled into the e2e build only)
   data/              all tuning and content: resources, machines (ports/pools/recipes), balance,
                      regions, events, objectives, dialogue, niche + villus + basin (layouts), world
@@ -191,15 +211,18 @@ src/
                      Commands (incl. blueprints, copied settings), Placement (shared validation), Pools
                      (food sub-ledgers), ResourceLedger (conservation), Entities (New Game),
                      EventModifiers (derived event effects), Diagnostics (causes, recommendation,
-                     bottlenecks), FixedClock, Random, CommandQueue, types
+                     bottlenecks), Finale (final test, checkpoint retry, sandbox goals), SaveCodec
+                     (serialize / validate / migrate), FixedClock, Random, CommandQueue, types
   player/            Input, Controller, Interactor (aim), BuildTool, LinkTool
   world/             CollisionWorld (Octree), NicheLayout (niche collision), WorldLayout (corridors,
                      villus + basin collision), TestArena (controller tests)
   render/            GameRenderer, QualityPresets, AdaptiveResolution, NicheScene, VillusScene, BasinScene, MachineModels,
                      MachineViews (instanced), MembraneViews (links + packets), ToolViews, Materials,
                      GeometryKit
-  ui/                Screens, Hud, Catalogue, Inspector, StatusText, PerfOverlay, NeuralLog (J), RegionMap (M)
-  testing/           referenceStage1–3.ts — scripted reference player (real commands)
+  ui/                Screens (menu, intro, pause, settings, credits, results, ending), Hud (incl. the
+                     final-test timeline), Catalogue, Inspector, StatusText, PerfOverlay, NeuralLog (J),
+                     RegionMap (M), Adaptations (N), FinaleConsole (E at the Waste Outlet console)
+  testing/           referenceStage1–5.ts, referenceFinale.ts — scripted reference player (real commands)
   tests/             Vitest unit, invariant, reference-run and tick-cost tests
   (audio/, persistence/ are added by later milestones, spec §15.1)
 e2e/                 Playwright smoke tests
@@ -213,7 +236,8 @@ public/assets/       bundled local assets (none yet; everything is procedural)
 
 - Verified: Chromium 158 (Playwright, headless, SwiftShader WebGL). Firefox and Safari not yet
   verified. Real-GPU frame rates not yet measured (see `STATUS.md`).
-- No saves yet (persistence is milestone M8 scope per spec §16); there is no Continue button.
+- No save slots yet (persistence is milestone M8 scope per spec §16). The won ecosystem is kept in this
+  browser's local storage (Continue ecosystem on the main menu); a run before the win is not saved.
 - No audio yet (M7).
 - Three regions exist (Safe Niche, Villus Forest, Fermentation Basin; Stages 1–3). The basin’s south
   gate opens onto a short sealed tunnel: the distal colon is M4.

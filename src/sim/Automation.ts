@@ -11,6 +11,7 @@
  * event category — and pick the preset per valve by precedence manual > emergency > forecast >
  * normal, from the current forecast/active event and a plain emergency policy for their region.
  */
+import { finaleCategory } from './Finale';
 import { AUTOMATION, SIM } from '../data/balance';
 import { EVENTS } from '../data/events';
 import { RESOURCES } from '../data/resources';
@@ -206,6 +207,9 @@ export function emergencyIn(state: Readonly<WorldState>, reg: MachineState): str
 
 /** Forecast category of the current host event (forecast or active phase), or null. */
 export function forecastCategory(state: Readonly<WorldState>): { category: EventCategory; name: string; phase: string } | null {
+  // Final test phases forecast like host events (spec §10 adaptive regulator, §11.1).
+  const fin = finaleCategory(state);
+  if (fin) return fin;
   const ev = state.host.event;
   if (!ev || ev.phase === 'recovery') return null;
   const def = EVENTS[ev.id];

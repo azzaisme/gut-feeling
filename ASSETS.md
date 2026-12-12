@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M5)
+## Shipped content (M0–M6)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -28,6 +28,7 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Stage 5 machine models (M5): reserve vault (multi-lobed bladder, fill marks, live fill column and reserve band), nutrient mixer (interleaved lobes, orbiting pale-rainbow orbs), regulator (synapse cluster with a directional light signal), adaptive regulator (branching crown with a forecast indicator); reinforced membranes; dotted neural lines; final-test console crown | `src/render/MachineModels.ts`, `src/render/MachineViews.ts`, `src/render/MembraneViews.ts`, `src/render/ToolViews.ts`, `src/render/DistalScene.ts` | Original, procedural composites | Project's own |
 | Neural Adaptations panel, regulator rule editor, lore snippets text | `src/ui/Adaptations.ts`, `src/ui/Inspector.ts`, `src/data/lore.ts` | Original | Project's own |
 | UI styling | `src/ui/styles.css` | Original | Project's own |
+| Ending (M6): abstract host silhouettes (walking outside, sharing a meal) and sun glow, inline SVG; nutrient droplet (one sphere mesh); recovery-pulse title animation (CSS); final-test timeline, console and results panels | `src/ui/Screens.ts`, `src/app/Ending.ts`, `src/ui/Hud.ts`, `src/ui/FinaleConsole.ts`, `src/ui/styles.css` | Original | Project's own |
 | Fonts | — | System font stack only (no font files shipped or fetched) | n/a |
 
 There are no image, model, audio or font files in `public/assets/` yet.

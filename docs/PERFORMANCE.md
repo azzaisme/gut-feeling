@@ -272,3 +272,23 @@ What M5 changed to keep the frame bounded:
 - The final-test console crown is one additive mesh in the distal group, visible only once the
   console is awake.
 **Not measured:** real integrated-GPU frame rate (no GPU in the container).
+
+## 10. M6 measurements (2026-12-12)
+
+The final test, results, ending and sandbox add no steady per-frame cost to play:
+- **Final-test HUD**: one more HUD panel, refreshed inside the existing ~8 Hz HUD update; every DOM
+  write is compare-first (the four readiness rows are rebuilt only when their text changes).
+- **Simulation**: phase modifiers are derived from `finale.elapsed` every tick (never stored); the
+  30 s evaluation window is a fixed 120-sample ring. Headless tick during the whole test on the
+  reference factory (Vitest `TickPerf` M6 case: 91 structures incl. sockets, 107 links, 1559 ticks):
+  p50 0.445 ms, **p95 0.571 ms** (budget 8 ms). Same session: M5 stress case p95 2.02 ms.
+- **Checkpoint / SaveCodec**: the reference factory's state encodes to 114 KiB in 0.8 ms;
+  decode + full validation 4.7 ms. The checkpoint is encoded once, when Begin commits (not per frame).
+- **Ending tour**: one sphere mesh (shared geometry/material, warmed at boot with every other program,
+  so the tour compiles nothing — e2e asserts the program count after the ending equals the count when
+  the test began) and a tone-mapping exposure ramp (uniform only). Region culling keeps working: the
+  camera stays in the colony's region. SwiftShader (High, 1280×720 @2×): 61–68 draw calls, 32
+  programs, heap 37.8 MB (perf overlay visible in `docs/screenshots/m6-*.png`).
+- The menu → Continue path rebuilds views and collision from the decoded state (no serialized meshes).
+
+**Not measured:** real integrated-GPU frame rate (no GPU in the container).

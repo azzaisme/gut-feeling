@@ -9,9 +9,27 @@ export interface DirectorLineDef {
   readonly cooldown: number;
   /** Shown at most once per run. */
   readonly once: boolean;
+  /**
+   * 'alert' = an actionable warning (spec §8.2/§8.3: its condition must persist ≥ 5 s, repeats are
+   * suppressed for 60 s, and alerts are spaced ≥ 8 s apart — a later one waits its turn);
+   * 'urgent' = an immediate hazard (no persistence wait, not delayed by the spacing);
+   * 'story' = authored narration, forecasts and payoffs.
+   */
+  readonly kind: 'story' | 'alert' | 'urgent';
 }
 
-const line = (id: string, text: string, persist = 0, once = true, cooldown = 60): DirectorLineDef => ({ id, text, persist, cooldown, once });
+/** Non-urgent warnings (spec §8.3). */
+const ALERTS = new Set(['firstBlocked', 'waterDeficit', 'collectorSpill', 'colonyStarving', 'byproductBlocked', 'recyclerResidual', 'waterWarning', 'fermenterLeaking', 'pressureHigh', 'ventSealed', 'integrityLow', 'valveOverride', 'eventStruggled']);
+/** Immediate hazards: shown at once. */
+const URGENT = new Set(['acidFlood', 'emergencyOffer', 'patchSpread']);
+
+/** Minimum alert persistence and repeat suppression (spec §8.3). */
+export const ALERT_RULES = { persist: 5, repeatSuppress: 60, gap: 8 } as const;
+
+const line = (id: string, text: string, persist = 0, once = true, cooldown = 60): DirectorLineDef => {
+  const kind = ALERTS.has(id) ? 'alert' : URGENT.has(id) ? 'urgent' : 'story';
+  return { id, text, persist: kind === 'alert' ? Math.max(ALERT_RULES.persist, persist) : persist, cooldown: kind === 'alert' ? Math.max(ALERT_RULES.repeatSuppress, cooldown) : cooldown, once, kind };
+};
 
 export const DIRECTOR_LINES: Readonly<Record<string, DirectorLineDef>> = {
   arrival: line('arrival', 'Digestive activity is returning. The next meal is on its way. We need somewhere for its nutrients to go.'),
@@ -70,5 +88,20 @@ export const DIRECTOR_LINES: Readonly<Record<string, DirectorLineDef>> = {
   stressSignalForecast: line('stressSignalForecast', 'Stress is building in the host. Everything will eat more for a minute — let the regulators open the reserves.', 0, false, 60),
   mixedDinnerForecast: line('mixedDinnerForecast', 'A big mixed dinner is coming. Every channel at once — vaults and mixers will earn their keep.', 0, false, 60),
   stage5Complete: line('stage5Complete', 'Feel that? Every region answering every other. The console at the outlet is awake — a full day is coming, when you are ready.'),
+  // Final test (spec §8.3 "Before finale", §11.1 phases, §11.2 ending line).
+  beforeFinale: line('beforeFinale', 'A full day is coming. Let’s see what your ecosystem can do without constant intervention. The console at the outlet has the checklist — start it when you’re ready.'),
+  finaleForecast: line('finaleForecast', 'The host is sitting down to dinner. Thirty seconds. From here on, the ecosystem does the work.', 0, false, 0),
+  finaleDinner: line('finaleDinner', 'Dinner is arriving everywhere at once. Store what the colonies can’t eat yet.', 0, false, 0),
+  finaleSleep: line('finaleSleep', 'The host is asleep. Supply is a trickle — the reserves you built are all there is.', 0, false, 0),
+  finaleDry: line('finaleDry', 'A dry, stressful afternoon. Water is scarce, everything is hungrier, the pathogens are bolder. Hold.', 0, false, 0),
+  finaleNormal: line('finaleNormal', 'Back to normal. A good drink of water is coming. Recover — I’m watching the last thirty seconds.', 0, false, 0),
+  finaleWon: line('finaleWon', 'Stable. The system can take it from here.', 0, false, 0),
+  finaleFailed: line('finaleFailed', 'Not this time — and that’s fine. Look at what gave way. The checkpoint is waiting, or keep building first.', 0, false, 0),
+  sandboxStart: line('sandboxStart', 'The host is living an ordinary life again. Nothing more is required of you — but there is always something to tend.'),
+  sandboxGoalDone: line('sandboxGoalDone', 'Nicely tended. Here’s another thing worth trying, if you like.', 0, false, 20),
+  // Recovery payoff moments (spec §11 table) that had no line yet.
+  firstColonyGlow: line('firstColonyGlow', 'Look — it’s glowing. The first colony is properly alive.'),
+  villiUpright: line('villiUpright', 'The villi are standing up, and the veins are lighting. The host is absorbing again.'),
+  basinBubbling: line('basinBubbling', 'The basin isn’t stagnant any more — teal and amber, bubbling. That’s a working gut.'),
   stage4Complete: line('stage4Complete', 'The colon is closing over. The immune cells are patrolling, not fighting. Something larger is forming at the outlet — symbiosis comes next.'),
 };

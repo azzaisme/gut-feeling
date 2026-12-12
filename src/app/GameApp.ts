@@ -39,6 +39,14 @@ import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
+import { FinaleConsole } from '../ui/FinaleConsole';
+import { EndingDirector, endingWarmupMesh } from './Ending';
+import { decodeSave, encodeSave } from '../sim/SaveCodec';
+import { finaleActive, retryFromCheckpoint } from '../sim/Finale';
+import { viableGuilds } from '../sim/Colonies';
+import { TRAVEL_NODES } from '../data/world';
+import { FINALE } from '../data/finale';
+import type { ResultsData } from '../ui/Screens';
 import { CONTROL_STATES, StateMachine, type AppState } from './StateMachine';
 
 export interface GameAppOptions {
@@ -52,7 +60,12 @@ export interface Session {
   sim: Simulation;
   controller: PlayerController;
   gameplay: Gameplay;
+  /** Immutable pre-test checkpoint (spec §11.1), kept across retries; M8 persists it in its own slot. */
+  checkpoint: string | null;
 }
+
+/** Browser key of the won ecosystem (spec §11.1 "save winning state"); M8 replaces it with slots. */
+const ECOSYSTEM_KEY = 'gut-feeling.ecosystem.v7';
 
 const SPAWN = new Vector3(...NICHE.spawn);
 
@@ -128,6 +141,13 @@ export class GameApp {
   private lockPending = false;
   private pendingPixelSample: ((r: { distinct: number; width: number; height: number }) => void) | null = null;
   private readonly disposers: (() => void)[] = [];
+  private readonly console: FinaleConsole;
+  private ending: EndingDirector | null = null;
+  private creditsReturn: 'menu' | 'results' = 'menu';
+  /** The won ecosystem, encoded (also written to browser storage when available). */
+  private winningSave: string | null = null;
+  /** Test bridge only: when false the frame loop does not advance the simulation (runTicks does). */
+  autoTick = true;
 
   constructor(private readonly root: HTMLElement, private readonly opts: GameAppOptions) {
     const prefersReduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -167,11 +187,19 @@ export class GameApp {
         this.settings.reset();
         this.screens.renderSettings(this.settings.get(), this.settings.lastError);
       },
-      onCredits: () => this.screens.show('credits'),
-      onCloseCredits: () => this.screens.show('menu'),
+      onCredits: () => {
+        this.creditsReturn = this.sm.state === 'RESULTS' ? 'results' : 'menu';
+        this.screens.show('credits');
+      },
+      onCloseCredits: () => this.screens.show(this.creditsReturn),
       onMainMenu: () => this.go('MENU'),
       onRetryBoot: () => void this.retry(),
       onReload: () => window.location.reload(),
+      onContinue: () => this.continueEcosystemFromMenu(),
+      onRetryFinale: () => this.retryFinale(),
+      onReturnToBuilding: () => this.returnToBuilding(),
+      onContinueEcosystem: () => this.continueEcosystem(),
+      onSkipEnding: () => this.finishEnding(),
     });
     this.screens.reducedMotion = this.settings.get().reducedMotion;
     this.catalogue = new Catalogue(uiLayer, {
@@ -254,6 +282,10 @@ export class GameApp {
         const s = this.session?.sim.state;
         if (s) this.adaptations.render(s);
       },
+      onClose: () => this.closePanel(),
+    });
+    this.console = new FinaleConsole(uiLayer, {
+      onBegin: () => this.beginFinale(),
       onClose: () => this.closePanel(),
     });
     this.map = new RegionMap(uiLayer, {
@@ -368,7 +400,10 @@ export class GameApp {
       this.distal.primeForWarmup(true);
       this.pathogenViews.primeForWarmup(true);
       PERISTALSIS.amount.value = 1; // the pulse branch is uniform-driven (same program); exercise it once
+      const droplet = endingWarmupMesh(); // the ending tour's droplet (M6)
+      this.world.scene.add(droplet);
       renderer.warm(this.world.scene);
+      this.world.scene.remove(droplet);
       PERISTALSIS.amount.value = 0;
       this.machineViews.primeForWarmup(false);
       this.membraneViews.primeForWarmup(false);
@@ -452,6 +487,7 @@ export class GameApp {
       this.inspector.close();
       this.journal.close();
       this.map.close();
+      this.console.close();
     }
     if (!controlling) {
       this.toolViews?.hideAll();
@@ -460,9 +496,18 @@ export class GameApp {
     }
     switch (to) {
       case 'MENU':
+        this.ending?.dispose();
+        this.ending = null;
         this.session = null; // the previous run stops ticking and is released
         this.showMenuWorld();
+        this.screens.setContinue(this.savedEcosystem() !== null);
         this.screens.show('menu');
+        break;
+      case 'RESULTS':
+        this.screens.show('results');
+        break;
+      case 'ENDING':
+        this.screens.show('ending');
         break;
       case 'PANEL':
         this.screens.show('none');
@@ -477,6 +522,8 @@ export class GameApp {
         this.screens.show('intro');
         break;
       case 'PLAYING':
+      case 'FINALE':
+      case 'SANDBOX':
         this.screens.show('none');
         this.screens.setPauseNotice(null);
         if (from === 'INTRO') this.hud.resetHint();
@@ -492,11 +539,28 @@ export class GameApp {
     }
   }
 
-  private startSession(): void {
-    const state = createNewGame(`run-${Date.now().toString(36)}`);
+  /**
+   * Start a session from a new game or from a canonical state (checkpoint restore, saved ecosystem):
+   * views and collision are rebuilt from the state, never from serialized meshes (spec §16).
+   */
+  private startSession(from?: { state: WorldState; spawn?: { position: Vector3; yaw: number; pitch?: number }; checkpoint?: string | null }): void {
+    const state = from?.state ?? createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
     this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
-    const controller = new PlayerController(this.collision, SPAWN, NICHE.spawnYaw);
+    let spawn = SPAWN;
+    let yaw: number = NICHE.spawnYaw;
+    if (from?.spawn) {
+      spawn = from.spawn.position;
+      yaw = from.spawn.yaw;
+    } else if (from) {
+      const node = TRAVEL_NODES.find((n) => n.id === state.progress.lastSafeNode) ?? TRAVEL_NODES[0]!;
+      spawn = new Vector3(...node.position);
+      yaw = node.yaw;
+    }
+    this.membraneViews?.reset();
+    this.hud.resetSession(state);
+    const controller = new PlayerController(this.collision, spawn, yaw);
+    if (from?.spawn?.pitch !== undefined) controller.pitch = from.spawn.pitch;
     const world = this.world;
     if (!world || !this.villus || !this.basin || !this.distal || !this.pathogenViews || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
     const gameplay = new Gameplay({
@@ -517,11 +581,172 @@ export class GameApp {
       openJournal: () => this.openPanel('journal'),
       openMap: (beacon?: string) => this.openPanel('map', beacon),
       openAdaptations: () => this.openPanel('adaptations'),
+      openConsole: () => this.openPanel('console'),
     });
     gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
-    this.session = { sim, controller, gameplay };
+    this.session = { sim, controller, gameplay, checkpoint: from?.checkpoint ?? null };
+    gameplay.syncViews(true);
     this.clock.reset();
     this.tickTimes.clear();
+  }
+
+  /** The play state a session returns to from pause, panels or results. */
+  private playState(): AppState {
+    const s = this.session?.sim.state;
+    if (s?.sandbox.active) return 'SANDBOX';
+    if (s && finaleActive(s)) return 'FINALE';
+    return 'PLAYING';
+  }
+
+  // ---------------------------------------------------------------- final test (spec §11.1, §11.2)
+  /** Begin pressed (and confirmed) at the console: a validated command, then the checkpoint. */
+  private beginFinale(): void {
+    const s = this.session;
+    if (!s) return;
+    const r = s.gameplay.command({ type: 'StartFinale' }, true)[0];
+    this.captureCheckpoint();
+    if (r?.ok) {
+      this.closePanel();
+    } else if (this.console.isOpen) {
+      this.console.render(s.sim.state);
+    }
+  }
+
+  /** Take the immutable checkpoint the simulation encoded when StartFinale committed. */
+  private captureCheckpoint(): void {
+    const s = this.session;
+    if (!s || s.sim.checkpoint === null) return;
+    s.checkpoint = s.sim.checkpoint;
+    s.sim.checkpoint = null;
+  }
+
+  /** Called every frame while a session exists: route the test's outcome to the right screen. */
+  private watchFinale(): void {
+    const s = this.session;
+    if (!s) return;
+    this.captureCheckpoint();
+    const st = s.sim.state;
+    const state = this.sm.state;
+    if (state === 'PLAYING' && finaleActive(st)) this.go('FINALE');
+    if (state !== 'FINALE') return;
+    if (st.finale.status === 'won') {
+      this.saveWinningState();
+      this.beginEnding();
+    } else if (st.finale.status === 'failed') {
+      this.showResults();
+    }
+  }
+
+  private saveWinningState(): void {
+    const s = this.session?.sim.state;
+    if (!s) return;
+    this.winningSave = encodeSave(s, new Date().toISOString());
+    try {
+      window.localStorage.setItem(ECOSYSTEM_KEY, this.winningSave);
+    } catch (err) {
+      // Storage denied or full: keep the in-memory copy; never pretend it was saved (spec §16).
+      console.warn('[gut-feeling] the won ecosystem could not be stored in this browser:', err);
+    }
+  }
+
+  /** A valid saved ecosystem (validated by SaveCodec), or null. */
+  private savedEcosystem(): string | null {
+    let text = this.winningSave;
+    if (!text) {
+      try {
+        text = window.localStorage.getItem(ECOSYSTEM_KEY);
+      } catch {
+        text = null;
+      }
+    }
+    if (!text) return null;
+    const r = decodeSave(text);
+    return r.ok ? text : null;
+  }
+
+  private beginEnding(): void {
+    const r = this.renderer;
+    const s = this.session;
+    if (!r || !s || !this.world) {
+      this.showResults();
+      return;
+    }
+    this.go('ENDING');
+    this.ending = new EndingDirector(this.world.scene, r.camera, r.renderer, s.sim.state, this.settings.get().reducedMotion);
+    this.screens.setEnding('tour', null, 0);
+  }
+
+  private finishEnding(): void {
+    if (this.sm.state !== 'ENDING') return;
+    this.ending?.dispose();
+    this.ending = null;
+    this.showResults();
+  }
+
+  private showResults(): void {
+    const s = this.session?.sim.state;
+    if (!s || !s.finale.result) return;
+    const r = s.finale.result;
+    const fmt = (t: number) => `${Math.floor(t / 3600) > 0 ? `${Math.floor(t / 3600)} h ` : ''}${Math.floor((t % 3600) / 60)} min ${Math.floor(t % 60)} s`;
+    const data: ResultsData = {
+      success: r.success,
+      attempt: r.attempt,
+      weakest: r.weakest,
+      metrics: r.success ? r.metrics.filter((m) => m.id === 'globalRecovery' || m.id.startsWith('guild-')) : r.metrics.filter((m) => !m.ok).concat(r.metrics.filter((m) => m.ok && m.id === 'globalRecovery')),
+      stats: [
+        { label: 'Playtime (simulated)', value: fmt(s.time) },
+        { label: 'Recovered regions (recovery ≥ 65)', value: `${Object.values(s.regions).filter((x) => x.unlocked && x.recovery >= 65).length} of 4` },
+        { label: 'Viable guilds', value: `${viableGuilds(s).length} of 3` },
+        { label: 'Material delivered', value: `${Math.round(s.stats.materialDelivered).toLocaleString('en')} units` },
+        { label: 'Pathogen patches suppressed', value: String(s.stats.pathogensSuppressed) },
+        { label: 'Structures grown', value: String(s.stats.structuresGrown) },
+        { label: 'Host events buffered', value: String(s.stats.eventsBuffered) },
+        { label: 'Interventions during the final test', value: String(r.interventions) },
+      ],
+      achievement: r.success && s.finale.minimalIntervention ? `Hands off: the ecosystem passed with ${r.interventions} intervention${r.interventions === 1 ? '' : 's'} (≤ ${FINALE.minimalInterventions}).` : null,
+    };
+    this.screens.renderResults(data);
+    this.go('RESULTS');
+  }
+
+  /** Retry from checkpoint: exact restore of world, currencies and RNG; views rebuilt from it. */
+  private retryFinale(): void {
+    const s = this.session;
+    if (!s || !s.checkpoint) return;
+    const restored = retryFromCheckpoint(s.checkpoint, s.sim.state);
+    const position = s.controller.getFeet(new Vector3());
+    this.startSession({ state: restored, spawn: { position, yaw: s.controller.yaw, pitch: s.controller.pitch }, checkpoint: s.checkpoint });
+    void this.enterWorld();
+  }
+
+  /** Return to Building: keep the post-test world, end the test's conditions, restore the scheduler. */
+  private returnToBuilding(): void {
+    const s = this.session;
+    if (!s) return;
+    s.gameplay.command({ type: 'ReturnToBuilding' }, true);
+    void this.enterWorld();
+  }
+
+  /** Continue ecosystem: the post-game sandbox from the winning state (spec §11.2). */
+  private continueEcosystem(): void {
+    const s = this.session;
+    if (!s) return;
+    s.gameplay.command({ type: 'BeginSandbox' }, true);
+    void this.enterWorld();
+  }
+
+  /** Main menu → Continue: rebuild a session from the saved won ecosystem. */
+  private continueEcosystemFromMenu(): void {
+    const text = this.savedEcosystem();
+    if (!text) return;
+    const r = decodeSave(text);
+    if (!r.ok) {
+      this.screens.setContinue(false);
+      return;
+    }
+    this.startSession({ state: r.state });
+    this.session?.gameplay.command({ type: 'BeginSandbox' }, true);
+    void this.enterWorld();
   }
 
   /** Static world collision; sealed membranes disappear (and the corridor opens) as gates open. */
@@ -550,7 +775,7 @@ export class GameApp {
     this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
   }
 
-  private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map' | 'adaptations', id?: string): void {
+  private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map' | 'adaptations' | 'console', id?: string): void {
     this.mapBeacon = kind === 'map' ? (id ?? this.session?.gameplay.nearestBeacon() ?? null) : this.mapBeacon;
     const s = this.session;
     if (!s || !CONTROL_STATES.has(this.sm.state)) return;
@@ -558,6 +783,7 @@ export class GameApp {
     if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass, s.sim.state.blueprints);
     else if (kind === 'journal') this.journal.open(s.sim.state);
     else if (kind === 'adaptations') this.adaptations.open(s.sim.state);
+    else if (kind === 'console') this.console.open(s.sim.state);
     else if (kind === 'map') {
       const f = s.controller.getFeet(new Vector3());
       this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw, this.mapBeacon);
@@ -574,6 +800,7 @@ export class GameApp {
   }
 
   private closePanel(): void {
+    this.console.close();
     this.catalogue.close();
     this.inspector.close();
     this.journal.close();
@@ -592,18 +819,24 @@ export class GameApp {
     if (!input || this.lockPending) return;
     if (this.renderer?.contextLost) return;
     const from = this.sm.state;
-    if (from !== 'INTRO' && from !== 'PAUSED' && from !== 'PANEL') return;
+    if (from !== 'INTRO' && from !== 'PAUSED' && from !== 'PANEL' && from !== 'RESULTS' && from !== 'MENU') return;
+    if ((from === 'RESULTS' || from === 'MENU') && !this.session) return;
     this.lockPending = true;
     const ok = await input.requestLock();
     this.lockPending = false;
     if (this.sm.state !== from) return;
+    // PLAYING, FINALE or SANDBOX — whichever the session is in (spec §15.1 state machine).
+    const target = from === 'INTRO' ? 'PLAYING' : this.playState();
     if (ok) {
-      this.go('PLAYING');
+      this.go(target);
     } else {
       const msg = 'The browser did not capture the mouse. Click again — browsers refuse for about a second after Esc.';
       if (from === 'INTRO') this.screens.showIntroNotice(msg);
       else {
-        if (from === 'PANEL') this.go('PAUSED');
+        if (from === 'PANEL' || from === 'RESULTS' || from === 'MENU') {
+          if (from !== 'PANEL') this.go(target);
+          this.go('PAUSED');
+        }
         this.screens.setPauseNotice(msg);
       }
     }
@@ -634,6 +867,7 @@ export class GameApp {
         this.journal.close();
         this.map.close();
         this.adaptations.close();
+        this.console.close();
         this.go('PAUSED');
         return;
       }
@@ -641,7 +875,7 @@ export class GameApp {
         e.preventDefault();
         return;
       }
-      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen) || (e.code === 'KeyN' && this.adaptations.isOpen))) {
+      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen) || (e.code === 'KeyN' && this.adaptations.isOpen) || (e.code === 'KeyE' && this.console.isOpen))) {
         e.preventDefault();
         this.closePanel();
       }
@@ -652,7 +886,8 @@ export class GameApp {
     // Here Esc only navigates back inside menus, so it is never handled twice.
     const screen = this.screens.visible;
     if (screen === 'settings') this.closeSettings();
-    else if (screen === 'credits') this.screens.show('menu');
+    else if (screen === 'credits') this.screens.show(this.creditsReturn);
+    else if (screen === 'ending') this.finishEnding();
     else if (screen === 'intro') {
       if (this.screens.storyOnly) {
         this.screens.storyOnly = false;
@@ -727,7 +962,7 @@ export class GameApp {
       const session = this.session;
 
       // Fixed-step simulation (only in ticking states).
-      if (session && this.sm.ticking) {
+      if (session && this.sm.ticking && this.autoTick) {
         const ticks = this.clock.advance(dt);
         for (let i = 0; i < ticks; i++) {
           const ts = performance.now();
@@ -736,6 +971,7 @@ export class GameApp {
         }
       }
       if (session && (CONTROL_STATES.has(state) || state === 'PANEL')) session.gameplay.afterTicks(dt, this.elapsed);
+      if (session) this.watchFinale();
 
       const cam = renderer.camera;
       if (session && CONTROL_STATES.has(state) && this.input) {
@@ -753,6 +989,10 @@ export class GameApp {
         session.gameplay.frame(input, dt, this.elapsed);
         input.endFrame();
         this.updateFlowLabels(session, dt);
+      } else if (state === 'ENDING' && this.ending) {
+        const f = this.ending.update(Math.min(dt, 0.1));
+        this.screens.setEnding(f.beat, f.line, f.fade);
+        if (f.done) this.finishEnding();
       } else if (state === 'MENU' || state === 'BOOT') {
         this.placeMenuCamera(reducedMotion ? 0 : this.elapsed);
       } else if (state === 'INTRO' && session) {
@@ -1030,6 +1270,12 @@ export class GameApp {
           buffers: Object.fromEntries(Object.values(s.machines).filter((m) => !m.fixed).map((m) => [m.id, { ...m.buffers }])),
           membraneMeshes: this.membraneViews?.drawnMeshes ?? 0,
           neuralLines: this.toolViews?.neuralCount ?? 0,
+          finale: { status: s.finale.status, elapsed: s.finale.elapsed, forecastLeft: s.finale.forecastLeft, attempt: s.finale.attempt, interventions: s.finale.interventions, success: s.finale.result?.success ?? null, wonAt: s.finale.wonAt, history: s.finale.history.length },
+          sandbox: { active: s.sandbox.active, goal: s.sandbox.goal, completed: s.sandbox.completed.length },
+          checkpoint: this.session?.checkpoint ? this.session.checkpoint.length : 0,
+          rng: s.rng.slice(),
+          consoleOpen: this.console.isOpen,
+          endingT: this.ending?.t ?? null,
         };
       },
       player: () => {
@@ -1050,7 +1296,12 @@ export class GameApp {
     };
     (window as unknown as { __gf: typeof hook }).__gf = hook;
     // Test-only command bridge: compiled in only for the e2e build (VITE_TEST_BRIDGE=1).
-    if (import.meta.env.VITE_TEST_BRIDGE === '1') installTestBridge(hook as unknown as Record<string, unknown>, () => this.session);
+    if (import.meta.env.VITE_TEST_BRIDGE === '1') installTestBridge(hook as unknown as Record<string, unknown>, () => this.session, {
+      setAutoTick: (on: boolean) => {
+        this.autoTick = on;
+        this.clock.reset();
+      },
+    });
   }
 
   dispose(): void {

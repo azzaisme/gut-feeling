@@ -49,6 +49,10 @@ test('a regulator configured in the inspector actually controls a flow; manual o
   test.setTimeout(300_000);
   const errors = collectErrors(page);
   await newGame(page);
+  // Deterministic: freeze the wall-clock simulation so only runTicks advances it. Before this the
+  // vault could fill past the threshold in real time between two assertions when software
+  // rendering was slow under the full suite (the one observed flake).
+  await page.evaluate(() => window.__gf.test.setAutoTick(false));
   const programsAtPlay = await page.evaluate(() => window.__gf.perf().programs);
   const run = await page.evaluate(() => window.__gf.test.runReferenceCampaign4(2400));
   expect(run.gate4).not.toBeNull();

@@ -1,9 +1,9 @@
 # STATUS
 
-Current milestone: **M5 Automation** (branch `claude/m5-automation`, built on M4).
+Current milestone: **M6 Full campaign** (branch `claude/m6-full-campaign`, built on M5).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU). M4, M3, M2, M1 and M0 sections further down are kept as history.
+no GPU). M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -15,7 +15,7 @@ no GPU). M4, M3, M2, M1 and M0 sections further down are kept as history.
 | M3 Biological industry | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M4 Recovery and immunity | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M5 Automation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M6 Full campaign | Not started (the final-test console shows readiness only) |
+| M6 Full campaign | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
 

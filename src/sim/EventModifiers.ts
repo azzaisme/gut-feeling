@@ -6,6 +6,7 @@ import { EVENTS } from '../data/events';
 import { PERISTALTIC_BANDS, type PeristalticBand } from '../data/world';
 import type { LinkState, Vec3 } from './types';
 import type { WorldState } from './WorldState';
+import { currentPhase } from './Finale';
 
 export interface ActiveModifiers {
   quietFood: number;
@@ -26,6 +27,12 @@ export const NEUTRAL_MODIFIERS: Readonly<ActiveModifiers> = Object.freeze({ quie
 
 /** Modifiers in force this tick (only during an event's active phase). */
 export function activeModifiers(state: Readonly<WorldState>): ActiveModifiers {
+  // Final test (spec §11.1): the running phase's exact modifiers; the scheduler is suspended.
+  const ph = currentPhase(state);
+  if (ph) {
+    const d = ph.def;
+    return { quietFood: d.quietFood, quietWater: d.quietWater, pathogenGrowth: d.pathogenGrowth, pressure: d.pressure, linkThrottle: 1, hydration: d.hydration, demand: d.demand, band: null };
+  }
   const ev = state.host.event;
   if (!ev || ev.phase !== 'active') return { ...NEUTRAL_MODIFIERS };
   const m = EVENTS[ev.id]?.modifiers;

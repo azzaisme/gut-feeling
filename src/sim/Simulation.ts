@@ -12,6 +12,8 @@ import { runAutomation } from './Automation';
 import { ADAPTATION_EFFECTS } from '../data/upgrades';
 import { hasAdaptation } from './Adaptations';
 import { runProgression } from './Progression';
+import { noteCommand } from './Finale';
+import { encodeSave } from './SaveCodec';
 import { Random } from './Random';
 import { runRecipes, type RecipeTickResult } from './Recipes';
 import type { WorldState } from './WorldState';
@@ -69,6 +71,11 @@ export class Simulation {
   private recipeResult: RecipeTickResult | null = null;
   /** Every command result since the last drain (UI feedback, including pause-time commands). */
   private resultLog: CommandResult[] = [];
+  /**
+   * Immutable pre-test checkpoint (spec §11.1), encoded the moment a StartFinale command commits:
+   * world, currencies and RNG exactly as the player confirmed. The owner keeps it across retries.
+   */
+  checkpoint: string | null = null;
 
   constructor(readonly state: WorldState, opts: SimulationOptions = {}) {
     this.rng = new Random(state.rng);
@@ -176,6 +183,14 @@ export class Simulation {
       if (r === null) results.push({ seq, type: command.type, ok: true });
       else if (typeof r === 'string') results.push({ seq, type: command.type, ok: false, reason: r });
       else results.push({ seq, type: command.type, ok: true, entity: r.entity });
+      if (typeof r !== 'string') {
+        noteCommand(this.state, command.type);
+        if (command.type === 'StartFinale') {
+          // The live RNG is folded into the state first so the checkpoint restores it exactly.
+          this.state.rng = this.rng.getState();
+          this.checkpoint = encodeSave(this.state);
+        }
+      }
     }
     this.results = results;
     if (results.length) this.resultLog.push(...results);

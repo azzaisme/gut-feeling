@@ -21,12 +21,18 @@ import type { GameCommand } from '../sim/Commands';
 import { earnBiomass } from '../sim/ResourceLedger';
 import type { Vec3 } from '../sim/types';
 import { STAGE1_SCRIPT, runScript } from '../testing/referenceStage1';
+import { runReferenceToFinale } from '../testing/referenceFinale';
 import { Vector3 } from 'three';
 import type { Session } from './GameApp';
 
 const _v = new Vector3();
 
-export function installTestBridge(hook: Record<string, unknown>, session: () => Session | null): void {
+export interface AppControl {
+  /** Stop/start the frame loop advancing the simulation (runTicks still advances it). */
+  setAutoTick(on: boolean): void;
+}
+
+export function installTestBridge(hook: Record<string, unknown>, session: () => Session | null, app: AppControl): void {
   const need = (): Session => {
     const s = session();
     if (!s) throw new Error('no session');
@@ -50,6 +56,20 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
   };
   const resync = () => need().gameplay.syncViews(true);
   hook.test = {
+    /**
+     * Freeze the wall-clock simulation so only runTicks advances it (deterministic e2e: wait on
+     * simulation-time predicates, never on how fast software rendering happens to run).
+     */
+    setAutoTick(on: boolean) {
+      app.setAutoTick(on);
+    },
+    /** Stage 1–5 reference factory, then the Stage 6 prep (no Begin: the test uses the console). */
+    runReferenceFinalePrep(undersized = false) {
+      const s = need();
+      const run = runReferenceToFinale(s.sim, { undersized, begin: false });
+      resync();
+      return { time: s.sim.state.time, gate5: run.gate5, log: run.log.filter((l) => l.time >= (run.gate5 ?? 0)).map((l) => ({ label: l.label, results: l.results })) };
+    },
     teleport(x: number, y: number, z: number, yaw = 0) {
       need().controller.teleport(new Vector3(x, y, z), yaw);
     },

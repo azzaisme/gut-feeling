@@ -4,7 +4,9 @@
  * completed stages never roll back. Director lines fire from observed, persisting conditions.
  */
 import { ECONOMY, PROGRESSION, SIM } from '../data/balance';
-import { DIRECTOR_LINES } from '../data/dialogue';
+import { ALERT_RULES, DIRECTOR_LINES } from '../data/dialogue';
+import { runFinale, runSandbox } from './Finale';
+import { FINALE, FINALE_PHASES } from '../data/finale';
 import { GATE_OPENS, GUIDE_STEPS, STAGE_GATES, conditionHolds, type GateCondition, type GuideStepId, type StageGateDef } from '../data/objectives';
 import { viableGuilds } from './Colonies';
 import { addStageSockets, unlockRegion } from './Entities';
@@ -95,6 +97,16 @@ function say(state: WorldState, id: string): void {
   const d = state.director;
   const last = d.shown[id];
   if (last !== undefined && (line.once || state.time - last < line.cooldown)) return;
+  // Alerts are spaced ≥ 8 s apart (spec §8.2); a later one waits its turn instead of stacking.
+  if (line.kind === 'alert') {
+    if (d.lastAlertAt !== null && state.time - d.lastAlertAt < ALERT_RULES.gap - 1e-9) {
+      if (!d.pending.includes(id)) d.pending.push(id);
+      return;
+    }
+    d.lastAlertAt = state.time;
+    const i = d.pending.indexOf(id);
+    if (i >= 0) d.pending.splice(i, 1);
+  }
   d.shown[id] = state.time;
   d.seq += 1;
   d.messages.push({ seq: d.seq, id, text: line.text, time: state.time });
@@ -106,11 +118,23 @@ function when(state: WorldState, id: string, condition: boolean): void {
   const d = state.director;
   if (!condition) {
     delete d.since[id];
+    // Solved before its turn came: drop it (spec §8.3 never lecture about a solved problem).
+    const i = d.pending.indexOf(id);
+    if (i >= 0) d.pending.splice(i, 1);
     return;
   }
   const since = d.since[id] ?? (d.since[id] = state.time);
   const line = DIRECTOR_LINES[id];
   if (line && state.time - since >= line.persist - 1e-9) say(state, id);
+}
+
+/** Release the oldest waiting alert once the spacing allows (one per tick at most). */
+function flushPendingAlerts(state: WorldState): void {
+  const d = state.director;
+  if (d.pending.length === 0) return;
+  if (d.lastAlertAt !== null && state.time - d.lastAlertAt < ALERT_RULES.gap - 1e-9) return;
+  const id = d.pending.shift()!;
+  say(state, id);
 }
 
 const isColony = (m: MachineState) => !!m.colony;
@@ -208,6 +232,7 @@ export function runProgression(state: WorldState): void {
     earnBiomass(state, 'emergency', Math.min(ECONOMY.emergencyRate * SIM.dt, ECONOMY.emergencyCap - state.biomass));
   }
 
+  flushPendingAlerts(state);
   const o = state.opening;
   if (o.arrived) say(state, 'arrival');
   if (o.dropletDone) say(state, 'droplet');
@@ -284,6 +309,34 @@ export function runProgression(state: WorldState): void {
     state.progress.guildsRewarded.push(g);
     state.adaptationPoints += PROGRESSION.firstGuildAP;
     say(state, 'newGuildViable');
+  }
+
+  // Recovery payoff moments (spec §11 table).
+  if (machines.some((m) => m.region === 'niche' && m.colony && m.maturation >= 1 && m.colony.vitality >= 60 && m.colony.feed > 0)) say(state, 'firstColonyGlow');
+  if (state.regions.villus.unlocked && state.regions.villus.recovery >= 65 && machines.some((m) => m.region === 'villus' && m.colony && m.colony.feed > 0.5)) say(state, 'villiUpright');
+  if (state.regions.basin.unlocked && state.regions.basin.recovery >= 65 && machines.some((m) => m.region === 'basin' && m.defId === 'fermenter' && m.activity > 0.2)) say(state, 'basinBubbling');
+
+  // Final test (spec §8.3 before finale, §11.1 phases and result) and the sandbox (§11.2).
+  const g5 = state.progress.gateTimes['gate-5'];
+  if (g5 !== undefined && state.time - g5 >= 12) say(state, 'beforeFinale');
+  const fin = state.finale;
+  const prevStatus = fin.status;
+  const prevElapsed = fin.elapsed;
+  runFinale(state);
+  if (fin.status === 'forecast' && Math.abs(fin.forecastLeft - (FINALE.forecastSeconds - SIM.dt)) < 1e-6) say(state, 'finaleForecast');
+  if (fin.status === 'running') {
+    for (const ph of FINALE_PHASES) {
+      const startedNow = prevStatus === 'forecast' ? ph.from === 0 : prevElapsed < ph.from - 1e-9 && fin.elapsed >= ph.from - 1e-9;
+      if (startedNow) say(state, ph.id === 'dinner' ? 'finaleDinner' : ph.id === 'sleep' ? 'finaleSleep' : ph.id === 'dry' ? 'finaleDry' : 'finaleNormal');
+    }
+  }
+  if (prevStatus === 'running' && fin.status === 'won') say(state, 'finaleWon');
+  if (prevStatus === 'running' && fin.status === 'failed') say(state, 'finaleFailed');
+  if (state.sandbox.active) {
+    say(state, 'sandboxStart');
+    const before = state.sandbox.completed.length;
+    runSandbox(state);
+    if (state.sandbox.completed.length > before) say(state, 'sandboxGoalDone');
   }
 
   // Stage gates: hold counters with a 1 s grace for harmless flicker (spec §11); idempotent.

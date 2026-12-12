@@ -3,7 +3,7 @@ import { REGION_IDS, type EntityId, type FoodLedger, type ImmuneOrder, type Link
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 6;
+export const WORLD_STATE_VERSION = 7;
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -98,6 +98,10 @@ export interface DirectorState {
   since: Record<string, number>;
   messages: DirectorMessage[];
   seq: number;
+  /** Simulation time of the last non-urgent alert line (spec §8.2: ≥ 8 s between alerts). */
+  lastAlertAt: number | null;
+  /** Alert lines waiting for the alert gap (fired once their gap has passed), oldest first. */
+  pending: string[];
 }
 
 export interface ProgressState {
@@ -199,6 +203,71 @@ export interface Stats {
   /** Pathogen patches cleared to zero (spec §11.2 results “pathogens suppressed”). */
   pathogensSuppressed: number;
   ordersDispatched: number;
+  /** Host events whose result was a success (spec §11.2 results “host events buffered”). */
+  eventsBuffered: number;
+}
+
+export type FinaleStatus = 'idle' | 'forecast' | 'running' | 'won' | 'failed';
+
+/** One evaluated criterion of the final check (spec §11.1), as shown on the results screen. */
+export interface FinaleMetric {
+  id: string;
+  label: string;
+  value: number;
+  target: string;
+  ok: boolean;
+}
+
+export interface FinaleAttempt {
+  attempt: number;
+  success: boolean;
+  /** Simulation time of the evaluation. */
+  time: number;
+  metrics: FinaleMetric[];
+  interventions: number;
+  /** Plain-language weakest system (spec §3 "reports the weakest system"). */
+  weakest: string;
+}
+
+/**
+ * Final six-minute resilience test (spec §11.1). Everything the test needs to resume exactly
+ * (phase, elapsed time, rolling window, interventions) is canonical state.
+ */
+export interface FinaleState {
+  status: FinaleStatus;
+  /** Seconds of the 30 s forecast left (status 'forecast'). */
+  forecastLeft: number;
+  /** Test time since dinner began, 0–360 (status 'running'). */
+  elapsed: number;
+  /** Number of times Begin was confirmed (survives checkpoint restores). */
+  attempt: number;
+  /** Global recovery sampled every tick over the last 30 s of the test (ring buffer). */
+  samples: number[];
+  sampleCursor: number;
+  sampleCount: number;
+  /** Player interventions (commands that change the factory) during this attempt's test. */
+  interventions: number;
+  /** Result of the last evaluated attempt (locked once per attempt). */
+  result: FinaleAttempt | null;
+  history: FinaleAttempt[];
+  /** First successful evaluation time; never cleared (the win is locked once). */
+  wonAt: number | null;
+  /** Optional achievement: won with at most FINALE.minimalInterventions interventions. */
+  minimalIntervention: boolean;
+}
+
+/** Post-game sandbox (spec §11.2): seeded host events and optional rotating goals. */
+export interface SandboxState {
+  active: boolean;
+  /** Index into SANDBOX_GOALS of the current optional goal. */
+  goal: number;
+  /** Seconds the current hold goal has held. */
+  held: number;
+  grace: number;
+  /** Simulation time of the last host result the current event goal has judged. */
+  lastResultAt: number;
+  completed: string[];
+  startedAt: number | null;
 }
 
 /**
@@ -231,6 +300,8 @@ export interface WorldState {
   blueprints: Blueprint[];
   /** Neural Adaptations bought (spec §6.4), in purchase order. */
   adaptations: string[];
+  finale: FinaleState;
+  sandbox: SandboxState;
 }
 
 export type { ImmuneOrder };
@@ -308,13 +379,19 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     },
     host: { event: null, quiet: false, succeeded: [], results: [], spilling: false, scheduler: { nextAt: null, history: [], authoredDone: [] } },
     opening: { arrived: false, dropletDone: false, guidedSugarDone: false, mealScheduled: false },
-    director: { shown: {}, since: {}, messages: [], seq: 0 },
+    director: { shown: {}, since: {}, messages: [], seq: 0, lastAlertAt: null, pending: [] },
     progress: { sugarDelivered, gatesCompleted: [], gateTimes: {}, holds: {}, firstBiomassAt: null, openGates: [], graces: {}, guildsRewarded: [], regionUnlockedAt: { niche: 0 }, scfaBaseline: null, discoveredNodes: ['node-niche'], lastSafeNode: 'node-niche', apResetUsed: false },
     undo: null,
-    stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0, pathogensSuppressed: 0, ordersDispatched: 0 },
+    stats: { structuresGrown: 0, linksGrown: 0, materialDelivered: 0, pathogensSuppressed: 0, ordersDispatched: 0, eventsBuffered: 0 },
     blueprints: [],
     adaptations: [],
+    finale: initialFinale(),
+    sandbox: { active: false, goal: 0, held: 0, grace: 0, lastResultAt: 0, completed: [], startedAt: null },
   };
+}
+
+export function initialFinale(): FinaleState {
+  return { status: 'idle', forecastLeft: 0, elapsed: 0, attempt: 0, samples: [], sampleCursor: 0, sampleCount: 0, interventions: 0, result: null, history: [], wonAt: null, minimalIntervention: false };
 }
 
 /** Allocate a stable entity ID; the counter is part of the persisted state. */

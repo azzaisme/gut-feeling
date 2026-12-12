@@ -15,6 +15,8 @@ import type { RegionId } from '../sim/types';
 import { trendArrow, type RegionDiagnostics } from '../sim/Diagnostics';
 import type { DirectorMessage, WorldState } from '../sim/WorldState';
 import { el, setText } from './dom';
+import { FINALE, FINALE_PHASES } from '../data/finale';
+import { currentPhase, finaleMetrics, sandboxGoal, sandboxMetric } from '../sim/Finale';
 
 const CAPTION_SECONDS = 7;
 
@@ -67,6 +69,16 @@ export class Hud {
   private readonly diagBody: HTMLElement;
   private diagKey = '';
   private readonly flowLabels: HTMLElement[] = [];
+  /** Final-test HUD (spec §11.1): timeline, current goal, live final-window readiness. */
+  private readonly objective: HTMLElement;
+  private readonly finale: HTMLElement;
+  private readonly finTitle: HTMLElement;
+  private readonly finMarker: HTMLElement;
+  private readonly finSegs: HTMLElement[] = [];
+  private readonly finGoal: HTMLElement;
+  private readonly finRows: HTMLElement;
+  private readonly finFoot: HTMLElement;
+  private finKey = '';
   private captionQueue: DirectorMessage[] = [];
   private lastSeq = 0;
   private captionUntil = 0;
@@ -99,6 +111,22 @@ export class Hud {
       this.objBars.push({ label, fill: b.fill, text });
     }
     const objective = el('div', { class: 'hud-panel hud-objective' }, this.objTitle, objBarsEl, this.objStep, this.objHint);
+    this.objective = objective;
+    this.finTitle = el('div', { class: 'fin-title', id: 'hud-finale-title' });
+    const track = el('div', { class: 'fin-track', 'aria-hidden': 'true' });
+    for (const p of FINALE_PHASES) {
+      const seg = el('span', { class: `fin-seg fin-${p.id}`, title: p.name }, p.name.split(',')[0]!);
+      seg.style.flex = String(p.to - p.from);
+      this.finSegs.push(seg);
+      track.append(seg);
+    }
+    this.finMarker = el('span', { class: 'fin-marker' });
+    track.append(this.finMarker);
+    this.finGoal = el('div', { class: 'fin-goal', id: 'hud-finale-goal' });
+    this.finRows = el('ul', { class: 'fin-rows', id: 'hud-finale-readiness' });
+    this.finFoot = el('div', { class: 'fin-foot', id: 'hud-finale-foot' });
+    this.finale = el('section', { class: 'hud-panel hud-finale', id: 'hud-finale', 'aria-label': 'Final test' }, this.finTitle, track, this.finGoal, this.finRows, this.finFoot);
+    this.finale.hidden = true;
     this.forecastText = el('span', { id: 'hud-forecast' });
     this.forecast = el('div', { class: 'hud-panel hud-forecast' }, el('span', { class: 'fc-icon', 'aria-hidden': 'true' }, '◔'), this.forecastText);
     this.forecast.hidden = true;
@@ -151,6 +179,7 @@ export class Hud {
       el('div', { class: 'crosshair' }),
       resources,
       objective,
+      this.finale,
       this.forecast,
       this.immune,
       this.emergency,
@@ -317,6 +346,11 @@ export class Hud {
     const emergency = s.biomass < ECONOMY.emergencyCap;
     if (this.reserve.hidden === emergency) this.reserve.hidden = !emergency;
 
+    // Final test: timeline + goal + live readiness replace the objective panel while it runs.
+    const fin = s.finale.status === 'forecast' || s.finale.status === 'running';
+    if (this.finale.hidden === fin) this.finale.hidden = !fin;
+    if (this.objective.hidden !== fin) this.objective.hidden = fin;
+    if (fin) this.updateFinale(s);
     // Objective: stage gate progress + current guided step.
     const gate = gateFor(s.stage);
     const step = guideStepDef(currentGuideStep(s as WorldState));
@@ -331,6 +365,15 @@ export class Hud {
         rows.push({ label: c.label, value, max, digits: c.metric === 'sugarDelivered' ? 1 : 0, limit, ok, op: 'lt' in c ? (ok ? '<' : '≥') : ok ? '≤' : '>' });
       }
       if (gate.holdSeconds > 0) rows.push({ label: 'Held (s)', value: s.progress.holds[`gate-${gate.stage}`] ?? 0, max: gate.holdSeconds, digits: 0, limit: false, ok: false, op: '' });
+    } else if (s.sandbox.active) {
+      const g = sandboxGoal(s);
+      setText(this.objTitle, 'Sandbox · optional goal');
+      const v = sandboxMetric(s, g);
+      const target = g.gte ?? g.lte ?? 0;
+      rows.push({ label: g.kind === 'hold' ? 'Now' : 'Now (judged at the event)', value: v, max: target, digits: 0, limit: g.lte !== undefined, ok: g.lte !== undefined ? v <= target : v >= target, op: g.lte !== undefined ? (v <= target ? '≤' : '>') : '' });
+      if (g.kind === 'hold') rows.push({ label: 'Held (s)', value: s.sandbox.held, max: g.seconds, digits: 0, limit: false, ok: false, op: '' });
+    } else if (s.finale.wonAt !== null) {
+      setText(this.objTitle, 'Final test passed ✓');
     } else {
       const last = STAGE_GATES[STAGE_GATES.length - 1];
       setText(this.objTitle, `${last ? `Stage ${last.stage}` : 'Stage'} complete ✓`);
@@ -349,8 +392,17 @@ export class Hud {
       const parent = row.label.parentElement;
       if (parent && parent.hidden !== hide) parent.hidden = hide;
     });
-    setText(this.objStep, `▸ ${step.text}`);
-    setText(this.objHint, step.hint);
+    if (s.sandbox.active) {
+      const g = sandboxGoal(s);
+      setText(this.objStep, `▸ ${g.text}`);
+      setText(this.objHint, `Optional — nothing more is required. Completed: ${s.sandbox.completed.length}. Each pays a little Biomass.`);
+    } else if (s.finale.status === 'failed' || (s.finale.status === 'idle' && s.finale.result && !s.finale.result.success && s.progress.gatesCompleted.includes(5))) {
+      setText(this.objStep, '▸ Strengthen what gave way, then Begin again at the console');
+      setText(this.objHint, `Last attempt: ${s.finale.result?.weakest ?? ''}`);
+    } else {
+      setText(this.objStep, `▸ ${step.text}`);
+      setText(this.objHint, step.hint);
+    }
 
     // Forecast.
     const ev = s.host.event;
@@ -410,6 +462,51 @@ export class Hud {
       }
     }
     if (!this.toast.hidden && now > this.toastUntil) this.toast.hidden = true;
+  }
+
+  private updateFinale(s: Readonly<WorldState>): void {
+    const f = s.finale;
+    const ph = currentPhase(s);
+    if (f.status === 'forecast') setText(this.finTitle, `Final test · forecast: Dinner in ${fmtTime(f.forecastLeft)}`);
+    else if (ph) setText(this.finTitle, `Final test · ${ph.def.name} · ${fmtTime(ph.left)} left (${fmtTime(f.elapsed)} / ${fmtTime(FINALE.duration)})`);
+    const pos = `${(Math.min(FINALE.duration, f.status === 'running' ? f.elapsed : 0) / FINALE.duration) * 100}%`;
+    if (this.finMarker.style.left !== pos) this.finMarker.style.left = pos;
+    this.finSegs.forEach((seg, i) => {
+      const cls = `fin-seg fin-${FINALE_PHASES[i]!.id}${ph?.index === i ? ' now' : ''}${ph && i < ph.index ? ' done' : ''}`;
+      if (seg.className !== cls) seg.className = cls;
+    });
+    setText(this.finGoal, `▸ ${f.status === 'forecast' ? 'Dinner is coming: make sure vaults and vacuoles have room and colonies are fed.' : ph?.def.goal ?? ''}`);
+    // Live final-window readiness: the exact criteria of the t = 6:00 check.
+    const m = finaleMetrics(s);
+    const glob = m[0]!;
+    const guilds = m.filter((x) => x.id.startsWith('guild-'));
+    const ps = m.filter((x) => x.id.startsWith('pathogen-'));
+    const rs = m.filter((x) => x.id.startsWith('recovery-'));
+    const worstP = ps.reduce((a, b) => (b.value > a.value ? b : a));
+    const worstR = rs.reduce((a, b) => (b.value < a.value ? b : a));
+    const rows = [
+      `${glob.ok ? '✓' : '✗'} ${glob.label}: ${glob.value.toFixed(0)} (${glob.target})`,
+      `${guilds.every((g) => g.ok) ? '✓' : '✗'} Guilds viable: ${guilds.map((g) => `${g.id.slice(6)} ${g.value}`).join(' · ')}`,
+      `${worstP.ok ? '✓' : '✗'} Highest pathogen load: ${worstP.value.toFixed(0)} (${worstP.label.replace(' pathogen load', '')}, ${worstP.target})`,
+      `${worstR.ok ? '✓' : '✗'} Lowest region: ${worstR.value.toFixed(0)} (${worstR.label.replace(' recovery', '')}, ${worstR.target})`,
+    ];
+    const key = rows.join('|');
+    if (key !== this.finKey) {
+      this.finKey = key;
+      this.finRows.replaceChildren(...rows.map((r) => el('li', { class: r.startsWith('✓') ? 'ok' : 'warn' }, r)));
+    }
+    setText(this.finFoot, `Interventions so far: ${f.interventions} (optional achievement: ≤ ${FINALE.minimalInterventions}) · attempt ${f.attempt}`);
+  }
+
+  /** New session (new game, checkpoint restore, continue): forget caption sequence numbers. */
+  resetSession(s: Readonly<WorldState>): void {
+    this.captionQueue = [];
+    this.lastSeq = s.director.seq;
+    this.lastResults = s.host.results.length;
+    this.captionUntil = 0;
+    this.finKey = '';
+    this.caption.hidden = true;
+    this.result.hidden = true;
   }
 
   /** For tests: the caption currently shown. */

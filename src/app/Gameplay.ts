@@ -3,6 +3,7 @@
  * highlights, command feedback and view syncing. UI and tools only *request* commands; the
  * simulation validates and applies them at the next tick (or at a paused transaction boundary).
  */
+import { FINALE } from '../data/finale';
 import { Vector3 } from 'three';
 import { MACHINES, STAGE1_HOTBAR, STAGE_HOTBAR_ADDITIONS, STAGE_HOTBAR_LAYOUT } from '../data/machines';
 import { GAS_POCKETS, regionAtPoint } from '../data/world';
@@ -75,6 +76,8 @@ export interface GameplayDeps {
   openJournal(): void;
   openMap(beacon?: string): void;
   openAdaptations(): void;
+  /** Final-test console (spec §11.1): E at the console in the Waste Outlet. */
+  openConsole(): void;
 }
 
 const _eye = new Vector3();
@@ -223,6 +226,15 @@ export class Gameplay {
   }
 
   /** Region the player stands in (for HUD and map). */
+  /** The final-test console is awake (Stage 4 gate) and within reach (spec §11.1 "Begin at neural console"). */
+  nearConsole(): boolean {
+    const s = this.d.sim.state;
+    if (!s.progress.openGates.includes('outlet-console') && !s.progress.openGates.includes('final-console')) return false;
+    const f = this.d.controller.getFeet(_feet);
+    const c = FINALE.consolePosition;
+    return Math.hypot(f.x - c[0], f.z - c[2]) <= FINALE.consoleReach;
+  }
+
   get playerRegion() {
     const f = this.d.controller.getFeet(_feet);
     return regionAtPoint(f.x, f.z);
@@ -428,11 +440,16 @@ export class Gameplay {
         }
       }
     }
+    const nearConsole = this.nearConsole();
     if (input.wasPressed('interact')) {
       const id = aim.kind === 'machine' || aim.kind === 'port' ? aim.machineId : null;
       if (id) {
         if (s.machines[id]?.beacon) this.lastBeacon = id;
         this.d.openInspector(id);
+        return;
+      }
+      if (nearConsole) {
+        this.d.openConsole();
         return;
       }
     }
@@ -553,6 +570,10 @@ export class Gameplay {
           tools.showRing(null, seconds);
           const l = s.links[aim.linkId];
           if (l) this.d.hud.setPrompt(`Membrane · ${RESOURCES[l.resource].icon} ${RESOURCES[l.resource].label} · ${l.flow.toFixed(2)}/s of ${l.maxRate}/s`, l.flow > 0 ? 'Packets show the real flow' : 'Empty: nothing to carry right now', '');
+        } else if (nearConsole) {
+          tools.showRing(null, seconds);
+          const f = s.finale;
+          this.d.hud.setPrompt(f.wonAt !== null ? 'Neural console: the final test is passed' : f.status === 'idle' && s.progress.gatesCompleted.includes(5) ? 'Neural console: the final test' : 'Neural console', 'E: open the console (readiness checklist, Begin)', s.progress.gatesCompleted.includes(5) && f.status === 'idle' ? 'ok' : '');
         } else {
           tools.showRing(null, seconds);
           this.d.hud.setPrompt('', '', '');

@@ -14,6 +14,7 @@ import { ECONOMY, HOST, SCHEDULER, SIM } from '../data/balance';
 import { EVENTS, OPENING, type HostEventDef } from '../data/events';
 import { INFLOW_SITES, PERISTALTIC_BANDS } from '../data/world';
 import { activeModifiers } from './EventModifiers';
+import { finaleActive, finaleSupply } from './Finale';
 import { seedPatch } from './Pathogens';
 import { REGIONS } from '../data/regions';
 import { ADAPTATION_EFFECTS } from '../data/upgrades';
@@ -280,6 +281,7 @@ function runEvent(state: WorldState): void {
   } else {
     const res = evaluateEvent(state, def, ev.spilledFood, ev.deliveredFood, ev.target);
     const first = res.ok && !state.host.succeeded.includes(ev.id);
+    if (res.ok) state.stats.eventsBuffered += 1;
     let reward: 'ap' | 'biomass' | 'none' = 'none';
     if (first) {
       state.host.succeeded.push(ev.id);
@@ -344,6 +346,8 @@ function runScheduler(state: WorldState, rng: Random): void {
   const h = state.host;
   const sch = h.scheduler;
   if (h.event) return;
+  // Suspended from Begin until the final test is decided (spec §11.1).
+  if (finaleActive(state)) return;
   // Frozen during the opening (until the First meal resolves) and during Stage 1.
   if (!h.results.some((r) => r.id === 'firstMeal')) return;
   if (state.stage < 2) return;
@@ -370,7 +374,16 @@ export function runHost(state: WorldState, rng: Random): void {
   runOpening(state);
   if (state.host.quiet) for (const region of accessibleSites(state)) deliverQuiet(state, region);
   runEvent(state);
+  runFinaleSupply(state);
   runScheduler(state, rng);
+}
+
+/** Final-test phase intake (spec §11.1 Dinner, Return to normal): every accessible collector site. */
+function runFinaleSupply(state: WorldState): void {
+  const sup = finaleSupply(state);
+  if (!sup) return;
+  const dt = SIM.dt;
+  for (const r of accessibleSites(state)) deliverToCollectors(state, r, sup.food * dt, sup.water * dt, sup.composition);
 }
 
 export function inflowSocketAt(x: number, z: number): (typeof INFLOW_SITES)[number] | null {
