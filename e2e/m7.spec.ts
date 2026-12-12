@@ -6,7 +6,7 @@ import { expect, test, type Page } from '@playwright/test';
  * every bus gain, live voices per cue and the RMS of the master output (an AnalyserNode after the
  * master gain), so "mute silences everything" is measured on the actual output.
  */
-import './hook';
+import { settle } from './hook';
 
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -212,18 +212,17 @@ test('toggle sprint latches on one press and releases when the player stops', as
   await page.locator('#set-toggle-sprint').check();
   await page.keyboard.press('Escape');
   await enterGame(page);
+  // The controller's own horizontal speed after a few frames (not wall-clock distance, which
+  // depends on how evenly frames arrive under load).
   const speed = async () => {
-    const a = await page.evaluate(() => window.__gf.player()!);
-    await page.waitForTimeout(500);
-    const b = await page.evaluate(() => window.__gf.player()!);
-    return Math.hypot(b.x - a.x, b.z - a.z) / 0.5;
+    await settle(page, 8);
+    return page.evaluate(() => (window.__gf.player() as unknown as { speed: number }).speed);
   };
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(300);
   const walk = await speed();
   await page.keyboard.press('ShiftLeft');
-  await page.waitForTimeout(200);
   const run = await speed();
   await page.keyboard.up('KeyW');
+  expect(walk).toBeGreaterThan(1);
   expect(run).toBeGreaterThan(walk * 1.25);
 });

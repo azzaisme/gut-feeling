@@ -1777,7 +1777,7 @@ export class GameApp {
         const c = this.session?.controller;
         if (!c) return null;
         const f = c.getFeet(new Vector3());
-        return { x: f.x, y: f.y, z: f.z, grounded: c.grounded, yaw: c.yaw, pitch: c.pitch };
+        return { x: f.x, y: f.y, z: f.z, grounded: c.grounded, yaw: c.yaw, pitch: c.pitch, speed: c.horizontalSpeed };
       },
       pointerLocked: () => this.input?.isLocked ?? false,
       /** Samples the canvas right after the next render (test read-back; not for timing runs). */
