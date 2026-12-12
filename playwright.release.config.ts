@@ -21,8 +21,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 720 } } },
-    // Headless Firefox on a GPU-less runner refuses WebGL unless forced onto its software path.
-    ...(firefox ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 720 }, launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'webgl.enable-webgl2': true } } } }] : []),
+    // Headless Firefox on a GPU-less runner creates no WebGL context; CI runs it headed under Xvfb
+    // (RELEASE_FIREFOX_HEADED=1, Mesa software GL) with WebGL forced on.
+    ...(firefox ? [{ name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1280, height: 720 }, headless: process.env.RELEASE_FIREFOX_HEADED !== '1', launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true, 'webgl.disabled': false, 'webgl.enable-webgl2': true } } } }] : []),
   ],
   webServer: {
     command: 'node scripts/serve-zip.mjs --port 4180',
