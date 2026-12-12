@@ -292,3 +292,59 @@ The final test, results, ending and sandbox add no steady per-frame cost to play
 - The menu → Continue path rebuilds views and collision from the decoded state (no serialized meshes).
 
 **Not measured:** real integrated-GPU frame rate (no GPU in the container).
+
+## 11. M7 measurements (2026-12-12)
+
+Same stress scene as §9 (`node scripts/measure-perf.mjs <url> <tier> 10 --stress=150 --campaign5 --links=250 --view=<v>`,
+e2e build): 281 structures, 247 links, 12 patches, two immune orders suppressing. The M6 commit
+(`75421d5`) was rebuilt and measured **in the same session** (served on another port) so the
+container's load is comparable. 1280×720, DPR 1, adaptive off, SwiftShader on 4 Xeon cores (function
+only — real integrated-GPU numbers still need hardware). Audio was running in M7 (the perf script
+clicks New Game, which unlocks the AudioContext).
+
+| Tier · view | Build | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
+|---|---|---|---|---|---|---|---|---|
+| Low · distal | M6 | 94 | 186,418 | 32 | 15.6 ms | 5.4 ms | 150 / 350 ms | 57.5 MB |
+| Low · distal | **M7** | **94** | 185,182 | 35 | 16.1 ms | 7.4 ms | 150 / 250 ms | 45.2 MB |
+| Low · niche | M6 | 74 | 191,734 | 32 | 13.5 ms | 5.5 ms | 167 / 567 ms | 57.5 MB |
+| Low · niche | **M7** | **74** | 190,102 | 35 | 16.3 ms | 2.9 ms | 200 / 933 ms | 48.1 MB |
+| Medium · distal | M6 | 94 | 189,540 | 32 | 15.2 ms | 4.0 ms | 133 / 333 ms | 51.0 MB |
+| Medium · distal | M7 with bloom (cut) | 96 | 186,284 | 35 | 25.3 ms | 6.0 ms | 250 / 383 ms | 45.2 MB |
+| Medium · distal | **M7 final** | **94** | 187,042 | 35 | 14.2 ms | 3.8 ms | 183 / 333 ms | 64.8 MB |
+| Medium · niche | M6 | 74 | 201,598 | 32 | 11.7 ms | 4.5 ms | 217 / 367 ms | 61.0 MB |
+| Medium · niche | M7 with bloom (cut) | 78 | 199,590 | 35 | 26.4 ms | 4.8 ms | 283 / 533 ms | 51.0 MB |
+| Medium · niche | **M7 final** | **74** | 199,582 | 35 | 11.0 ms | 4.5 ms | 217 / 467 ms | 48.1 MB |
+
+Reading: draw calls are **unchanged on Low and Medium** (0 % vs the ≤ 10 % budget); triangles
+within 1 %. Programs 32 → 35: the three bloom post programs, compiled in the boot warm-up on every
+tier (e2e asserts that no program compiles during play). Frame-time tails in SwiftShader swing by
+±50 % between identical runs (see the Low rows, where nothing render-side changed), so they are not
+a regression signal; CPU p95 and tick p95 are within that noise.
+
+**Cut after measuring:** the soft bloom was first enabled on Medium. On Medium it added 2–4 draw
+calls (+2–5 %, inside budget) but roughly doubled software-rendered frame time and CPU p95 (the
+full-resolution scene target plus composite). Performance beats visuals (docs/DECISIONS.md), so
+bloom is now **High only**; the Medium path renders straight to the canvas exactly as in M6.
+
+What M7 adds per frame and why it stays cheap:
+- **Bloom (High only)**: scene into one RGBA8 target flagged like an XR target so the scene's
+  materials keep tone mapping + sRGB output (identical program keys on every tier — switching
+  Low ↔ High compiles nothing); bright pass, two blur passes at ¼ resolution and a composite: +4 draws.
+- **Shader additions** (same programs, uniform-driven): tissue heal roots (6 seeds, one distance each),
+  a world-pulse ring (one distance, branch skipped when strength is 0), a cubic rim term on tissue
+  and machines, empty-link dashes and optional colour-blind stripes on membranes.
+- **Foliage density follows healing**: instance counts only (no new meshes).
+- **Demolition shrink**: reuses the machine's own instance batch (no new draw).
+- **Menu microbe**: two tiny meshes on existing MeshBasic programs, visible in the menu only.
+- **Audio**: all PCM is rendered once (≈ 240 ms of work, spread over menu frames one cue at a time,
+  so neither boot nor play hitches); a one-shot is one BufferSource + Gain (+ an equal-power
+  Panner when positioned); ≤ 24 voices globally, per-cue caps and minimum gaps; four pooled machine
+  emitters re-assigned at 4 Hz; the score is a few short oscillators per bar; gain automation is
+  scheduled only when a target changes; mute suspends the AudioContext (zero audio-thread work).
+  The simulation never reads audio (the observer diffs a small snapshot at sim rate).
+
+Bundle: JS 1,113.96 kB (312.76 kB gzip), +49 kB over M6 (audio synthesis, music, settings/keybinds,
+post FX). ZIP 308.3 KiB.
+
+**Not measured:** real integrated-GPU frame rate (no GPU in the container); High tier with bloom on
+real hardware.

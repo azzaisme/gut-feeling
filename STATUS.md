@@ -1,9 +1,9 @@
 # STATUS
 
-Current milestone: **M6 Full campaign** (branch `claude/m6-full-campaign`, built on M5).
+Current milestone: **M7 Presentation** (branch `claude/m7-presentation`, built on M6).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU). M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
+no GPU, null audio sink). M6, M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -16,8 +16,77 @@ no GPU). M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
 | M4 Recovery and immunity | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M5 Automation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M6 Full campaign | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M7 Presentation | Not started |
+| M7 Presentation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M8 Ship | Not started |
+
+## M7 acceptance (spec §17 M7 “Presentation”: audio, visual polish, settings/accessibility)
+
+| Criterion (M7 brief) | Evidence | Status |
+|---|---|---|
+| Audio buses exist; mute silences all; AudioContext resumes on gesture; voice caps hold | e2e `m7.spec.ts` “audio: …”: before any click `__gf.audio().state === 'none'` (no context, no autoplay warning); New Game → `running`; master/music/SFX/neural/ambient gains all > 0; master-output RMS (AnalyserNode after the master gain) > 0; 40 bursts × 8 `tick` voices → live `tick` voices never above its cap (3), total never above the global cap (24), gap/cap refusals counted; Settings → Mute → context `suspended`, master gain < 0.001, **output RMS exactly 0**, `tick`/`chirp`/`motif`/`plop`/`germinate` all refused; unmute → `running`, sound returns; music volume 0 leaves SFX/ambient gains untouched. Unit `Audio.test.ts` (13): every cue finite/audible/≤ 0.91 peak/click-free; variants differ, generation deterministic; loops bounded; full set renders < 2.5 s (measured 242 ms); limiter per-cue cap, gap, global cap + priority stealing; music layers per stage, mood shifts, finale tension, varied melody, no failure sting; observer cues growth/links/lines/motifs from a real Stage 1 run and is silent after a reset; emitters nearest-first ≤ 4 | Pass |
+| Settings persistence, keybind remap with conflict, reduced motion, UI scale, Low quality | e2e `m7.spec.ts` “settings: …”: Tab walks the settings panel; J → K remap; B → F conflict shows “already used by Link” — Cancel leaves both, Esc during capture cancels only the capture, Swap gives catalogue F and link B; Digit1 refused as reserved; UI scale 125 % (root font 16 → 20 px, menu button > 15 % taller), reduced motion, large subtitles, high contrast, patterns, toggle sprint, Low, FOV 90 → **all persist across reload**; in play the HUD hint shows “F catalogue · K log”, the caption is 27 px, F opens the catalogue (PANEL), W does not move the player behind it, Esc pauses; Reset to defaults restores keys. “toggle sprint …”: one Shift press latches the run (speed > 1.25× walk). Unit `Settings.test.ts` (+7): ranges, persistence of a rebind, conflict/swap/reserved/secondary rules, untrusted stored bindings, key labels | Pass |
+| Full e2e suite ≥ 3 runs, all green | Final code, three consecutive full runs: **24 passed (6.9 min), 24 passed (7.4 min), 24 passed (7.1 min)** — 0 failed, 0 flaky, 0 retries (21 M1–M6 + 3 M7). An earlier full run on the build before the last tweaks: 24 passed (8.1 min) | Pass |
+| Screenshots: every region healthy + unhealthy, machine states, menu, settings | `docs/screenshots/m7-menu.png`, `m7-settings.png`, `m7-settings-keys-conflict.png`, `m7-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, `m7-stage5-world-pulse.png`, `m7-state-{dormant,working,blocked-waiting,germination,demolition}.png`, `m7-ending-pullback.png` (`node scripts/screenshot-m7.mjs`, real commands; captured on Medium while bloom was still enabled there — bloom is now High-only) | Pass |
+| Perf: draw calls/triangles/programs/frame & tick p95 on Low and Medium in the stress scene vs M5/M6, ≤ 10 % draw-call regression; cut what got heavier | `docs/PERFORMANCE.md` §11: M6 commit rebuilt and measured in the same session. Draw calls **unchanged** on Low (94 / 74) and Medium (94 / 74); triangles within 1 %; programs 32 → 35 (bloom post, warmed at boot). Bloom on Medium measured +2–5 % draws but ~2× software frame time → **cut to High only** | Pass |
+| Bundle size recorded; `opengame check . --build --json` | JS 1,113.96 kB (312.76 kB gzip, +49 kB over M6), CSS 20.12 kB, ZIP 308.3 KiB; OpenGame CLI 0.13.19: `ok: true`, **0 findings**, 3 files / 1,134,737 bytes | Pass |
+
+## M7 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **19 files, 273 tests passed** (M6 253 + `Audio.test.ts` 13 + `Settings.test.ts` +7) |
+| `npm run test:e2e` (full suite ×3, final code) | **24 passed (6.9 min) · 24 passed (7.4 min) · 24 passed (7.1 min)**; 3 new M7 tests (audio; settings/keybinds/accessibility/persistence; toggle sprint) |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 20.12 kB (5.35 kB gzip), JS **1,113.96 kB (312.76 kB gzip)**; test bridge absent (`grep -c runReferenceCampaign dist/assets/*.js` → 0) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **308.3 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19 via npx, no login/deploy) | `ok: true`, **0 findings**; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration) |
+
+## M7 e2e robustness (the intermittent failure seen after M6)
+
+Every fixed wall-clock sleep that preceded a simulation- or frame-dependent assertion was replaced
+(the culprit pattern: aim with `lookAt`, sleep 250–300 ms, press E — under load no frame had run, the
+aim was stale and E did nothing):
+- `__gf.frames()` (frames rendered) and `settle(page, n)` in `e2e/hook.ts`: wait until *n* frames have
+  run (aim, prompts, view syncs and input are processed once per frame). Used for every
+  aim-then-act step in m1–m6 and for the click helper.
+- Simulation-time predicates instead of sleeps: m1 growth waits for 6 s of **sim** time; m4 waits on
+  the patch strength (2/s suppression), the distal arrival flags and the film/defence views; m5 waits
+  on `diagnosticsOpen && neuralLines ≥ 1` / `neuralLines === 0`.
+- Remaining sleeps are only Chrome's ~1 s pointer-lock re-request refusal (browser policy) and
+  settling before screenshots (no assertion depends on them).
+
+## M7 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 14 | Web Audio; unlock on Start/Resume gesture | `audio/AudioDirector.ts` (context created and resumed only inside a gesture; any pointerdown/keydown unlocks; hidden tab suspends) | e2e state `none` → `running` | Done |
+| 14, 13.3 | Buses master/music/SFX/neural (+ ambient) with independent gain; genuine full mute | Bus gains → master → soft limiter → analyser → destination; mute ramps master to 0 and suspends the context | e2e RMS 0, refusals; independent bus check | Done |
+| 14 | Original/licensed audio, logged | All sounds synthesised in code (`audio/Synth.ts`, `Music.ts`); ASSETS.md | `Audio.test.ts` | Done |
+| 14 | Ambient: heartbeat-like rhythm, distant fluid rush, region textures, healthy flora shimmer | Heartbeat scheduled at audio time (~62 bpm, faster in the final test); fluid loop; four region loops cross-faded by the listener's region; shimmer gain from the region's recovery; basin bubble plops | unit (loops), live RMS | Done |
+| 14 | Adaptive music: sparse and warm, layers at milestones, forecast/active/recovery shifts, stage motifs, final-test tension, warm ending, no failure sting | `Music.ts barNotes/tempoFor/cutoffFor/layerCount`, `AudioObserver.musicFor`; six motifs on stage unlock | `Audio.test.ts` music cases | Done |
+| 14 | SFX: germination, first-connection chime, nutrient ticks, bubble plops, membrane stretch, valve, beacon charge/dispatch, engulf, UI clicks, build invalid, demolish, Biomass motes; optional neural chirps | `Synth.CUES`; `AudioObserver` diffs canonical state at sim rate (new structure, maturation, links, valve flips, beacon full, orders, suppression, patch cleared, harvest ticks, director lines, stage); UI clicks delegated on `#ui`; invalid on every rejected-action toast | observer unit test on a real Stage 1 run | Done |
+| 14 | Spatialise nearby machines, distance fade, occlusion approximation, limited identical voices | Equal-power panners (inverse distance), four pooled machine emitters (nearest working, 4 Hz), −70 % gain behind region walls; `VoiceLimiter` per-cue caps/gaps + global 24 | e2e caps; unit limiter | Done |
+| 12.2 | Machine states distinguishable by pattern/motion/icon/colour; blocked emits no fake production; demolition effect | Existing tint/motion/icon atlas (… ! z ✿ ▣) verified; production motes only from fed colonies, packets only from real flow; **new** demolition: the structure shrinks back into the tissue on its own instance batch | `m7-state-*.png` | Done |
+| 12.2 | Empty link rendered differently from disconnected | Empty links: translucent and dashed, no packets; unlinked ports: larger dim buds/collars | screenshots | Done |
+| 12.1 | Unhealthy → healthy blending per region: vertex colour/masks, foliage density, material params | Heal uniform per region (existing) + **heal roots** (6 thriving colonies per region heal the tissue around them first) + **foliage density/droop** following healing (niche fringe, distal flora; villus droop and basin bubbling existed) | `m7-*-unhealthy/healthy.png` | Done |
+| 11, 12.3 | Stage 5 whole-world neural pulse | `render/WorldPulse.ts` + shared ring in tissue/villus/machine shaders: three sweeps from the healing arch through all regions at Stage 5, then a slow pulse every 24 s; a pulse from the player at every other gate | `m7-stage5-world-pulse.png` | Done |
+| 12.3 | Hemispheric ambient, few key lights, ACES, rim/wrap translucency, restrained bloom Medium/High only | Existing hemisphere + one directional, ACES; **rim translucency** on tissue and machines; **bloom** (`PostFX.ts`) **High only** after measuring Medium | PERFORMANCE.md §11 | Done (bloom High-only by measurement) |
+| 2, 13.1 | Menu has the living scene behind it | Withered starter niche + the last glowing microbe floating by the colony + a living pulse across the tissue every ~6.5 s | `m7-menu.png` | Done |
+| 11.2 | Ending pull-back never leaves the hall (M6 shards) | `Ending.clampInsideChamber` keeps the camera inside 80 % of the region's chamber ellipsoid | `m7-ending-pullback.png` (same moment as `m6-ending-pullback.png`, t > 17 s: walls seen from inside, no shards; Medium, 44 draws, 35 programs) | Done |
+| 13.3 | Volumes, sensitivity, invert Y, FOV, remappable keys with conflicts, toggle sprint, reduced motion, head bob, subtitle size, high-contrast port labels, colour-blind patterns, UI scale 85–125 %, quality, resolution scale, fullscreen; persisted separately | `app/Settings.ts`, `player/Keybinds.ts`, `ui/Screens.renderSettings` | e2e + unit | Done (fullscreen is a live toggle, not persisted: browsers allow it only from a click) |
+| 13.1, 13.3 | Keyboard navigation, non-colour indicators, readable HUD at 1280×720, Esc returns control, no input leaks through panels, pointer-lock denial recovery | Panels are HTML buttons/inputs; status glyphs and resource glyphs; e2e at 1280×720; Esc paths; Input disabled outside play | e2e (m7 Tab walk, W behind catalogue, smoke keyboard menus, pointer-lock tests) | Done |
+| 18.3 | E2E deterministic under load | Frame/sim-time predicates (above) | 3 full runs | Done |
+
+## Known gaps / not done in M7
+
+- Real integrated-GPU frame rate still not measured (SwiftShader only); bloom cost on real High-tier
+  hardware unmeasured. No human listening pass yet (audio was verified by graph inspection and
+  output RMS, not by ear).
+- The M7 region/menu/state screenshots were captured on Medium before bloom was restricted to High
+  (so they show the soft bloom); `m7-ending-pullback.png` was captured afterwards (no bloom).
+- Wrap-lighting translucency is approximated with a rim term only (no wrap diffuse in the light loop).
+- Fullscreen is a toggle in Settings, not a persisted preference (browsers require a click).
+- Persistence (slots, autosave, import/export) remains M8.
 
 ## M6 acceptance (spec §17: “One successful and one failed/retried test on real factory; game can be played through credits and continued”)
 
