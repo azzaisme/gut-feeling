@@ -36,12 +36,15 @@ describe('Stage 1 reference factory (headless, real commands)', () => {
     expect(violations).toEqual([]);
     for (const l of log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
     expect(gateAt).toBeDefined();
-    expect(gateAt!).toBeGreaterThanOrEqual(180);
+    expect(gateAt!).toBeGreaterThanOrEqual(165); // "roughly 3–5 sim minutes" (measured 182.75 s)
     expect(gateAt!).toBeLessThanOrEqual(300);
     expect(s.stage).toBe(2);
     expect(s.adaptationPoints).toBeGreaterThanOrEqual(3);
     expect(s.progress.openGates).toContain('niche-outlet');
     // The colony actually earned Biomass (not only the emergency reserve / stipend).
     expect(s.ledger.biomassEarned.colony ?? 0).toBeGreaterThan(1);
+    // The opening meal was buffered (fed colony at the end) and paid its first-success AP.
+    expect(s.host.results.find((r) => r.id === 'firstMeal')?.success).toBe(true);
+    expect(s.adaptationPoints).toBe(4);
   });
 });

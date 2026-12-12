@@ -1,15 +1,15 @@
 # STATUS
 
-Current milestone: **M0 Foundation** (branch `claude/m0-foundation`). Evidence below is from
-commands actually executed on 2026-12-12 in the development container (Linux, Node 22.23.5,
-Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no GPU).
+Current milestone: **M1 First playable** (branch `claude/m1-first-playable`, built on M0). Evidence
+below is from commands actually executed on 2026-12-12 in the development container (Linux,
+Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL — no GPU).
 
 ## Milestone overview (spec §17)
 
 | Milestone | Status |
 |---|---|
 | M0 Foundation | **Implemented and tested** (open items listed below) |
-| M1 First playable | Not started |
+| M1 First playable | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M2 Network and expansion | Not started |
 | M3 Biological industry | Not started |
 | M4 Recovery and immunity | Not started |
@@ -18,6 +18,113 @@ Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no 
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
 
+## M1 acceptance (spec §17: “From New Game, player connects real resources, sees growth, earns Biomass, Stage 1 gate opens without debug commands”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| New Game → intro → landing | e2e `fresh player: menu → intro → landing → guided first connection → growth`: New Game, story text + Skip, explicit click to enter, pointer lock, director caption “Digestive activity is returning…”, HUD Biomass 45.0 and objective | Pass |
+| Player connects real resources | Same e2e: aims at the digester’s Sugar output, presses **F**, clicks, aims at the colony’s Sugar input, clicks → a non-gifted `ConnectPorts` link exists and Biomass dropped by the link cost; then collector Food → digester Food by clicking an output in normal mode | Pass |
+| Sees growth | Same e2e, 6 s real time later: colony feed > 0.9, vitality and population both rose, sugar delivered rose | Pass |
+| Earns Biomass | Headless reference run: colony harvest Biomass > 1 (ledger `biomassEarned.colony`); e2e `Stage 1 gate…`: `biomassFromColonies > 0` | Pass |
+| Stage 1 gate opens with no debug commands | Headless reference run (real commands only, §18.2): gate at **t = 182.75 s (3.0 sim min)**; stage → 2, +3 AP, +30 Biomass stipend, outlet gate opens (collision membrane removed, ring animates). e2e repeats the same scripted player in the browser and checks HUD “Stage 1 complete ✓”. Gate predicate is data (`src/data/objectives.ts`), no timers | Pass |
+| No debug commands in production | The test bridge (`window.__gf.test`) is compiled only with `--mode e2e` (`VITE_TEST_BRIDGE=1`); `grep runReferenceStage1 dist/assets/*.js` → 0 matches in `npm run build` output, 1 in `dist-e2e` | Pass |
+
+## M1 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **12 files, 92 tests passed** (M0 58 + M1 34: data catalogue, atomic recipes, network/distributor/cycles/reserve, construction/refunds/gift-refund-zero/undo, placement & link validation, host supply/spill/emergency reserve/gate idempotence, fuzzed invariants ×3 seeds, determinism/serialization, niche collision, Stage 1 reference run, tick cost) |
+| `npm run test:reference` | Stage 1 reference run passes; gate at t = 182.75 s; every invariant checked every tick |
+| `npm run test:e2e` | **10 passed** (1.4 min): 4 M1 (fresh player first connection + growth; Stage 1 gate in browser; tools: ghost/rotate/invalid-valid place/catalogue/inspector/demolish refund/undo; story replay) + 6 M0 smoke (still green, incl. “no shader compiles during play” and context loss) |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 11.11 kB (3.31 kB gzip), JS **743.14 kB (199.26 kB gzip)** |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **196.5 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19, no login/deploy) | `ok: true`, **0 findings**, 3 files / 754,907 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest) |
+
+## M1 performance (stress-ish case: Stage 1 reference factory + 40 player structures = 50 structures, 38 links)
+
+`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10 --stress=40` against the e2e
+build (bridge needed to grow the layout through real commands), 1280×720, DPR 1, adaptive off,
+standing over the factory. SwiftShader on 4 Xeon cores — frame times are a CPU rasteriser, not a GPU.
+
+| Tier | Draw calls | Triangles | Programs | CPU p95 (frame fn incl. render submit) | Tick p95 (in browser) | Median frame* | Heap |
+|---|---|---|---|---|---|---|---|
+| Low | **34** | 132,652 | 19 | 6.7 ms | 2.9 ms | 150 ms* | 22.0 MB |
+| Medium | **34** | 142,156 | 19 | 7.9 ms | 2.0 ms | 183 ms* | 29.8 MB |
+
+Headless tick cost (Vitest `TickPerf.test.ts`, same 50 structures / 38 links, 1,200 ticks after
+warm-up, no rendering): **p50 0.20 ms, p95 0.43 ms, p99 0.90 ms** (budget < 8 ms p95). The in-browser
+tick p95 is inflated because SwiftShader rasterisation competes for the same 4 cores.
+
+Draw calls scale with model types, not machine count (one InstancedMesh per model body/sac, one
+for ports in/out, bacteria, fills, contact shadows, icons, one merged membrane mesh, one packet
+mesh). No realtime shadows at any tier (binding decision); contact-shadow decals instead.
+**Not measured:** real integrated-GPU laptop frame rate (no GPU reachable from the container).
+
+## M1 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 4, 12.1 | Safe niche layout: walkable shelves, ramps, outlet ring landmark, build pads, food inlet, collision | `src/data/niche.ts` (layout data), `src/world/NicheLayout.ts` (collision proxies), `src/render/NicheScene.ts` (merged tissue mesh, pads, ring + sealed membrane, gold beam, meal fragments, villus fringe, motes) | `NicheWorld.test.ts`: spawn grounded, both ramps climb to y 1.2, wall holds, sealed gate blocks then opens; screenshot | Done |
+| 6.2 | Collector (60 food/40 water, food+water outputs, inflow socket only, spill to waste with warning) | `data/machines.ts`, `sim/HostDirector.ts` | `Economy.test.ts` spill test (composition conserved, `collectorSpill` line) | Done |
+| 6.2 | Digester 1.2 food/s + 0.05 water/s → real composition into 4 lobes; atomic; blocked lobe stops batch | `Recipes.ts` `separate` | Economy: blocked batch, exact fractional batch, partial output room | Done (enzyme input is Stage 3) |
+| 6.2 | Membrane link 2/s, one resource, directional, packets | `Network.ts`, `MembraneViews.ts` | Economy network tests; e2e flow | Done |
+| 6.2 | Vacuole 40, configured resource, pass-through, reserve 0–40, 2/s | `machines.ts`, `Network.availableForLinks`, Inspector reserve slider | Economy reserve test | Done |
+| 6.2, 6.3 | Starter colony sugar .25 + water .12 → biomass .12 ≥ 45 vitality; vitality/population/dormancy hysteresis; harvest factor; crowding | `Colonies.ts`, `data/balance.ts` | Reference run timeline; Economy colony-wait test | Done |
+| 7.3 | Universal relay (2) and two-way distributor (3, blocked branch spills) | `machines.ts`, `Network.waterFill` | Economy distributor spill + snapshot + cycle tests | Done |
+| 7.3, 18.2 | Fixed tissue sockets: 3 nutrient uptake (sugar .35, amino/lipid .6), fibre overflow .6, waste drain .3; free, not demolishable | `machines.ts`, `niche.ts`, `Recipes.ts` `sink` | Economy sink + “sockets cannot be demolished” | Done |
+| 7.1 | Tick order 1–6, snapshot transfers, atomic recipes, food composition sub-ledgers, conservation counters | `Simulation.ts`, `Network.ts`, `Recipes.ts`, `Pools.ts`, `ResourceLedger.ts` | `checkInvariants` every tick in reference run + 3 fuzz seeds (stock = sources − sinks + produced − consumed per resource; food components; digested = produced; biomass identity; bounds; no NaN/negatives) | Done |
+| 7.2 | Regional state H/N/B/P/G/R for the niche with persisted rolling windows, R cap 55 without fed viable colony; pathogen patch subset (growth/decay) | `Environment.ts`, `data/regions.ts` | Reference run (R 55 → 88.6 once viable); region bounds in invariants | Done for Stage 1 (full §9 pathogen/immune is M4) |
+| 6.2 | Host emergency Biomass reserve +0.15/s below 12, capped, labelled in HUD | `Progression.ts`, `Hud.ts` | Economy emergency test | Done |
+| 5 | Build tool: ghost, validation reasons, 0.5 m snap, R 45°, germination 1–4 s, cancel/refund, demolish (confirm if linked/storing), 10 s undo | `player/BuildTool.ts`, `sim/Placement.ts` (shared validation), `Commands.ts`, `ToolViews.ts` | Economy placement/refund/undo tests; e2e tools test | Done |
+| 5 | Link tool: typed ports, organic spline membrane, length cost 1/5 m, 18 m cap, specific rejection reasons, one edge per port, remove/refund | `player/LinkTool.ts`, `Placement.validateLink`, `MembraneViews.ts` | Economy link tests; e2e first connection | Done (manual waypoint editing not yet; auto arc only) |
+| 12.2 | Packets reflect real transfers (0–8 per link from actual flow), empty link dim, first-connection pulse | `MembraneViews.ts` | Visual (screenshot) | Done |
+| 13.1 | Inspector (E): status sentence, integrity, actual vs max, buffers incl. food composition, colony stats, links with remove, resource/reserve config, repair, dismantle with refund preview, pin | `ui/Inspector.ts`, `ui/StatusText.ts` | e2e tools test | Done |
+| 13.1 | Catalogue (B) + hotbar 1–8 / wheel; recipes and ports generated from data; slot assignment | `ui/Catalogue.ts`, `Hud.setHotbar`, `Gameplay.ts` | e2e tools test | Done |
+| 13.1 | HUD: Biomass/AP, objective + gate progress bars, event forecast countdown, regional recovery + trend, director captions, prompts, toasts | `ui/Hud.ts` | e2e asserts caption, Biomass, objective, “Stage 1 complete” | Done |
+| 2, 8.3 | Opening: skippable/replayable pre-story with silhouettes, landing, droplet wakes digester + starter reserve (20 sugar/20 water, once), First meal (90 food/55 water/60 s, 30 s forecast), guided connections with a beacon over the next port, teaching lines (first blocked, water deficit, spill, first Biomass, starving, stage complete) with persist/cooldown | `data/events.ts`, `data/dialogue.ts`, `HostDirector.ts`, `Progression.ts`, `Screens.ts`, `Gameplay.guidedBeacon` | Reference run director log; e2e captions; story replay e2e | Done (audio chirps are M7) |
+| 11 | Stage 1 gate: 25 Sugar to colonies/uptake + colony vitality ≥ 60; +3 AP; +30 stipend; gate opens; idempotent | `data/objectives.ts`, `Progression.ts` | Economy gate idempotence; reference run; e2e | Done |
+| 6.4, 8.2 | First-meal result (+1 AP first success, no penalty on failure) | `HostDirector.ts` | Reference run (AP 4 after gate+meal) | Done |
+| 15.1 | All tuning in `src/data/*` | `resources.ts machines.ts balance.ts regions.ts events.ts objectives.ts dialogue.ts niche.ts` | `Simulation.test.ts` import scan: sim/ imports only `./` and `../data/`; data/ only `../sim/types` | Done |
+| 18.3 | Playwright e2e menu→intro→first connection→growth with a test-only bridge disabled in production | `e2e/m1.spec.ts`, `src/app/TestBridge.ts`, `.env.e2e`, `npm run build:e2e` | 10/10 e2e | Done |
+| 15.4 | Few draw calls, no per-frame allocation in views, no compiles during play | Instanced views, warm-up of every program before the menu | 34 draws at 50 structures; programs 19 menu = play | Done (see perf) |
+
+## Stage 1 tuning log (spec §18.2: record final tuned changes)
+
+Reference run before tuning reached the gate at t = 104.75 s (1.7 min) — too fast for the owner’s
+3–5 minute target. Changes (all in `src/data/*`, documented inline):
+
+1. **Withered starter colony frame** (`niche.ts` `colony: { vitality: 8, population: 12 }`, starts
+   dormant) instead of §6.3’s 35/20 — §2 describes “a withered colony” that the first connection
+   must wake.
+2. **Dormant revival at half gain** (`balance.ts` `COLONY.dormantGainFactor = 0.5`): reviving to
+   the 30-vitality resume threshold is a visible effort, then normal 0.45/s growth.
+3. **First meal forecast 30 s** (was 20 s; §8.2 “forecast usually 30 s”).
+4. Reference pacing models a first-time competent player (guided link at 35 s, food link at 60 s,
+   clearing the jammed fibre lobe at 115 s, …), see `src/testing/referenceStage1.ts`.
+
+Result: gate at **182.75 s**; first colony Biomass at ~150 s; first meal buffered (+1 AP).
+Unchanged from the spec: all recipe rates, capacities, link rate/cost/cap, quiet supply, meal
+size, gate thresholds, emergency reserve.
+
+## Known gaps / not done in M1
+
+- Real-hardware fps (integrated-GPU laptop) not measured; only SwiftShader numbers above.
+- Firefox/Safari not tested; only Chromium.
+- Link waypoint editing (dragging optional waypoints) is not implemented; links auto-route along
+  a lifted arc. Link routes are not tested against terrain (sim validates length, type, ports,
+  region/gate; the arc rises over the floor).
+- Neural log (J), map (M), diagnostics overlay (Tab), audio, saves, settings for keybinds/volume
+  are later milestones (M2–M8) and absent.
+- The Stage 1 gate opens the outlet, but beyond it is a short tunnel ending in a soft membrane:
+  the villus forest region is M2. HUD says so in-world (“still swelling open”).
+- Pathogens: only the §9.1 patch growth/decay subset for the niche’s one small patch; no spread,
+  immune orders or defensive colonies (M4).
+- Machine integrity damage paths exist (G > 75 or P > 70) but cannot trigger in the niche.
+- Middle-click copy, blueprint, fast travel: later milestones.
+- In-browser CPU p95 (~7–8 ms) includes `render()` submission on a software rasteriser; a per-system
+  split (sim / views / UI / submit) is not yet instrumented.
+
 ## M0 acceptance criteria (spec §17)
 
 | Criterion | Evidence | Status |
@@ -25,10 +132,10 @@ Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no 
 | Clean install/build | `rm -rf node_modules dist && npm ci` → 0 vulnerabilities; `npm run typecheck` exit 0; `npm run build` → `dist/index.html` 0.64 kB, CSS 4.89 kB, JS 600.97 kB (153.99 kB gzip) | Pass |
 | Pointer lock / release | e2e `menu loads, game starts…` asserts lock held in PLAYING; e2e `losing pointer lock pauses…` exits lock → PAUSED, Resume re-locks | Pass (Chromium) |
 | Pause / resume | Same e2e: sim tick count frozen for 1.5 s while paused, advances after Resume; player does not move from keys pressed while paused; blur pauses (e2e `window blur pauses play`) | Pass (Chromium) |
-| Test runner executes | `npm test` → 8 files, 58 tests passed; `npm run test:e2e` → 6 passed (29.6 s) | Pass |
+| Test runner executes | M0: `npm test` → 8 files, 58 tests passed; `npm run test:e2e` → 6 passed (29.6 s) (M1 totals above) | Pass |
 | Assets folders | `public/assets/` exists (bundled, relative paths); register in `ASSETS.md` | Pass |
 
-## Requirement matrix (M0 scope)
+## Requirement matrix (M0 scope, unchanged unless noted)
 
 | § | Requirement | Implementation | Test / evidence | Status |
 |---|---|---|---|---|
@@ -60,7 +167,7 @@ Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no 
 | 15.3 | Input: key state cleared on blur/visibility/lock loss; context menu suppressed only in play; panels don't leak input | `src/player/Input.ts` | e2e: keys pressed while paused don't move the player | Done |
 | 15.3 | Resize updates camera and render size | `GameRenderer.resize` | Manual | Done |
 | 15.3 | Context loss: pause, notice, restore | `GameRenderer` listeners, `#context-lost` overlay | e2e `WEBGL_lose_context` lose/restore test | Done |
-| 15.4 | Quality presets Low/Medium/High with DPR caps 1.0/1.25/1.75 and a pixel budget | `src/render/QualityPresets.ts` | `Rendering.test.ts` | Done |
+| 15.4 | Quality presets Low/Medium/High with DPR caps 1.0/1.25/1.75 and a pixel budget | `src/render/QualityPresets.ts` (M1: shadows off at every tier per binding decision) | `Rendering.test.ts` | Done |
 | 15.4 / DECISIONS | Adaptive resolution to hold ≥ 30 fps, never trading pixels when CPU-bound, logged | `src/render/AdaptiveResolution.ts`, `GameRenderer.sampleFrame` | `Rendering.test.ts`; observed live 1.0 → 0.9 → 0.8 with profile lines logged | Done |
 | 15.4 | Debug perf overlay: fps, frame ms, draw calls, tick p95 (dev builds) | `src/ui/PerfOverlay.ts` (dev or `?debug`, F3 toggles) | Screenshots during development | Done |
 | 15.4 | No shader compiles during play | `GameRenderer.warm` before menu; fixed light set | e2e asserts program count unchanged menu → play | Done |
@@ -69,7 +176,7 @@ Chromium 158.0.8127.88 headless via Playwright 1.63.0, SwiftShader WebGL — no 
 | DECISIONS | CI on PRs/other branches | `.github/workflows/ci.yml` (typecheck, test, build, zip, e2e) | Run 48982843893: both jobs success | Done |
 | DECISIONS | OpenGame quality gate | `opengame.json` (created with `opengame init`, no login) | `opengame check . --build --json` → `ok: true`, 0 findings, 3 files / 606,512 bytes, notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest) | Pass |
 
-## Measured performance (M0)
+## Measured performance (M0, historical)
 
 Software rendering only (SwiftShader on 4 Xeon cores, 1280×720, DPR 1, adaptive pinned off;
 details in `docs/PERFORMANCE.md`):
@@ -90,7 +197,7 @@ GitHub Actions run 48982843893 (`CI`, commit 506b853, branch `claude/m0-foundati
 (npm ci, typecheck, unit tests, build, zip) **success**; job `e2e` (Playwright smoke tests on the
 runner's own Chromium) **success**. <https://github.com/azzaisme/gut-feeling/actions/runs/48982843893>
 
-## Known gaps / not done in M0
+## Known gaps / not done in M0 (historical)
 
 - Real-hardware fps measurement (no GPU reachable from the dev container).
 - Firefox/Safari not tested; only Chromium.
@@ -98,4 +205,4 @@ runner's own Chromium) **success**. <https://github.com/azzaisme/gut-feeling/act
   cannot be hidden); pointer-lock denial message path not exercised by a test.
 - Settings subset only (see matrix). No audio, no saves (later milestones).
 - `deploy.yml` has not run (it only runs on `main`, which this session must not touch).
-- The M0 test arena is a functional test floor, not final art; the Safe Niche replaces it in M1.
+- The M0 test arena is a functional test floor, not final art; the Safe Niche replaced it in M1 (the arena remains only as a controller test fixture).
