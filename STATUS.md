@@ -19,6 +19,105 @@ no GPU). M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
 
+## M6 acceptance (spec §17: “One successful and one failed/retried test on real factory; game can be played through credits and continued”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| One successful final test on a real factory | Headless `ReferenceRun.test.ts` “Final test reference run”: the Stage 1–5 reference factory (real commands) plus a Stage 6 prep (distal water reserve vault behind an **adaptive regulator** taught “Release reserve on dry forecast”), Begin at the console at t = 2298.75 s, then **no player command at all**: **won at t = 2688.25 s (44.8 sim min), 0 interventions**, last-30-s global recovery 90.7, guilds 2/2/1, every P = 0, lowest R 86.5. e2e `m6.spec.ts` repeats it in the browser through the real console UI (E, Begin, confirm). | Pass |
+| One failed and retried test | Headless “undersized factory”: the same Stage 5 factory with every store's feed into the colonies cut before Begin (readiness still green) **fails**: niche hydration 95 → 26, the starter generalist and the villus fibre colony starve to vitality 0–5, protein colony unfed → *Global recovery (last 30 s avg) 71 (needs ≥ 75); Protein guild: viable fed colonies 0*. Retry restores the checkpoint exactly (time, Biomass, AP, nextId, RNG); Return to Building + reconnecting the 4 stripped links + 189 s of recovery → Begin → **won** at 54.8 sim min. e2e: fail → specific failed metrics → Retry (world/currencies/RNG equal to the moment of Begin, attempt 2) → fails identically → Return to Building (post-test world kept, scheduler back). | Pass |
+| Played through credits and continued | e2e: win → ending tour (state ENDING, sim frozen) → Skip → results with real stats + achievement → Credits (disclaimer) → Back → **Continue ecosystem** (SANDBOX, optional goal in the HUD) → Esc → Main menu (no session ticking) → **Continue ecosystem** from the menu rebuilds the session from the saved winning state (SaveCodec) | Pass |
+
+## M6 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **18 files, 253 tests passed** (M5 231 + M6 22: `SaveCodec.test.ts` 6 — exact round trip of a fresh game and the full Stage 5 factory; every 10 s of a Stage 1–4 campaign validates; a reload mid-Stage 4 reproduces 10 sim minutes exactly under the same commands/RNG; a live sim and its reloaded copy stay identical; corrupt input (not text/JSON, wrong format, > 8 MB, newer/unsupported version, missing state); 25 forged cases (currencies, buffers over/under capacity, unknown pool/machine/field, dangling link, port type, colony on a non-colony, wrong guild, rule on a non-valve, settings range, stage vs gates, gate order, forged win/sandbox, time vs tick, RNG, nextId, duplicate adaptation, bad anchor, locked region, food composition, duplicate input link) rejected · `Finale.test.ts` 12 — Begin rules, checkpoint + scheduler suspension, phase boundaries/modifiers/intake/adaptive categories, evaluation predicate, success exactly once + interventions, failure once, Retry ×3 exact, Return to Building + rebuild + win, mid-test save resumes identically, sandbox, dialogue pacing + payoff lines · `ReferenceRun` +2 · `StateMachine` +1 · `TickPerf` +1 M6) **** |
+| `npm run test:reference` | Stage gates t = 182.75 / 404.25 / 722 / 1285.75 / 2144.25 s; final test (Stage 6 prep, Begin 2298.75 s) **won 2688.25 s (44.8 sim min), 0 interventions**; undersized factory fails (global 71, protein 0), rebuilt → won 3288.25 s |
+| `npm run test:e2e` (full suite, run 1) | **21 passed (5.6 min) — on the build just before the droplet warm-up change; 2 new M6 tests + the 19 earlier** |
+| `npm run test:e2e` (full suite, run 2) | **21 passed (5.5 min), final code** |
+| `npm run test:e2e` (full suite, run 3) | **21 passed (5.6 min), final code** — the M5 regulator test passed in all three full-suite runs (it is now frozen to simulation time) |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 18.61 kB (5.05 kB gzip), JS **1,064.52 kB (294.91 kB gzip)**, +60 kB over M5; test bridge absent (`grep -c runReferenceCampaign dist/assets/*.js` → 0) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **290.7 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19 via npx, no login/deploy) | `ok: true`, **0 findings**, 3 files / 1,083,781 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration) |
+
+## M6 performance
+
+Headless tick during the whole final test on the reference factory (`TickPerf` M6 case): 91 structures incl. sockets, 107 links, 1559 ticks → p50 0.445 ms, **p95 0.571 ms** (budget 8 ms); the state encodes to 114 KiB in 0.8 ms and decodes + validates in 4.7 ms.
+The finale adds no per-frame render cost during play (HUD panel updates at the existing ~8 Hz,
+DOM writes compare-first). The ending tour adds one sphere mesh (disposed after) and raises
+tone-mapping exposure; browser (SwiftShader, High, 1280×720 @2×) during the tour: 61–68 draw calls,
+32 programs, heap 37.8 MB (perf overlay in `docs/screenshots/m6-ending-*.png`). **Real
+integrated-GPU fps still not measured** (no GPU in the container).
+
+## M6 tuning log (spec §18.2 step 6)
+
+No balance value was changed for M6: the four phases use exactly the §11.1 values (Dinner +2.5
+food/s per site with the 35/20/15/30 mix and +0.35 water/s; Quiet sleep food ×0.35 / water ×0.65 /
+pathogen growth ×0.75; Dry/stress water ×0.35, hydration −0.15/s, demand ×1.10, pathogen growth
+×1.25; Return to normal +0.5 water/s per site for 30 s) and the §11.1 pass criteria. Rationale: the
+first headless measurement already met every §18.2 step 6 goal without tuning —
+
+1. **A healthy factory wins without emergency clicks**: the reference factory passes with **0
+   interventions** and a wide margin (last-30-s global recovery 90.7 vs 75; lowest region 86.5 vs 55).
+2. **Storage filled before sleep/dry**: total stored water 193 → 250 and the new distal vault 68 →
+   125 during Dinner (full by t = 72 s); mixed nutrient 125 throughout.
+3. **Real demand consumes real buffers**: the adaptive regulator opens the distal reserve valve at
+   t = 150.75 s (the dry forecast in the last 30 s of sleep) and closes it at 270.75 s; 3.16 units of
+   reserve water actually flow through it during the dry spell (the vault refills behind it). The
+   villus fibre vacuole is drawn down by its colony. Hydration still dips (distal 69 → 61, basin 76 → 67).
+4. **Threshold regulators keep switching**: the basin gas regulator opens/closes its valve at the
+   threshold four times during the test.
+5. **Pathogens controlled**: max P during the test 0 (the defensive colonies and Stage 4 habits had
+   cleared every patch; the scheduler — and therefore Residual bloom — is suspended).
+6. **An undersized factory fails meaningfully and recovers** (see acceptance).
+
+Campaign length: the efficient scripted player finishes at **44.8 sim min** (gate 5 at 35.7 + ~2.5 min
+prep + 6.5 min test); a first-time player is slower, so the 45–70 min target is met at its low end.
+Considered and rejected: making the test harsher (e.g. stronger dry modifiers) — the spec fixes the
+modifiers, and the undersized run already shows the test bites when a factory has no buffers.
+
+## M6 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 11.1 | Entry: all Stage 5 gates met again; Begin at the neural console; clear 30 s forecast outside the test | `sim/Finale.ts finaleReadinessRows/finaleStartProblem/startFinale`, `ui/FinaleConsole.ts` (checklist, six-minute table, Begin + confirm), `Gameplay.nearConsole` (E within 6 m of the console crown), `Commands StartFinale` | `Finale.test.ts` Begin rules; e2e console flow; `m6-console-readiness.png` | Done |
+| 11.1 | Immutable pre-test checkpoint (world, currencies, RNG) saved after confirm | `Simulation.applyCommands` encodes the state (with the live RNG folded in) the moment StartFinale commits; `GameApp.captureCheckpoint` keeps it for the session across retries | `Finale.test.ts` checkpoint test; e2e checkpoint size | Done (in memory; M8 adds the separate persistent pre-test slot) |
+| 11.1 | Regular scheduler suspended; any host event set aside without result | `HostDirector.runScheduler` (`finaleActive`), `startFinale` | `Finale.test.ts` (no event during the whole test) | Done |
+| 11.1 | Four phases with exact modifiers; no secret debuffs | `data/finale.ts FINALE_PHASES`, `EventModifiers.activeModifiers` (phase-derived, never stored), `HostDirector.runFinaleSupply` | `Finale.test.ts` phase boundaries 0/90/180/270, every modifier, intake incl. the 30 s water boost, modifiers end | Done |
+| 11.1, 10 | Adaptive regulators read the phases (next phase is a forecast in the last 30 s) | `Finale.finaleCategory`, `Automation.forecastCategory` | `Finale.test.ts` categories; reference run (dry preset opens at 150.75 s) | Done |
+| 11.1, 13.1 | Timeline + current goal + live final-window readiness HUD | `ui/Hud.ts updateFinale` (4-segment track with marker, phase time left, goal, 4 live criteria rows, interventions) | e2e; `m6-final-test-hud.png` | Done |
+| 11.1 | Evaluation at t = 360 over the previous 30 s: avg global ≥ 75, three guilds each with a viable fed colony, all P ≤ 35, no R < 55 | `Finale.runFinale` (120-sample ring), `finaleMetrics`, `evaluate` | `Finale.test.ts` predicate (each criterion flips it alone; boundary values pass) | Done |
+| 11.1 | Success locks once, saves the winning state, runs the ending | `evaluate` (once per attempt; Stage 6 gate once), `GameApp.saveWinningState` (SaveCodec → localStorage, failure logged, never pretended) | `Finale.test.ts` exactly-once; e2e menu Continue | Done |
+| 11.1 | Failure: specific failed metrics; Retry from checkpoint (exact restore); Return to Building (keep state, end modifiers, restore scheduler, no repeat rewards); unlimited retries | `Finale.retryFromCheckpoint` (only attempt count/history carry over), `returnToBuilding`, `Screens.renderResults` | `Finale.test.ts` retry ×3, return + rebuild + win; e2e fail → retry → return | Done |
+| 11.1 | Mid-test state resumable | Finale state is canonical (`status/forecastLeft/elapsed/samples/interventions`); `SaveCodec` | `Finale.test.ts` save at t = 200 s → identical result | Done |
+| 11.1 | No unskippable cinematic on repeats; optional minimal-intervention achievement | Ending Skip button / Esc always; `INTERVENTION_COMMANDS`, `minimalIntervention` (≤ 3) | e2e skip; results “Hands off” | Done |
+| 11.2 | 25–40 s real-time tour of the player's actual network, brightening, host silhouette, director line, title with recovery pulse; reduced motion uses fades | `app/Ending.ts` (droplet along the busiest real membrane into the most thriving colony, orbit pull-back, exposure ramp; reduced motion: three still shots with fades), `Screens` ending overlay (SVG silhouettes, line, pulsing title) — 33 s | e2e (ENDING state, sim frozen); `m6-ending-droplet/pullback/silhouette.png` | Done (reduced-motion path not screenshotted) |
+| 11.2 | Results with real stats; Continue ecosystem / Main menu / Credits | `GameApp.showResults` (simulated playtime, regions ≥ 65, viable guilds, material delivered, patches suppressed, structures grown, host events buffered, interventions) | e2e; `m6-results.png` | Done |
+| 2, 13.1 | Credits incl. “A stylised fictional digestive ecosystem; not medical advice.” and asset credits | `Screens.buildCredits` | e2e (exact text) | Done |
+| 11.2 | Sandbox: continues from the winning state, seeded host events, optional rotating goals, no new compulsory unlocks | `Finale.beginSandbox/runSandbox/skipSandboxGoal`, `data/finale.ts SANDBOX_GOALS` (6 goals, +10 Biomass each), HUD goal panel | `Finale.test.ts` sandbox; e2e SANDBOX state + HUD | Done |
+| 15.1 | GameApp FINALE → (ENDING →) RESULTS → SANDBOX/MENU; pause/panels return to the right variant; nothing ticks behind menus/results/ending | `StateMachine` (ENDING added; PAUSED/PANEL ↔ FINALE/SANDBOX; RESULTS → FINALE/PLAYING), `GameApp.playState/watchFinale/enterWorld` | `StateMachine.test.ts` (ticking only in PLAYING/FINALE/SANDBOX); e2e (sim time unchanged during ENDING; `game()` null in MENU) | Done |
+| 15.2, 16 | SaveCodec: full canonical state, runtime validation (exact key sets, finite ranges, references, discriminated machine config by definition, progression consistency), migrations hook, size bound | `sim/SaveCodec.ts` (`encodeSave/decodeSave/validateState/cloneState/MIGRATIONS`) | `SaveCodec.test.ts`: exact round trip; every 10 s of a Stage 1–4 campaign validates; reload reproduces 10 sim minutes exactly under the same commands/RNG; 25 forged/corrupt cases rejected | Done (slots/IndexedDB/autosave/import-export are M8) |
+| 8.2, 8.3 | Dialogue: §8.3 lines present; before-finale line + checklist; phase lines; win/fail lines; §11 payoff moments (first glowing colony, villi upright, basin bubbling) | `data/dialogue.ts`, `Progression` | `Finale.test.ts` dialogue tests | Done |
+| 8.2, 8.3 | Non-urgent warnings persist ≥ 5 s, repeats suppressed 60 s, ≥ 8 s between alerts (a waiting alert is dropped once solved) | `dialogue.ts kind` + `ALERT_RULES`, `Progression.say/when/flushPendingAlerts` | `Finale.test.ts` (all alert defs; gaps ≥ 8 s across a whole campaign) | Done |
+| 18.2 | Reference run through a successful final test + an undersized factory that fails and recovers | `testing/referenceFinale.ts`, `ReferenceRun.test.ts` | numbers above | Done |
+| 18.3 | Flaky e2e “a regulator configured in the inspector actually controls a flow” made deterministic | Bridge `setAutoTick(false)`: the wall-clock simulation is frozen, only `runTicks` advances it, so the vault can no longer cross the threshold between two assertions in slow software rendering | full suite twice (above) | Done |
+
+## Known gaps / not done in M6
+
+- Real integrated-GPU frame rate still not measured (SwiftShader only).
+- Persistence beyond the win: no save slots, autosave, pre-test slot on disk, import/export (M8). The
+  pre-test checkpoint lives in memory for the session; the won ecosystem is written to
+  `localStorage` (key `gut-feeling.ecosystem.v7`) and offered as *Continue ecosystem*.
+- No audio (M7): the ending's “music brightens” is visual only (exposure ramp, recovery pulse).
+- The §11 table's *visual* payoffs for Stages 1–4 exist from earlier milestones (healing shaders,
+  villus droop, basin bubbling, distal healing); M6 adds their director lines. Stage 5's
+  “whole-world neural pulse” remains the console crown blaze — a world-wide pulse effect is M7 polish.
+- Playtime on the results screen is simulated time (pauses excluded); wall-clock playtime is not tracked.
+- The reduced-motion ending (still shots + fades) is implemented but only checked by code review.
+- The efficient scripted player finishes at 44.8 sim min, just under the 45 min estimate; human
+  first-time playtests are still outstanding.
+
 ## M5 acceptance (spec §17: “Rule presets actually control flows, resources conserved, all four regions meet Stage 5 readiness simultaneously”)
 
 | Criterion | Evidence | Status |
