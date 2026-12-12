@@ -209,10 +209,10 @@ describe('pathogen patches (spec §9.1)', () => {
     const p = patch(s, 'p', 'distal', [102, 0, 68], 40, 'distal-p1');
     s.regions.distal.barrier = 65;
     const sock = s.machines['d-sock-mucus']!;
-    gift(s, sock, 'in', 'mucus', 2.4);
+    gift(s, sock, 'in', 'mucus', 4.4);
     const sim = new Simulation(s);
     let coatedAt: number | null = null;
-    run(sim, 12, (w) => {
+    run(sim, 16, (w) => {
       if (coatedAt === null && w.patches[0]!.coated > 0) coatedAt = w.time;
     });
     expect(coatedAt).not.toBeNull();
@@ -221,7 +221,7 @@ describe('pathogen patches (spec §9.1)', () => {
     run(sim, 30);
     expect(p.coated).toBe(0);
     expect(p.rates.coat).toBe(0);
-    expect(s.ledger.sinks['uptake:mucus']).toBeCloseTo(2.4, 6);
+    expect(s.ledger.sinks['uptake:mucus']).toBeCloseTo(4.4, 6);
     expect(checkInvariants(s).errors).toEqual([]);
   });
 

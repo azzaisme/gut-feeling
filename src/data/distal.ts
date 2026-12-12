@@ -12,6 +12,7 @@
  * raised build shelves with ramps, a collector site under its own inlet beam.
  */
 import type { Vec3 } from '../sim/types';
+import type { GasPocket } from './basin';
 import type { BuildPad, FixedSocket, RampSpec, ShelfBlock } from './niche';
 
 /** Approved outlet socket for relief outlets (spec §6.2 “at approved outlet socket”). */
@@ -61,12 +62,14 @@ export const DISTAL = {
    * repair socket (Stage 4, under the healing arch) and a low-capacity waste drain.
    */
   sockets: [
-    { id: 'd-sock-uptake-a', defId: 'uptakeSocket', position: [131, 0, 46.5], yaw: Math.PI, label: 'Distal uptake socket A' },
-    { id: 'd-sock-uptake-b', defId: 'uptakeSocket', position: [134.5, 0, 46.5], yaw: Math.PI, label: 'Distal uptake socket B' },
-    { id: 'd-sock-scfa', defId: 'scfaSocket', position: [120.5, 0, 66], yaw: Math.PI / 2, resource: 'scfa', label: 'Distal SCFA uptake' },
-    { id: 'd-sock-mucus', defId: 'mucusSocket', position: [129.5, 0, 66], yaw: -Math.PI / 2, resource: 'mucus', label: 'Distal mucus repair socket' },
-    { id: 'd-sock-drain', defId: 'wasteDrain', position: [125, 0, 86.5], yaw: 0, label: 'Distal waste drain' },
+    { id: 'd-sock-uptake-a', defId: 'uptakeSocket', position: [119.5, 0, 46.5], yaw: Math.PI, label: 'Distal uptake socket A' },
+    { id: 'd-sock-uptake-b', defId: 'uptakeSocket', position: [127, 0, 47], yaw: Math.PI, label: 'Distal uptake socket B' },
+    { id: 'd-sock-scfa', defId: 'scfaSocket', position: [129.5, 0, 66], yaw: -Math.PI / 2, resource: 'scfa', label: 'Distal SCFA uptake' },
+    { id: 'd-sock-mucus', defId: 'mucusSocket', position: [120.5, 0, 66], yaw: Math.PI / 2, resource: 'mucus', label: 'Distal mucus repair socket' },
+    { id: 'd-sock-drain', defId: 'wasteDrain', position: [125, 0, 50.5], yaw: 0, label: 'Distal waste drain' },
   ] satisfies FixedSocket[] as readonly FixedSocket[],
+  /** One bubble pool between the pads: a valid gas-vent pocket for fermenters grown here. */
+  pockets: [{ id: 'pocket-d-1', position: [121, 0, 53], radius: 1.2, label: 'Distal bubble pool' }] satisfies GasPocket[] as readonly GasPocket[],
   /** Waste Outlet (“Point of No Return”) service alcove beyond the south mouth. */
   outlet: { center: [125, 0, 103] as Vec3, radius: 9, corridor: { z0: 92, z1: 96, halfWidth: 3.6 }, drain: [125, 0, 106] as Vec3 },
   /** Shafts of rose light through the dome (x, z, radius). */
@@ -83,7 +86,7 @@ export const OUTLET_SOCKETS: readonly (OutletSocket & { readonly region: 'distal
   { id: 'outlet-1', region: 'distal', position: [119.5, 0, 101], radius: 1.2, label: 'Waste Outlet channel 1' },
   { id: 'outlet-2', region: 'distal', position: [125, 0, 99], radius: 1.2, label: 'Waste Outlet channel 2' },
   { id: 'outlet-3', region: 'distal', position: [130.5, 0, 101], radius: 1.2, label: 'Waste Outlet channel 3' },
-  { id: 'outlet-d-floor', region: 'distal', position: [119, 0, 86.5], radius: 1.2, label: 'Distal outlet channel' },
+  { id: 'outlet-d-floor', region: 'distal', position: [125, 0, 58.5], radius: 1.2, label: 'Distal outlet channel' },
   { id: 'outlet-b-east', region: 'basin', position: [149, 0, 8], radius: 1.2, label: 'Basin outlet channel' },
 ];
 

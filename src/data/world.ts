@@ -26,7 +26,10 @@ export const INFLOW_SITES: readonly InflowSite[] = [
 ];
 
 /** Valid gas-vent pockets (spec §6.2 "outlet at valid gas pocket"), by region. */
-export const GAS_POCKETS: readonly (GasPocket & { readonly region: RegionId })[] = BASIN.pockets.map((p) => ({ ...p, region: 'basin' as RegionId }));
+export const GAS_POCKETS: readonly (GasPocket & { readonly region: RegionId })[] = [
+  ...BASIN.pockets.map((p) => ({ ...p, region: 'basin' as RegionId })),
+  ...DISTAL.pockets.map((p) => ({ ...p, region: 'distal' as RegionId })),
+];
 
 export const ALL_PADS: readonly BuildPad[] = [...NICHE.pads, ...VILLUS.pads, ...BASIN.pads, ...DISTAL.pads];
 
@@ -43,7 +46,7 @@ export const REGION_SOCKETS: Readonly<Partial<Record<RegionId, readonly FixedSoc
  * precharged demo beacon at an authored spot). Zero refund value; demolishing it never re-gifts.
  */
 export const REGION_PREBUILT: Readonly<Partial<Record<RegionId, readonly { id: string; defId: string; position: Vec3; yaw: number; charge?: number }[]>>> = {
-  distal: [{ id: 'd-demo-beacon', defId: 'immuneBeacon', position: [115.5, 0, 54.5], yaw: Math.PI / 2, charge: 100 }],
+  distal: [{ id: 'd-demo-beacon', defId: 'immuneBeacon', position: [138, 0, 55.5], yaw: 0, charge: 100 }],
 };
 
 /**

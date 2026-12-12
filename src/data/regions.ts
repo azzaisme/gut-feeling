@@ -115,9 +115,9 @@ const EXTRA_ANCHORS: Readonly<Record<RegionId, PatchAnchor[]>> = {
     { id: 'villus-gate-e', position: [84, 0, 5.5], kind: 'filament', gate: 'vb' },
   ],
   basin: [
-    { id: 'basin-a4', position: [145, 0, -18], kind: 'opportunist' },
+    { id: 'basin-a4', position: [147, 0, -9], kind: 'opportunist' },
     { id: 'basin-a5', position: [112, 0, 22], kind: 'filament' },
-    { id: 'basin-a6', position: [139, 0, 19], kind: 'biofilm' },
+    { id: 'basin-a6', position: [126, 0, 14], kind: 'biofilm' },
     { id: 'basin-gate-w', position: [100.5, 0, 5], kind: 'opportunist', gate: 'vb' },
     { id: 'basin-gate-s', position: [118.5, 0, 23.5], kind: 'filament', gate: 'bd' },
   ],
@@ -125,7 +125,7 @@ const EXTRA_ANCHORS: Readonly<Record<RegionId, PatchAnchor[]>> = {
     { id: 'distal-a5', position: [146, 0, 72], kind: 'filament' },
     { id: 'distal-a6', position: [107, 0, 84], kind: 'biofilm' },
     { id: 'distal-a7', position: [106, 0, 47], kind: 'opportunist' },
-    { id: 'distal-gate-n', position: [130.5, 0, 42], kind: 'filament', gate: 'bd' },
+    { id: 'distal-gate-n', position: [130.5, 0, 44.5], kind: 'filament', gate: 'bd' },
   ],
 };
 

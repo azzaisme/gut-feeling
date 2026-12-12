@@ -7,6 +7,7 @@ import { runReferenceCampaign } from '../testing/referenceStage2';
 import { viableGuilds } from '../sim/Colonies';
 import { globalHealth, scfaProducedSinceStage3 } from '../sim/Progression';
 import { runReferenceCampaign3 } from '../testing/referenceStage3';
+import { runReferenceCampaign4 } from '../testing/referenceStage4';
 
 /**
  * Headless scripted reference run of Stage 1 (spec §18.2) using real commands only. Tuning target
@@ -139,5 +140,52 @@ describe('Stage 3 reference factory (headless, real commands)', () => {
     expect(s.regions.basin.pressure).toBeLessThan(60);
     expect(s.director.messages.map((m) => m.id)).toEqual(expect.arrayContaining(['basinArrival', 'fermenterLeaking', 'stage3Complete']));
     expect(s.host.results.some((r) => r.id === 'fibreRich')).toBe(true);
+  });
+});
+
+/**
+ * Stage 4 reference run (spec §18.2 step 4) continuing the Stage 1–3 runs with real commands only,
+ * plus a player's standing habits (send charged beacons, repair damage). Tuning target (owner
+ * brief): Stage 4 completes roughly 22–34 sim minutes into the campaign.
+ */
+describe('Stage 4 reference factory (headless, real commands)', () => {
+  it('opens the distal colon, marks patches, grows mucus and defence, and completes Stage 4 in 22–34 sim minutes', () => {
+    const sim = new Simulation(createNewGame('reference-stage1'));
+    const violations: string[] = [];
+    const samples: string[] = [];
+    let maxDistalP = 0;
+    const run = runReferenceCampaign4(sim, 2400, (s) => {
+      if (s.tick % 4 === 0) {
+        const r = checkInvariants(s);
+        if (!r.ok && violations.length < 5) violations.push(`t=${s.time}: ${r.errors.join('; ')}`);
+      }
+      if (s.regions.distal.unlocked) maxDistalP = Math.max(maxDistalP, s.regions.distal.pathogen);
+      if (s.tick % 240 === 0 && s.regions.distal.unlocked) {
+        const b = s.regions.basin;
+        const d = s.regions.distal;
+        samples.push(`t=${s.time.toFixed(0).padStart(4)} bio=${s.biomass.toFixed(0).padStart(4)} basin B${b.barrier.toFixed(0)} P${b.pathogen.toFixed(1)} | distal B${d.barrier.toFixed(0)} P${d.pathogen.toFixed(1)} H${d.hydration.toFixed(0)} m${d.derived.m.toFixed(2)} hold=${(s.progress.holds['gate-4'] ?? 0).toFixed(0)} orders=${s.stats.ordersDispatched} patches=${s.patches.filter((p) => p.region === 'distal' || p.region === 'basin').map((p) => `${p.region[0]}${Math.round(p.strength)}${p.rates.defence > 0 ? 'd' : ''}${p.coated > 0 ? 'c' : ''}`).join(',')} event=${s.host.event ? s.host.event.id + ':' + s.host.event.phase : '-'}`);
+      }
+    });
+    const s = sim.state;
+    console.info(['Stage 4 reference run:', ...run.log.filter((l) => l.time > (run.gate3 ?? 0) - 1).map((l) => `  t=${l.time.toFixed(1)} ${l.label}: ${l.results.join(', ')}`), ...samples.map((x) => '  ' + x), `  gates at t=${run.gate1}, ${run.gate2}, ${run.gate3}, ${run.gate4}; max distal P ${maxDistalP.toFixed(1)}`, `  orders ${s.stats.ordersDispatched}, patches cleared ${s.stats.pathogensSuppressed}, spreads ${s.pathogen.spreads.length}`, `  events: ${s.host.results.filter((r) => r.time > (run.gate3 ?? 0)).map((r) => r.summary).join(' | ')}`, `  director: ${s.director.messages.filter((m) => m.time > (run.gate3 ?? 0)).map((m) => `${m.time.toFixed(0)}s ${m.id}`).join(' | ')}`].join('\n'));
+    expect(violations).toEqual([]);
+    for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
+    expect(run.gate3).toBe(722);
+    expect(run.gate4).not.toBeNull();
+    expect(run.gate4!).toBeGreaterThanOrEqual(22 * 60);
+    expect(run.gate4!).toBeLessThanOrEqual(34 * 60);
+    expect(s.stage).toBe(5);
+    expect(s.progress.openGates).toContain('outlet-console');
+    for (const r of ['basin', 'distal'] as const) {
+      expect(s.regions[r].barrier).toBeGreaterThanOrEqual(65);
+      expect(s.regions[r].pathogen).toBeLessThanOrEqual(25);
+    }
+    // Real immunity, real mucus, real defence: charge came from enzyme and sugar on the ledger.
+    expect(s.stats.ordersDispatched).toBeGreaterThanOrEqual(3);
+    expect(s.ledger.sinks['uptake:mucus'] ?? 0).toBeGreaterThan(20);
+    expect(s.ledger.consumed.enzyme ?? 0).toBeGreaterThan(2.4);
+    expect(s.ledger.sinks['relief:waste'] ?? 0).toBeGreaterThan(0);
+    expect(Object.keys(s.director.shown)).toEqual(expect.arrayContaining(['distalArrival', 'orderDispatched', 'orderDone', 'mucusFilm', 'defenceHolding', 'stage4Complete']));
+    expect(s.host.results.some((r) => r.id === 'residualBloom')).toBe(true);
   });
 });

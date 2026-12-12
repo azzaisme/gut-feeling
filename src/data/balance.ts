@@ -156,7 +156,7 @@ export const PATHOGENS = {
   /** Mucus-coated patch: −0.12/s for 30 s. Each coat uses `coatMucus` units incorporated at the region's mucus repair socket. */
   coatRate: 0.12,
   coatSeconds: 30,
-  coatMucus: 2,
+  coatMucus: 4,
   /** Spread (spec §9.1): P > 50 for 30 s seeds a patch of 8 at a nearby susceptible anchor, taking 8 from the source; 60 s cooldown per region. */
   spreadP: 50,
   spreadHold: 30,
@@ -220,7 +220,10 @@ export const HOST = {
     // under half rate and the Fibre-rich meal fills it (spec §11 Stage 3). Tuning (M3): 0.5 fibre let
     // the reference finish Stage 3 at 11.3 sim min, below the 12–22 min band.
     basin: { sugar: 0.32, amino: 0.2, lipid: 0.16, fibre: 0.32 },
-    distal: { sugar: 0.3, amino: 0.2, lipid: 0.15, fibre: 0.35 },
+    // Distal colon (tuning, M4): lipid and fibre in the ratio one fermenter + one mucus gland use
+    // (lipid ≈ 0.6 × fibre), amino just under one enzyme gland, the rest sugar for defensive colonies
+    // and beacons — so a balanced distal factory never jams a digester lobe on quiet supply.
+    distal: { sugar: 0.37, amino: 0.2, lipid: 0.16, fibre: 0.27 },
   } satisfies Record<string, Record<FoodComponent, number>>,
   /**
    * Part of a site's quiet water share delivered through its tissue seep (a named host source),
