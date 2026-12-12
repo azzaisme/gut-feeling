@@ -27,6 +27,11 @@ page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
 const state = () => page.evaluate(() => window.__gf.state());
 async function resume() {
   await page.waitForTimeout(1100);
+  if (!(await page.isVisible('#btn-resume'))) {
+    const why = await page.evaluate(() => ({ state: window.__gf.state(), screens: [...document.querySelectorAll('[data-screen]')].filter((e) => !e.hidden).map((e) => e.dataset.screen), ctx: !document.getElementById('context-lost')?.hidden }));
+    console.log('[soak] Resume not visible:', JSON.stringify(why));
+    errors.push(`resume not visible: ${JSON.stringify(why)}`);
+  }
   await page.click('#btn-resume');
   await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
 }
@@ -61,7 +66,8 @@ const samples = [];
 const cycles = [];
 const start = Date.now();
 let nextSample = 0;
-let nextCycle = 120;
+const CYCLE = Number(process.env.SOAK_CYCLE ?? 120);
+let nextCycle = CYCLE;
 let view = 0;
 while ((Date.now() - start) / 1000 < seconds) {
   const el = (Date.now() - start) / 1000;
@@ -86,7 +92,7 @@ while ((Date.now() - start) / 1000 < seconds) {
     if (s.state === 'PAUSED') await resume();
   }
   if (el >= nextCycle) {
-    nextCycle += 120;
+    nextCycle += CYCLE;
     // Save to Slot 2 via the pause menu, then load it back.
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => window.__gf.state() === 'PAUSED');
@@ -102,7 +108,9 @@ while ((Date.now() - start) / 1000 < seconds) {
     await page.waitForTimeout(1100); // Chrome refuses pointer lock for ~1 s after an exit
     await page.click('#slot-load-slot2');
     await page.click('#btn-slot-confirm');
-    await page.waitForFunction(() => ['PLAYING', 'PAUSED'].includes(window.__gf.state()));
+    // Settled: playing, or paused with the pause screen up (pointer lock refused). While the lock
+    // request is pending the state is still PAUSED with the slot list showing.
+    await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || (window.__gf.state() === 'PAUSED' && !document.querySelector('[data-screen="pause"]').hidden));
     const loadedAt = await page.evaluate(() => window.__gf.game().time);
     cycles.push({ wall: Math.round(el), save: result, savedAt, loadedAt, loadMs: Date.now() - tl - 1100 });
     console.log(`[soak] save/load cycle at ${Math.round(el)}s: save=${result} sim ${savedAt} → loaded ${loadedAt} (${Date.now() - tl - 1100} ms)`);

@@ -54,6 +54,14 @@ async function pause(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__gf.state() === 'PAUSED');
 }
 
+/**
+ * After Load: playing, or paused with the pause screen up (pointer lock refused). While the lock
+ * request is pending the state can still read PAUSED with the slot list showing.
+ */
+async function settledAfterLoad(page: Page): Promise<void> {
+  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'FINALE' || (window.__gf.state() === 'PAUSED' && !(document.querySelector('[data-screen="pause"]') as HTMLElement).hidden));
+}
+
 /** Wait until no save write is queued or running. */
 async function savesIdle(page: Page): Promise<void> {
   await page.waitForFunction(() => !(window.__gf as unknown as { saves(): { busy: boolean } }).saves().busy);
@@ -146,7 +154,7 @@ test('save/resume: manual save with an active host event and immune orders in fl
   await expect(page.locator('#slots')).toBeVisible();
   await expect(page.locator('#slot-meta-slot1')).toContainText('Stage 1');
   await page.locator('#slot-load-slot2').click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'PAUSED');
+  await settledAfterLoad(page);
   const loaded = canonical(await game(page));
   expect(loaded).toEqual(saved);
   const p2 = (await page.evaluate(() => window.__gf.player()))!;
@@ -212,7 +220,7 @@ test('autosave every 60 sim s and on menu exit; Continue only with a valid save;
   await page.locator('#btn-load').click();
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.locator('#slot-load-autosave').click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'PAUSED');
+  await settledAfterLoad(page);
   // The second run's menu exit overwrote the autosave at t≈0; slot 1 still holds the first run at t=0.
   expect((await game(page)).time).toBeLessThan(t);
   expect(errors).toEqual([]);
@@ -229,7 +237,7 @@ test('loading from the pause menu right after Esc (pointer lock refused) lands o
   await page.locator('#btn-pause-load').click();
   await page.locator('#slot-load-slot1').click();
   await page.locator('#btn-slot-confirm').click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'PAUSED');
+  await settledAfterLoad(page);
   await expect(page.locator('#slots')).toBeHidden();
   if ((await appState(page)) === 'PAUSED') {
     await expect(page.locator('[data-screen="pause"]')).toBeVisible();
@@ -365,7 +373,7 @@ test('export downloads a JSON save; import rejects invalid files without overwri
   // Load it (confirm: replaces the running session).
   await page.locator('#slot-load-slot3').click();
   await page.locator('#btn-slot-confirm').click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'PAUSED');
+  await settledAfterLoad(page);
   const g = await game(page);
   expect(g.stage).toBe(2);
   expect(g.time).toBe(220);
@@ -458,7 +466,7 @@ test('WebGL context loss: pause, autosave right away, restore/reload prompt; rel
   await expect(page.locator('#continue-info')).toContainText('Autosave');
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.locator('#btn-continue').click();
-  await page.waitForFunction(() => window.__gf.state() === 'PLAYING' || window.__gf.state() === 'PAUSED');
+  await settledAfterLoad(page);
   expect((await game(page)).time).toBe(t);
   expect(errors.filter((e) => !/CONTEXT_LOST_WEBGL|context lost/i.test(e))).toEqual([]);
 });
