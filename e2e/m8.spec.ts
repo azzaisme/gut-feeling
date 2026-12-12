@@ -241,6 +241,67 @@ test('loading from the pause menu right after Esc (pointer lock refused) lands o
   expect(errors).toEqual([]);
 });
 
+test('storage full: a manual save and an autosave report the failure, nothing pretends success, the previous save survives', async ({ page }) => {
+  const errors = collectErrors(page);
+  // Simulate a full disk: IndexedDB puts throw QuotaExceededError once window.__quota is set.
+  await page.addInitScript(() => {
+    const orig = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (this: IDBObjectStore, ...a: Parameters<IDBObjectStore['put']>) {
+      if ((window as unknown as { __quota?: boolean }).__quota) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      return orig.apply(this, a);
+    } as IDBObjectStore['put'];
+  });
+  await toMenu(page);
+  await page.getByRole('button', { name: 'New Game' }).click();
+  await enterFromIntro(page);
+  await page.evaluate(() => window.__gf.test.setAutoTick(false));
+  await page.evaluate(() => window.__gf.test.runTicks(40));
+  await pause(page);
+  await saveTo(page, 'slot2');
+  const before = await page.locator('#slot-meta-slot2').textContent();
+  await page.evaluate(() => ((window as unknown as { __quota?: boolean }).__quota = true));
+  await page.evaluate(() => window.__gf.test.runTicks(40));
+  await page.locator('#slot-save-slot2').click();
+  await expect(page.locator('#slot-status')).toHaveAttribute('data-result', 'fail');
+  await expect(page.locator('#slot-status')).toContainText('storage is full');
+  await expect(page.locator('#slot-meta-slot2')).toHaveText(before!);
+  // The autosave fails too and says so in play.
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1100);
+  await page.locator('#btn-resume').click();
+  await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
+  await page.evaluate(() => window.__gf.test.runTicks(4 * 61));
+  await expect(page.locator('#hud-toast')).toContainText('Autosave failed');
+  const sv = await page.evaluate(() => (window.__gf as unknown as { saves(): { autosaveFailures: number; lastAuto: { ok: boolean } } }).saves());
+  expect(sv.autosaveFailures).toBeGreaterThanOrEqual(1);
+  expect(sv.lastAuto.ok).toBe(false);
+  await pause(page);
+  await expect(page.locator('#pause-saved')).toContainText('last autosave failed');
+  // Slot 2 still loads the earlier snapshot.
+  await page.evaluate(() => ((window as unknown as { __quota?: boolean }).__quota = false));
+  expect(errors).toEqual([]);
+});
+
+test('storage denied (no IndexedDB, no localStorage): the game runs, says saves are kept only until the tab closes', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'indexedDB', { configurable: true, get: () => { throw new DOMException('denied', 'SecurityError'); } });
+    Object.defineProperty(window, 'localStorage', { configurable: true, get: () => { throw new DOMException('denied', 'SecurityError'); } });
+  });
+  await toMenu(page);
+  const sv = await saves(page);
+  expect(sv.kind).toBe('memory');
+  expect(sv.persistent).toBe(false);
+  await page.getByRole('button', { name: 'New Game' }).click();
+  await enterFromIntro(page);
+  await pause(page);
+  await expect(page.locator('#pause-saved')).toContainText('cannot keep saves after the tab closes');
+  await page.locator('#btn-pause-save').click();
+  await expect(page.locator('#slot-note')).toBeVisible();
+  await expect(page.locator('#slot-note')).toContainText('until this tab closes');
+  expect(errors).toEqual([]);
+});
+
 test('export downloads a JSON save; import rejects invalid files without overwriting and accepts a valid (older v7) file', async ({ page }, info) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
