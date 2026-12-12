@@ -422,11 +422,11 @@ export class AudioDirector {
     // Fluid rush always; flora shimmer follows the listener region's recovery; region textures
     // cross-fade by region (menu: the niche bed only).
     const rec = scape.recovery[scape.region] ?? 0;
-    this.fluid?.gain.gain.setTargetAtTime(paused ? 0.25 : 0.42, t, 0.6);
-    this.shimmer?.gain.gain.setTargetAtTime(Math.max(0, (rec - 45) / 55) * (paused ? 0.1 : 0.22), t, 1.2);
+    if (this.fluid) this.ramp(this.fluid.gain.gain, paused ? 0.25 : 0.42, t, 0.6);
+    if (this.shimmer) this.ramp(this.shimmer.gain.gain, Math.round(Math.max(0, (rec - 45) / 55) * (paused ? 0.1 : 0.22) * 100) / 100, t, 1.2);
     for (const [r, v] of this.regionLoops) {
       const on = r === scape.region || (!inWorld && r === 'niche');
-      v.gain.gain.setTargetAtTime(on ? (paused ? 0.15 : 0.34) : 0, t, 0.9);
+      this.ramp(v.gain.gain, on ? (paused ? 0.15 : 0.34) : 0, t, 0.9);
     }
     // Heartbeat-like low rhythm under everything (~62 bpm), quieter when paused.
     if (t + LOOKAHEAD >= this.nextBeat) {
@@ -440,6 +440,15 @@ export class AudioDirector {
       this.cue('plop', { gain: 0.3 + Math.random() * 0.4 });
     }
     this.scheduleMusic(scape, t);
+  }
+
+  /** Last automation target per param: a new ramp is scheduled only when the target changes. */
+  private readonly targets = new WeakMap<AudioParam, number>();
+
+  private ramp(p: AudioParam, value: number, t: number, tc: number): void {
+    if (this.targets.get(p) === value) return;
+    this.targets.set(p, value);
+    p.setTargetAtTime(value, t, tc);
   }
 
   /** A cue at a scheduled audio time (heartbeat), still counted by the limiter. */
@@ -471,10 +480,8 @@ export class AudioDirector {
   private scheduleMusic(scape: Soundscape, t: number): void {
     const input = scape.scene === 'menu' ? { mood: 'menu' as const, stage: 1, finale: 0 } : scape.music;
     this.musicInput = input;
-    if (this.mood !== input.mood) {
-      this.mood = input.mood;
-      this.musicFilter?.frequency.setTargetAtTime(cutoffFor(input), t, 1.5);
-    } else if (input.mood === 'finale') this.musicFilter?.frequency.setTargetAtTime(cutoffFor(input), t, 2);
+    if (this.mood !== input.mood) this.mood = input.mood;
+    if (this.musicFilter) this.ramp(this.musicFilter.frequency, Math.round(cutoffFor(input) / 50) * 50, t, 1.5);
     if (t + LOOKAHEAD < this.nextBar) return;
     const start = Math.max(this.nextBar, t + 0.05);
     const beat = 60 / tempoFor(input);
@@ -551,9 +558,9 @@ export class AudioDirector {
       if (e) {
         keep.add(e.id);
         setPannerPosition(s.panner, e.x, e.y, e.z);
-        s.gain.gain.setTargetAtTime(0.32 * e.level * (occluded(e) ? 0.3 : 1), t, 0.25);
+        this.ramp(s.gain.gain, Math.round(0.32 * e.level * (occluded(e) ? 0.3 : 1) * 100) / 100, t, 0.25);
       } else if (s.id) {
-        s.gain.gain.setTargetAtTime(0, t, 0.2);
+        this.ramp(s.gain.gain, 0, t, 0.2);
         const src = s.src;
         s.src = null;
         s.id = null;
@@ -579,7 +586,7 @@ export class AudioDirector {
       slot.id = e.id;
       slot.family = e.family;
       setPannerPosition(slot.panner, e.x, e.y, e.z);
-      slot.gain.gain.setTargetAtTime(0.32 * e.level * (occluded(e) ? 0.3 : 1), t, 0.4);
+      this.ramp(slot.gain.gain, Math.round(0.32 * e.level * (occluded(e) ? 0.3 : 1) * 100) / 100, t, 0.4);
     }
   }
 

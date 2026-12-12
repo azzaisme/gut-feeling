@@ -375,7 +375,7 @@ export class Screens {
 
     f.append(
       section('Graphics'),
-      row('Quality', quality, 'Low: no bloom, thinner decoration, pixel ratio 1. Simulation is identical on every tier.'),
+      row('Quality', quality, 'Low: thinner decoration, pixel ratio 1. High adds a soft bloom. Simulation is identical on every tier.'),
       row('Resolution scale', range('set-res', 0.5, 1, 0.05, s.resolutionScale, pct, 'resolutionScale')),
       row('Adaptive resolution', check('set-adaptive', s.adaptiveResolution, 'adaptiveResolution'), 'Lowers render scale to hold 30 fps.'),
       row('Fullscreen', fsBtn, 'Browsers only allow fullscreen from a click; Esc leaves it.'),

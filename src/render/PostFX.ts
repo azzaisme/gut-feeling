@@ -1,6 +1,6 @@
 /**
- * Restrained soft bloom for Medium/High (spec §12.3; never on Low — docs/DECISIONS.md performance
- * rule). Cost: the scene renders into one full-size RGBA8 target, then three tiny passes at 1/4
+ * Restrained soft bloom for High only (spec §12.3; never on Low or Medium — docs/DECISIONS.md
+ * performance rule: on Medium it measurably doubled software-rendered frame time, see PERFORMANCE.md). Cost: the scene renders into one full-size RGBA8 target, then three tiny passes at 1/4
  * resolution (bright → blur H → blur V) and one composite to the screen — 4 extra draw calls, no
  * HDR targets, no mip chain.
  *

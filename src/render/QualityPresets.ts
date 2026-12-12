@@ -19,7 +19,8 @@ export interface QualityPreset {
 export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
   low: { level: 'low', label: 'Low', dprCap: 1.0, maxDevicePixels: 1920 * 1080, shadows: false, shadowMapSize: 0, detail: 0.4, bloom: false },
   // Binding decision (M1 brief): no realtime shadows at any tier; contact-shadow decals instead.
-  medium: { level: 'medium', label: 'Medium', dprCap: 1.25, maxDevicePixels: 2560 * 1440, shadows: false, shadowMapSize: 0, detail: 0.7, bloom: true },
+  // M7: bloom is High-only — measured on Medium it doubled software-rendered frame time (PERFORMANCE.md §11).
+  medium: { level: 'medium', label: 'Medium', dprCap: 1.25, maxDevicePixels: 2560 * 1440, shadows: false, shadowMapSize: 0, detail: 0.7, bloom: false },
   high: { level: 'high', label: 'High', dprCap: 1.75, maxDevicePixels: 3840 * 2160, shadows: false, shadowMapSize: 0, detail: 1.0, bloom: true },
 };
 

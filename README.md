@@ -5,26 +5,27 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M6 Full campaign** — the campaign now ends. When Stage 5 completes, the neural
-console in the Waste Outlet (fast travel: *Waste Outlet*) shows a readiness checklist — the Stage 5
-conditions again — and a **Begin** button (confirm twice). Begin saves an immutable pre-test
-checkpoint (world, Biomass/AP, the host's random rhythm) and starts the **final six-minute
-resilience test**: a 30 s forecast, then Dinner (0–1:30, +2.5 food/s per site, mixed), Quiet sleep
-(1:30–3:00, food ×0.35, water ×0.65), a Dry, stressful afternoon (3:00–4:30, water ×0.35, hydration
-−0.15/s, demand ×1.10, pathogens ×1.25) and Return to normal (4:30–6:00, +0.5 water/s for 30 s). The
-host's ordinary events pause; building, inspecting and immune support stay available. The HUD shows
-the timeline, the current goal and the live final-window readiness. At 6:00 the last 30 s are judged:
-average global recovery ≥ 75, a viable fed colony of each guild, every region's pathogen load ≤ 35
-and none below recovery 55. **Pass** → a 33 s tour of *your* network (a nutrient droplet along a real
-membrane into your best colony, a pull-back through recovered tissue, the host silhouette, “Stable.
-The system can take it from here.”, the title with a recovery pulse; Skip/Esc skips; reduced motion
-uses still shots and fades) → results with real stats → **Continue ecosystem** (post-game sandbox:
-seeded host events, optional rotating goals), Main menu or Credits. **Fail** → the specific failed
-metrics → **Retry from checkpoint** (exact restore) or **Return to Building** (keep the world, fix it,
-Begin again), as often as you like. The won ecosystem is kept in this browser: the main menu then
-offers *Continue ecosystem*. `SaveCodec` (strict validation of every field, reference and
-progression flag) underpins the checkpoint; save slots, autosave and import/export are M8. M1–M5
-content is unchanged.
+**Current milestone: M7 Presentation** — the game now sounds and reads like a finished piece.
+**Audio** (all synthesised in code, no sample files): ambient beds (a heartbeat-like low rhythm,
+distant fluid rush, a texture per region, a glassy flora shimmer that grows with recovery), an
+adaptive score that starts as a sparse warm pad and adds bass, arpeggio, bell melody and a high line
+at each recovery milestone, darkens during host events, lifts in recovery, builds tension through
+the final test and resolves warmly in the ending (no failure sting), stage motifs, and soft SFX for
+germination, the first-connection chime, nutrient ticks, bubble plops, membrane stretch, valves,
+beacon charge/dispatch, engulf, healed patches, UI, invalid actions, demolition and the director's
+nonverbal neural chirps. Nearby working machines are spatialised (four pooled emitters, distance and
+wall attenuation); identical voices are capped. The AudioContext starts on your first click; **Mute**
+genuinely silences every bus. **Settings** now cover master/music/effects/neural/ambience volume,
+mute, sensitivity, invert Y, FOV, **remappable keys** (conflicts offer Swap / Cancel; Esc and 1–8 are
+fixed), toggle sprint, reduced motion, camera bob, subtitle size, high-contrast labels,
+colour-blind-safe membrane patterns, UI scale 85–125 %, quality Low/Medium/High, resolution scale,
+adaptive resolution and fullscreen — all stored separately from game saves. **Visuals**: soft bloom
+on Medium/High only, a living pulse across the tissue behind the main menu (where the last glowing
+microbe floats), a pulse from you at every stage gate and the Stage 5 **whole-world neural pulse**
+from the healing arch, healing that spreads outward from thriving colonies, foliage that thickens and
+stands up as regions recover, tissue/machine rim translucency, dashed empty links, structures that
+shrink back into the tissue when dismantled, and an ending camera that stays inside the halls.
+M1–M6 gameplay is unchanged; save slots, autosave and import/export are M8.
 
 ## Requirements
 
@@ -73,6 +74,10 @@ node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=150 --ca
 node scripts/screenshot-m5.mjs     # m5-niche-automation, m5-diagnostics-neural-lines, m5-regulator-inspector, m5-adaptations, m5-map, m5-final-console
 # M6: Stage 1–5 campaign + Stage 6 prep, console Begin, accelerated final test, ending tour, results
 node scripts/screenshot-m6.mjs     # m6-console-readiness, m6-final-test-hud, m6-ending-droplet/pullback/silhouette, m6-results
+# M7: menu, settings (+ key conflict), every region unhealthy/healthy, Stage 5 world pulse, machine states
+node scripts/screenshot-m7.mjs     # [--only=menu,unhealthy,healthy,states] [--quality=medium]
+# M7 perf: same stress scene on Low and Medium (bloom only on Medium/High)
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ low 10 --stress=150 --campaign5 --links=250 --view=distal
 ```
 
 OpenGame quality gate (no login, no deploy):
@@ -117,6 +122,9 @@ opengame check . --build --json
 | Copy a structure’s kind, rotation and settings into the build tool | Middle click |
 | Blueprint (Stage 3): select up to 8 structures, save, stamp | V, click structures, V again; R rotates 90°; left click stamps; right click cancels. Saved blueprints: catalogue (B) → Stamp / Rename / Delete |
 | Pause / release cursor | Esc |
+
+Every key above except Esc and 1–8 can be remapped in **Settings → Keys** (click a key, press the new
+one; if another action uses it you can Swap or Cancel). Settings also offer toggle sprint.
 
 ### How to play Stage 1
 
@@ -213,20 +221,23 @@ src/
                      EventModifiers (derived event effects), Diagnostics (causes, recommendation,
                      bottlenecks), Finale (final test, checkpoint retry, sandbox goals), SaveCodec
                      (serialize / validate / migrate), FixedClock, Random, CommandQueue, types
-  player/            Input, Controller, Interactor (aim), BuildTool, LinkTool
+  player/            Input, Keybinds (remap rules), Controller, Interactor (aim), BuildTool, LinkTool
   world/             CollisionWorld (Octree), NicheLayout (niche collision), WorldLayout (corridors,
                      villus + basin collision), TestArena (controller tests)
-  render/            GameRenderer, QualityPresets, AdaptiveResolution, NicheScene, VillusScene, BasinScene, MachineModels,
+  render/            GameRenderer, QualityPresets, AdaptiveResolution, PostFX (bloom), WorldPulse,
+                     HealSeeds, NicheScene, VillusScene, BasinScene, DistalScene, MachineModels,
                      MachineViews (instanced), MembraneViews (links + packets), ToolViews, Materials,
                      GeometryKit
+  audio/             AudioDirector (Web Audio graph, buses, voices, emitters), Synth (procedural
+                     sounds), Music (adaptive score), VoiceLimiter, AudioObserver (sim → cues)
   ui/                Screens (menu, intro, pause, settings, credits, results, ending), Hud (incl. the
                      final-test timeline), Catalogue, Inspector, StatusText, PerfOverlay, NeuralLog (J),
                      RegionMap (M), Adaptations (N), FinaleConsole (E at the Waste Outlet console)
   testing/           referenceStage1–5.ts, referenceFinale.ts — scripted reference player (real commands)
   tests/             Vitest unit, invariant, reference-run and tick-cost tests
-  (audio/, persistence/ are added by later milestones, spec §15.1)
+  (persistence/ is added by M8, spec §15.1)
 e2e/                 Playwright smoke tests
-scripts/             zip.mjs (itch ZIP), measure-perf.mjs, screenshot-m1/m2/m3.mjs
+scripts/             zip.mjs (itch ZIP), measure-perf.mjs, screenshot-m1…m7.mjs
 public/assets/       bundled local assets (none yet; everything is procedural)
 ```
 
@@ -238,6 +249,6 @@ public/assets/       bundled local assets (none yet; everything is procedural)
   verified. Real-GPU frame rates not yet measured (see `STATUS.md`).
 - No save slots yet (persistence is milestone M8 scope per spec §16). The won ecosystem is kept in this
   browser's local storage (Continue ecosystem on the main menu); a run before the win is not saved.
-- No audio yet (M7).
+- Audio needs one click or key press first (browser autoplay rules); the menu starts silent.
 - Three regions exist (Safe Niche, Villus Forest, Fermentation Basin; Stages 1–3). The basin’s south
   gate opens onto a short sealed tunnel: the distal colon is M4.
