@@ -10,6 +10,7 @@ import { MACHINES } from '../data/machines';
 import { runReferenceCampaign } from '../testing/referenceStage2';
 import { runReferenceCampaign3 } from '../testing/referenceStage3';
 import { runReferenceCampaign4 } from '../testing/referenceStage4';
+import { findSpot, runReferenceCampaign5 } from '../testing/referenceStage5';
 import { DISTAL } from '../data/distal';
 import { REGIONS } from '../data/regions';
 import { seedPatch } from '../sim/Pathogens';
@@ -108,6 +109,17 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       const run = runReferenceCampaign4(s.sim, maxSeconds);
       resync();
       return { time: s.sim.state.time, gate1: run.gate1, gate2: run.gate2, gate3: run.gate3, gate4: run.gate4, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
+    },
+    /** Fast-forward the Stage 1–5 reference factory (real commands + player habits) on this session. */
+    runReferenceCampaign5(maxSeconds = 3600) {
+      const s = need();
+      const run = runReferenceCampaign5(s.sim, maxSeconds);
+      resync();
+      return { time: s.sim.state.time, gate4: run.gate4, gate5: run.gate5, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
+    },
+    /** A legal build spot on a pad nearest a hint point (the test then grows there with real commands). */
+    findSpot(defId: string, padId: string, hx: number, hz: number) {
+      return findSpot(need().sim.state, defId, padId, [hx, hz]);
     },
     /**
      * Perf fixture only (spec §15.4 stress scene: ≥ 12 patches and two immune orders): seed patches

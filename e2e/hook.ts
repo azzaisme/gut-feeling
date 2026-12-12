@@ -40,6 +40,12 @@ export type Game = {
   consumed: { enzyme: number; sugar: number };
   ordersDispatched: number;
   ordersCompleted: number;
+  adaptations: string[];
+  adaptationsOpen: boolean;
+  valves: { id: string; by: string; open: boolean; override: boolean; passing: boolean }[];
+  regulators: { id: string; rules: number; tier: string }[];
+  buffers: Record<string, Record<string, number>>;
+  membraneMeshes: number;
 };
 
 export type Bridge = {
@@ -52,6 +58,8 @@ export type Bridge = {
   runReferenceCampaign(max?: number): { time: number; gate1: number | null; gate2: number | null; log: { label: string; results: string[] }[] };
   runReferenceCampaign3(max?: number): { time: number; gate1: number | null; gate2: number | null; gate3: number | null; log: { label: string; results: string[] }[] };
   runReferenceCampaign4(max?: number): { time: number; gate1: number | null; gate2: number | null; gate3: number | null; gate4: number | null; log: { label: string; results: string[] }[] };
+  runReferenceCampaign5(max?: number): { time: number; gate4: number | null; gate5: number | null; log: { label: string; results: string[] }[] };
+  findSpot(defId: string, padId: string, hx: number, hz: number): [number, number, number] | null;
   pathogenStress(patches?: number): { patches: number; orders: number; results: unknown[] };
   machinesNear(x: number, z: number, r?: number): { id: string; defId: string; x: number; y: number; z: number }[];
   command(c: Record<string, unknown>): { ok: boolean; entity?: string; reason?: string }[];

@@ -296,6 +296,23 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const beads = new InstancedMesh(beadGeo, beadMat, PULSE_BEADS);
   beads.frustumCulled = false;
   group.add(beads);
+  // Final-test neural console (spec §11 Stage 5 payoff): a crown of light over the outlet pedestal
+  // that wakes dimly with the Stage 4 gate and blazes once Stage 5 completes. Additive, one draw,
+  // only while the console is awake.
+  const oc = DISTAL.outlet.center;
+  const crownMat = new MeshBasicMaterial({ color: '#f0d8ff', transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending });
+  const crownGeo = mergeParts([
+    { geometry: new TorusGeometry(0.7, 0.05, 6, 32), color: '#ffffff', position: [0, 1.75, 0], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: new TorusGeometry(0.45, 0.04, 6, 24), color: '#ffffff', position: [0, 2.15, 0], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: new SphereGeometry(0.22, 14, 10), color: '#ffffff', position: [0, 2.55, 0] },
+    { geometry: new CylinderGeometry(0.03, 0.03, 1.2, 6), color: '#ffffff', position: [0, 2.0, 0] },
+  ]);
+  const crown = new Mesh(crownGeo, crownMat);
+  crown.position.set(oc[0] + 5, 0, oc[2] - 2.5);
+  crown.visible = false;
+  crown.name = 'final-console';
+  group.add(crown);
+  disposables.push(crownGeo, crownMat);
   disposables.push(beadGeo, beadMat);
   const _bp = new Vector3();
   const _bo = new Object3D();
@@ -444,6 +461,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   let healTarget = 0;
   let consoleTarget = 0;
   let consoleLevel = 0;
+  let consoleReady = 0;
   let mealTarget = 0.1;
   let mealLevel = 0.1;
   let drainFlow = 0.2;
@@ -463,6 +481,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       const r = state.regions.distal;
       healTarget = Math.max(0, Math.min(1, (r.barrier - 25) / 55)) * Math.max(0.25, 1 - r.pathogen / 100);
       consoleTarget = state.progress.openGates.includes('outlet-console') ? 1 : 0;
+      consoleReady = state.progress.openGates.includes('final-console') ? 1 : 0;
       const ev = state.host.event;
       mealTarget = ev?.phase === 'active' && ev.id !== 'firstMeal' ? 1 : ev?.phase === 'forecast' ? 0.35 : 0.12;
       // Dark particles follow the real relief / drain flow at the Waste Outlet.
@@ -484,6 +503,11 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       heal.visible = h > 0.02;
       sheetMat.emissive.copy(damagedEmissive).lerp(healedEmissive, h);
       consoleLevel += (consoleTarget - consoleLevel) * Math.min(1, dt * 0.6);
+      crown.visible = consoleLevel > 0.02;
+      if (crown.visible) {
+        crownMat.opacity = consoleLevel * (0.25 + 0.6 * consoleReady) * (reducedMotion ? 1 : 0.85 + 0.15 * Math.sin(seconds * 2.2));
+        if (!reducedMotion) crown.rotation.y = seconds * (0.2 + 0.5 * consoleReady);
+      }
       mealLevel += (mealTarget - mealLevel) * Math.min(1, dt * 1.2);
       drainFlow += (drainTarget - drainFlow) * Math.min(1, dt);
       // Neural pulse: beads travel the arch; healthier tissue pulses faster and brighter.
@@ -529,6 +553,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       priming = on;
       group.visible = on || (group.visible && unlocked);
       heal.visible = on || heal.visible;
+      crown.visible = on || crown.visible;
     },
     dispose() {
       for (const d of disposables) d.dispose();

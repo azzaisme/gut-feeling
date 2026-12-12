@@ -27,6 +27,7 @@ import type { WorldState } from '../sim/WorldState';
 import { Catalogue } from '../ui/Catalogue';
 import { Hud } from '../ui/Hud';
 import { Inspector } from '../ui/Inspector';
+import { AdaptationsPanel } from '../ui/Adaptations';
 import { PerfOverlay, type PerfSnapshot } from '../ui/PerfOverlay';
 import { Screens } from '../ui/Screens';
 import { CollisionWorld } from '../world/CollisionWorld';
@@ -101,6 +102,7 @@ export class GameApp {
   /** Beacon selected for map targeting (spec §9.2). */
   private mapBeacon: string | null = null;
   private readonly journal: NeuralLog;
+  private readonly adaptations: AdaptationsPanel;
   private readonly map: RegionMap;
   private menuState: WorldState = createNewGame('menu');
   private readonly collision = new CollisionWorld();
@@ -210,6 +212,10 @@ export class GameApp {
       onSetReserve: (id, reserve) => this.panelCommand({ type: 'SetMachineConfig', id, reserve }),
       onSetSplit: (id, ratio, overflow) => this.panelCommand({ type: 'SetMachineConfig', id, ...(ratio !== undefined ? { ratio } : {}), ...(overflow !== undefined ? { overflow } : {}) }),
       onSetValve: (id, patch) => this.panelCommand({ type: 'SetMachineConfig', id, ...patch }),
+      onSetFill: (id, fillBelow) => this.panelCommand({ type: 'SetMachineConfig', id, fillBelow }),
+      onSetRule: (id, rule, ruleId) => this.panelCommand({ type: 'SetRegulatorRule', id, rule, ...(ruleId ? { ruleId } : {}) }),
+      onRemoveRule: (id, ruleId) => this.panelCommand({ type: 'RemoveRegulatorRule', id, ruleId }),
+      onResumeValve: (id) => this.panelCommand({ type: 'ResumeValveControl', id }),
       onSendOrder: (beacon, patch) => {
         this.panelCommand({ type: 'SendImmuneOrder', beacon, patch });
       },
@@ -237,6 +243,19 @@ export class GameApp {
       onClose: () => this.closePanel(),
     });
     this.journal = new NeuralLog(uiLayer, { onClose: () => this.closePanel() });
+    this.adaptations = new AdaptationsPanel(uiLayer, {
+      onPurchase: (id) => {
+        this.panelCommand({ type: 'PurchaseAdaptation', id });
+        const s = this.session?.sim.state;
+        if (s) this.adaptations.render(s);
+      },
+      onReset: () => {
+        this.panelCommand({ type: 'ResetAdaptations' });
+        const s = this.session?.sim.state;
+        if (s) this.adaptations.render(s);
+      },
+      onClose: () => this.closePanel(),
+    });
     this.map = new RegionMap(uiLayer, {
       onClose: () => this.closePanel(),
       onTarget: (beacon, patch) => {
@@ -265,6 +284,10 @@ export class GameApp {
       onWaypoint: (p, label) => {
         const g = this.session?.gameplay;
         if (!g) return;
+        if (!p) {
+          g.setWaypoint(null);
+          return;
+        }
         g.setWaypoint(p);
         this.hud.showToast(`Waypoint: ${label}`, false, this.elapsed);
         this.closePanel();
@@ -493,6 +516,7 @@ export class GameApp {
       openInspector: (id) => this.openPanel('inspector', id),
       openJournal: () => this.openPanel('journal'),
       openMap: (beacon?: string) => this.openPanel('map', beacon),
+      openAdaptations: () => this.openPanel('adaptations'),
     });
     gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     this.session = { sim, controller, gameplay };
@@ -526,13 +550,14 @@ export class GameApp {
     this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
   }
 
-  private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map', id?: string): void {
+  private openPanel(kind: 'catalogue' | 'inspector' | 'journal' | 'map' | 'adaptations', id?: string): void {
     this.mapBeacon = kind === 'map' ? (id ?? this.session?.gameplay.nearestBeacon() ?? null) : this.mapBeacon;
     const s = this.session;
     if (!s || !CONTROL_STATES.has(this.sm.state)) return;
     this.go('PANEL');
     if (kind === 'catalogue') this.catalogue.open(s.sim.state.stage, s.sim.state.biomass, s.sim.state.blueprints);
     else if (kind === 'journal') this.journal.open(s.sim.state);
+    else if (kind === 'adaptations') this.adaptations.open(s.sim.state);
     else if (kind === 'map') {
       const f = s.controller.getFeet(new Vector3());
       this.map.open(s.sim.state, [f.x, f.z], s.controller.yaw, this.mapBeacon);
@@ -553,6 +578,7 @@ export class GameApp {
     this.inspector.close();
     this.journal.close();
     this.map.close();
+    this.adaptations.close();
     if (this.sm.state === 'PANEL') void this.enterWorld();
   }
 
@@ -607,10 +633,15 @@ export class GameApp {
         this.inspector.close();
         this.journal.close();
         this.map.close();
+        this.adaptations.close();
         this.go('PAUSED');
         return;
       }
-      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen))) {
+      if (!typing && this.map.isOpen && this.map.handleKey(e.code)) {
+        e.preventDefault();
+        return;
+      }
+      if (!typing && ((e.code === 'KeyB' && this.catalogue.isOpen) || (e.code === 'KeyE' && this.inspector.isOpen) || (e.code === 'KeyJ' && this.journal.isOpen) || (e.code === 'KeyM' && this.map.isOpen) || (e.code === 'KeyN' && this.adaptations.isOpen))) {
         e.preventDefault();
         this.closePanel();
       }
@@ -992,6 +1023,12 @@ export class GameApp {
           blueprints: s.blueprints.map((b) => ({ id: b.id, name: b.name, machines: b.machines.length, links: b.links.length })),
           nicheVisible: this.world?.region.visible ?? false,
           slots: this.session?.gameplay.slots.slice() ?? [],
+          adaptations: s.adaptations.slice(),
+          adaptationsOpen: this.adaptations.isOpen,
+          valves: Object.values(s.machines).filter((m) => m.control).map((m) => ({ id: m.id, by: m.control!.by, open: m.control!.open, override: m.control!.override, passing: m.passing })),
+          regulators: Object.values(s.machines).filter((m) => m.regulator).map((m) => ({ id: m.id, rules: m.regulator!.rules.length, tier: m.regulator!.tier })),
+          buffers: Object.fromEntries(Object.values(s.machines).filter((m) => !m.fixed).map((m) => [m.id, { ...m.buffers }])),
+          membraneMeshes: this.membraneViews?.drawnMeshes ?? 0,
         };
       },
       player: () => {

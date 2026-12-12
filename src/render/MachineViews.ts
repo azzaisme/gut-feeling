@@ -33,6 +33,7 @@ import { portResource, portWorld } from '../sim/Pools';
 import type { MachineState, Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
+import { effectiveValve } from '../sim/Automation';
 import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
 import { machineBodyMaterial, machineSacMaterial, type SharedUniforms } from './Materials';
 
@@ -429,9 +430,66 @@ export class MachineViews {
         }
         if (c.feed > 0 && c.vitality >= 45 && !c.dormant) this.harvestSources.push({ x: m.position[0], y: m.position[1] + 0.8, z: m.position[2], rate: c.feed * Math.min(1, c.population / 65) });
       }
+      // Reserve vault: liquid column proportional to actual storage, plus a pale band at the
+      // emergency-reserve level (spec §12.2 "clear fill marks, reserve level band").
+      if (def.id === 'reserveVault' && fills + 2 <= MAX_PER_MODEL && m.maturation > 0) {
+        const cap = (def.pools[0]?.capacity ?? 100) * (m.capScale ?? 1);
+        const f = Math.max(0, Math.min(1, (m.buffers.store ?? 0) / cap));
+        const col = m.settings.resource ? RESOURCES[m.settings.resource].color : '#ffffff';
+        if (f > 0.002) {
+          _m.compose(_p.set(m.position[0], m.position[1] + 0.35 + 0.95 * f, m.position[2]), _q.identity(), _s.set(1.05, 0.95 * f + 0.02, 1.05));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set(col));
+          this.fill.anim.setXYZW(fills, phase, 0.6, m.maturation, 0);
+          fills++;
+        }
+        if (m.settings.reserve > 0) {
+          const rf = Math.min(1, m.settings.reserve / cap);
+          _m.compose(_p.set(m.position[0], m.position[1] + 0.35 + 1.9 * rf, m.position[2]), _q.identity(), _s.set(1.36, 0.025, 1.36));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set('#fff4e0'));
+          this.fill.anim.setXYZW(fills, phase, 1, m.maturation, 0);
+          fills++;
+        }
+      }
+      // Nutrient mixer: three pale-rainbow orbs orbit the core while it blends (spec §12.2).
+      if (def.id === 'nutrientMixer' && m.maturation > 0) {
+        const spin = state.time * (0.4 + 1.4 * m.activity) + phase;
+        for (let k = 0; k < 3 && fills < MAX_PER_MODEL; k++) {
+          const a = spin + k * 2.0944;
+          _m.compose(_p.set(m.position[0] + Math.cos(a) * 0.75, m.position[1] + 1.45 + 0.12 * Math.sin(a * 2), m.position[2] + Math.sin(a) * 0.75), _q.identity(), _s.setScalar(0.16 + 0.1 * m.activity));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.setHSL(((state.time * 0.05 + k / 3) % 1 + 1) % 1, 0.55, 0.82));
+          this.fill.anim.setXYZW(fills, phase + k, m.activity, m.maturation, 0);
+          fills++;
+        }
+      }
+      // Regulators: a directional light signal leans toward each controlled valve, gold when it
+      // holds it open, red when closed; the adaptive crown's indicator shows the preset in use.
+      if (def.regulator && m.regulator && m.maturation > 0) {
+        for (const v of Object.values(state.machines)) {
+          if (v.control?.by !== m.id || fills >= MAX_PER_MODEL) continue;
+          _dir.set(v.position[0] - m.position[0], 0, v.position[2] - m.position[2]);
+          if (_dir.lengthSq() > 1e-6) _dir.normalize();
+          const reach = 0.45 + 0.25 * ((state.time * 1.5 + phase) % 1);
+          _m.compose(_p.set(m.position[0] + _dir.x * reach, m.position[1] + 1.25, m.position[2] + _dir.z * reach), _q.identity(), _s.setScalar(0.11));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set(v.control.override ? '#9a8aa8' : v.control.open ? '#ffd27a' : '#ff6a5a'));
+          this.fill.anim.setXYZW(fills, phase, 1, m.maturation, 0);
+          fills++;
+        }
+        if (def.regulator.adaptive && fills < MAX_PER_MODEL) {
+          const t = m.regulator.tier;
+          _m.compose(_p.set(m.position[0], m.position[1] + 2.55, m.position[2]), _q.identity(), _s.setScalar(0.2));
+          this.fill.mesh.setMatrixAt(fills, _m);
+          this.fill.mesh.setColorAt(fills, _c.set(t === 'normal' ? '#9fe8ff' : t === 'emergency' ? '#ff6a5a' : '#ffd27a'));
+          this.fill.anim.setXYZW(fills, phase, 1, m.maturation, 0);
+          fills++;
+        }
+      }
       // Vacuole fill proportional to actual storage.
-      if (def.reserve && fills < MAX_PER_MODEL) {
-        const cap = def.pools.find((p) => p.id === def.reserve!.pool)?.capacity ?? 1;
+      if (def.reserve && def.id !== 'reserveVault' && fills < MAX_PER_MODEL) {
+        const cap = (def.pools.find((p) => p.id === def.reserve!.pool)?.capacity ?? 1) * (m.capScale ?? 1);
         const f = Math.max(0, Math.min(1, (m.buffers[def.reserve.pool] ?? 0) / cap));
         if (f > 0.002) {
           _p.set(m.position[0], m.position[1] + 0.3 + 0.78 * f, m.position[2]);
@@ -460,7 +518,7 @@ export class MachineViews {
       // Valve / vent aperture: the sphincter ring opens with the actual openness (spec §12.2):
       // a closed valve or sealed vent pinches shut; an open valve dilates with its rate cap.
       if ((def.valve || def.sealable) && apertures < MAX_PER_MODEL && m.maturation > 0) {
-        const open = def.valve ? (m.passing ? 0.35 + 0.65 * Math.min(1, m.settings.rateCap / def.valve.maxRate) : 0.12) : m.settings.open ? 1 : 0.15;
+        const open = def.valve ? (m.passing ? 0.35 + 0.65 * Math.min(1, effectiveValve(m).rateCap / def.valve.maxRate) : 0.12) : m.settings.open ? 1 : 0.15;
         const y = def.valve ? 0.5 : 2.45;
         _q.setFromAxisAngle(_up, m.yaw);
         const tilt = def.valve ? _dir.set(1, 0, 0) : null;

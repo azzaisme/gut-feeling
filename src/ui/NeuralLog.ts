@@ -1,7 +1,7 @@
 /**
  * Neural log (J, spec §13.1): current and previous forecasts, objective history, actionable
- * warnings and recent director lines. Read-only view of canonical state; grows in later milestones
- * (lore snippets, tutorial reminders).
+ * warnings, tutorial reminders, recent director lines and lore snippets unlocked by progress.
+ * Read-only view of canonical state.
  */
 import { EVENTS } from '../data/events';
 import { STAGE_GATES, conditionTarget } from '../data/objectives';
@@ -9,6 +9,9 @@ import { REGIONS } from '../data/regions';
 import { conditionValue, currentGuideStep, gateFor, guideStepDef } from '../sim/Progression';
 import { statusSentence } from './StatusText';
 import { MACHINES } from '../data/machines';
+import { LORE } from '../data/lore';
+import { GUIDE_STEPS } from '../data/objectives';
+import { finaleReadiness } from '../sim/Progression';
 import type { WorldState } from '../sim/WorldState';
 import { button, el } from './dom';
 
@@ -86,6 +89,20 @@ export class NeuralLog {
     const step = guideStepDef(currentGuideStep(s as WorldState));
     ol.append(el('li', {}, `Next: ${step.text}. ${step.hint}`));
     parts.push(ol);
+    // Final-test readiness (Stage 6): the console's checklist, live.
+    if (s.progress.openGates.includes('final-console')) {
+      const rl = el('ul', { class: 'log-list', id: 'log-readiness' });
+      for (const r of finaleReadiness(s as WorldState)) rl.append(el('li', { class: r.ok ? 'ok' : 'warn' }, `${r.ok ? '✓' : '✗'} ${r.label}: ${r.value.toFixed(0)} (${r.target})`));
+      parts.push(el('h4', {}, 'Final-test readiness (console in the Waste Outlet)'), rl);
+    }
+    // Tutorial reminders: steps already passed, for players who skipped a hint.
+    const idx = GUIDE_STEPS.findIndex((g) => g.id === step.id);
+    const past = GUIDE_STEPS.slice(Math.max(0, idx - 4), idx);
+    if (past.length) {
+      const tl = el('ul', { class: 'log-list', id: 'log-reminders' });
+      for (const g of past) tl.append(el('li', {}, `${g.text} — ${g.hint}`));
+      parts.push(el('h4', {}, 'Tutorial reminders'), tl);
+    }
     // Actionable warnings: what is stuck right now, by region (starvation first, then blocked).
     const warnings: string[] = [];
     for (const m of Object.values(s.machines)) {
@@ -110,6 +127,10 @@ export class NeuralLog {
     const dl = el('ul', { class: 'log-list', id: 'log-signals' });
     for (const m of [...s.director.messages].reverse()) dl.append(el('li', {}, `${clock(m.time)} “${m.text}”`));
     parts.push(dl);
+    // Lore snippets unlocked so far (fictional; not medical advice).
+    const lore = el('div', { id: 'log-lore' });
+    for (const l of LORE.filter((x) => x.stage <= s.stage)) lore.append(el('details', { class: 'log-lore' }, el('summary', {}, l.title), el('p', {}, l.text)));
+    parts.push(el('h3', {}, 'Memories'), lore, el('p', { class: 'fineprint' }, 'A stylised fictional digestive ecosystem; not medical advice.'));
     this.body.replaceChildren(...parts);
   }
 }

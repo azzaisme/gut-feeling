@@ -74,6 +74,7 @@ export interface GameplayDeps {
   openInspector(id: string): void;
   openJournal(): void;
   openMap(beacon?: string): void;
+  openAdaptations(): void;
 }
 
 const _eye = new Vector3();
@@ -96,6 +97,11 @@ const COMMAND_LABEL: Record<string, string> = {
   CancelStamp: 'Stamp cancelled — Biomass refunded',
   RenameBlueprint: 'Blueprint renamed',
   DeleteBlueprint: 'Blueprint deleted',
+  SetRegulatorRule: 'Rule taught — the regulator watches it once a second',
+  RemoveRegulatorRule: 'Rule removed — the valve returns to its manual setting',
+  ResumeValveControl: 'Regulator control resumed',
+  PurchaseAdaptation: 'Adapted',
+  ResetAdaptations: 'Adaptations reset — every AP refunded',
 };
 
 export class Gameplay {
@@ -373,6 +379,10 @@ export class Gameplay {
     if (input.wasPressed('link')) this.setMode(this.mode === 'link' ? 'none' : 'link');
     if (input.wasPressed('demolish')) this.setMode(this.mode === 'demolish' ? 'none' : 'demolish');
     if (input.wasPressed('rotate') && this.mode === 'build') this.build.rotate();
+    if (input.wasPressed('rotate') && this.mode === 'link' && s.stage >= 5) {
+      this.link.reinforced = !this.link.reinforced;
+      this.d.hud.showToast(this.link.reinforced ? 'Reinforced membranes: 3/s, +1 Biomass per 5 m' : 'Plain membranes', false, seconds);
+    }
     if (input.wasPressed('undo')) this.command({ type: 'Undo' });
     if (input.wasPressed('catalogue')) {
       this.d.openCatalogue();
@@ -384,6 +394,10 @@ export class Gameplay {
     }
     if (input.wasPressed('map')) {
       this.d.openMap();
+      return;
+    }
+    if (input.wasPressed('adaptations')) {
+      this.d.openAdaptations();
       return;
     }
     if (input.wasPressed('emergency') && s.immune.offer) this.command({ type: 'AcceptEmergencyDispatch' });
@@ -756,7 +770,7 @@ export class Gameplay {
         this.mode === 'build'
           ? `Grow: ${MACHINES[this.build.defId ?? '']?.name ?? ''}${this.copied && this.copied.defId === this.build.defId ? ' (copied settings)' : ''}`
           : this.mode === 'link'
-            ? 'Link tool (F)'
+            ? `Link tool (F)${s.stage >= 5 ? (this.link.reinforced ? ' · reinforced 3/s (R)' : ' · R: reinforce') : ''}`
             : this.mode === 'demolish'
               ? 'Remove tool (X)'
               : this.mode === 'blueprint'
@@ -774,8 +788,19 @@ export class Gameplay {
           this.diagTimer = 0;
           const region = s.regions[this.playerRegion].unlocked ? this.playerRegion : 'niche';
           this.d.hud.setDiagnostics(diagnoseRegion(s, region), topBottlenecks(s));
+          // Dotted neural lines regulator → valve, only in diagnostics (spec §10).
+          const segs: [Vec3, Vec3][] = [];
+          for (const v of Object.values(s.machines)) {
+            const r = v.control ? s.machines[v.control.by] : undefined;
+            if (!r) continue;
+            segs.push([[r.position[0], r.position[1] + 1.4, r.position[2]], [v.position[0], v.position[1] + 0.9, v.position[2]]]);
+          }
+          this.d.tools.showNeuralLines(segs);
         }
-      } else this.d.hud.setDiagnostics(null);
+      } else {
+        this.d.hud.setDiagnostics(null);
+        this.d.tools.showNeuralLines(null);
+      }
       this.d.hud.setPinned(this.pinned ? compactSummary(s, this.pinned) : null);
       if (this.pinned && !s.machines[this.pinned]) this.pinned = null;
     }

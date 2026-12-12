@@ -1,6 +1,7 @@
 /**
  * Membrane links (spec §5, §12.2): organic spline tubes with visible inner flow, merged into one
- * geometry that is rebuilt only when the link set changes. Packets (0–8 per link) are derived from
+ * geometry per region (M5: region-culled and frustum-culled; only a region whose link set changed
+ * is rebuilt; tube segments scale with length; reinforced links are thicker and brighter). Packets (0–8 per link) are derived from
  * the real transferred rate, not one per unit; an empty link shows no packets. A new player-made
  * link sends one bright pulse source → destination.
  */
@@ -64,14 +65,27 @@ interface LinkVisual {
   region: string;
 }
 
+/** Tube segments along a link: ~1 per 0.8 m, 8–24 (short links need far fewer vertices). */
+export function tubeSegments(length: number): number {
+  return Math.max(8, Math.min(SAMPLES, Math.ceil(length / 0.8)));
+}
+
+interface RegionMesh {
+  mesh: Mesh;
+  signature: string;
+  visuals: LinkVisual[];
+}
+
 export class MembraneViews {
+  /** Placeholder mesh used only for the warm-up compile. */
   private mesh: Mesh;
+  /** One merged membrane mesh per region (spec §15.4 region culling, cached link meshes). */
+  private readonly regionMeshes = new Map<string, RegionMesh>();
   private readonly material: MeshStandardMaterial;
   private readonly packets: InstancedMesh;
   private readonly pulseMesh: Mesh;
   private readonly pulseMat: MeshBasicMaterial;
   private visuals: LinkVisual[] = [];
-  private signature = '';
   private knownLinks = new Set<string>();
   private pulses: { samples: Float32Array; t: number }[] = [];
   private readonly matrixArray: Float32Array;
@@ -102,6 +116,7 @@ export class MembraneViews {
     this.mesh.name = 'membranes';
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
+    this.mesh.visible = false;
     scene.add(this.mesh);
 
     const pg = new IcosahedronGeometry(0.075, 1);
@@ -122,6 +137,8 @@ export class MembraneViews {
 
   primeForWarmup(on: boolean): void {
     this.packets.count = on ? 1 : 0;
+    // The placeholder exists only so the membrane program compiles in the boot warm-up.
+    this.mesh.visible = on;
     this.pulseMesh.visible = on;
     if (on && this.mesh.geometry.getAttribute('position') === undefined) {
       // A tiny placeholder tube so the membrane program compiles during warm-up.
@@ -133,7 +150,15 @@ export class MembraneViews {
   /** Region culling: only links in drawn regions get packets (re-colours packet slots). */
   setVisibleRegions(regions: ReadonlySet<string>): void {
     this.visibleRegions = regions;
+    for (const [r, rm] of this.regionMeshes) rm.mesh.visible = regions.has(r) && rm.visuals.length > 0;
     if (this.lastState) this.recolourPackets();
+  }
+
+  /** Membrane meshes drawn now (diagnostics / perf reports). */
+  get drawnMeshes(): number {
+    let n = 0;
+    for (const rm of this.regionMeshes.values()) if (rm.mesh.visible) n++;
+    return n;
   }
 
   private shown(vis: LinkVisual): boolean {
@@ -167,17 +192,19 @@ export class MembraneViews {
     out.sort((a, b) => a.d - b.d);
   }
 
-  private buildGeometry(items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region?: string }[]): BufferGeometry {
+  private buildGeometry(items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region?: string; reinforced?: boolean }[], out: LinkVisual[] = []): BufferGeometry {
     const geos: BufferGeometry[] = [];
-    this.visuals = [];
+    out.length = 0;
     let vStart = 0;
     for (const it of items) {
       const curve = membraneCurve(it.route);
-      const tube = new TubeGeometry(curve, SAMPLES, 0.085, 6, false).toNonIndexed();
+      const len0 = curve.getLength();
+      // Reinforced membranes (3/s) are thicker with a pale banded sheen; plain ones stay slim.
+      const tube = new TubeGeometry(curve, tubeSegments(len0), it.reinforced ? 0.13 : 0.085, it.reinforced ? 7 : 6, false).toNonIndexed();
       const uvSrc = tube.getAttribute('uv');
       for (const name of Object.keys(tube.attributes)) if (name !== 'position' && name !== 'normal') tube.deleteAttribute(name);
       const count = tube.getAttribute('position').count;
-      const col = new Color(RESOURCES[it.resource].color).lerp(new Color('#ffe9e0'), 0.25);
+      const col = new Color(RESOURCES[it.resource].color).lerp(new Color('#ffe9e0'), it.reinforced ? 0.45 : 0.25);
       const colors = new Float32Array(count * 3);
       const us = new Float32Array(count);
       const flows = new Float32Array(count);
@@ -200,7 +227,7 @@ export class MembraneViews {
         samples[k * 3 + 1] = p.y;
         samples[k * 3 + 2] = p.z;
       }
-      this.visuals.push({ id: it.id, samples, length: len, color: new Color(RESOURCES[it.resource].color), vStart, vCount: count, flow: it.flow, phase: (vStart % 97) / 97, region: it.region ?? '' });
+      out.push({ id: it.id, samples, length: len, color: new Color(RESOURCES[it.resource].color), vStart, vCount: count, flow: it.flow, phase: (vStart % 97) / 97, region: it.region ?? '' });
       vStart += count;
     }
     const merged = geos.length ? mergeGeometries(geos, false) : new BufferGeometry();
@@ -208,49 +235,81 @@ export class MembraneViews {
     return merged ?? new BufferGeometry();
   }
 
-  /** Rebuild tubes when links change; otherwise only refresh per-link flow (4 Hz). */
-  sync(state: Readonly<WorldState>): void {
-    const links = Object.values(state.links);
-    let sig = '';
-    for (const l of links) sig += `${l.id}:${l.source}:${l.target}|`;
-    for (const l of links) {
-      const a = state.machines[l.source];
-      const b = state.machines[l.target];
-      if (a && b) sig += `${a.position.join(',')}${b.position.join(',')}`;
+  private regionMesh(region: string): RegionMesh {
+    let rm = this.regionMeshes.get(region);
+    if (!rm) {
+      const mesh = new Mesh(new BufferGeometry(), this.material);
+      mesh.name = `membranes-${region}`;
+      mesh.renderOrder = 3;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      rm = { mesh, signature: '', visuals: [] };
+      this.regionMeshes.set(region, rm);
     }
-    if (sig !== this.signature) {
-      this.signature = sig;
-      const items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region: string }[] = [];
+    return rm;
+  }
+
+  /** Rebuild a region's tubes when its links change; otherwise only refresh per-link flow (4 Hz). */
+  sync(state: Readonly<WorldState>): void {
+    const byRegion = new Map<string, LinkState[]>();
+    for (const l of Object.values(state.links)) {
+      const a = state.machines[l.source];
+      if (!a) continue;
+      let list = byRegion.get(a.region);
+      if (!list) byRegion.set(a.region, (list = []));
+      list.push(l);
+    }
+    for (const r of this.regionMeshes.keys()) if (!byRegion.has(r)) byRegion.set(r, []);
+    let rebuilt = false;
+    for (const [region, links] of byRegion) {
+      let sig = '';
+      for (const l of links) {
+        const a = state.machines[l.source];
+        const b = state.machines[l.target];
+        sig += `${l.id}:${l.reinforced ? 'R' : ''}${a ? a.position.join(',') : ''}${b ? b.position.join(',') : ''}|`;
+      }
+      const rm = this.regionMesh(region);
+      if (sig === rm.signature) continue;
+      rm.signature = sig;
+      rebuilt = true;
+      const items: { id: string; route: Vec3[]; resource: LinkState['resource']; flow: number; region: string; reinforced: boolean }[] = [];
       for (const l of links) {
         const a = state.machines[l.source];
         const b = state.machines[l.target];
         if (!a || !b) continue;
-        items.push({ id: l.id, route: linkRoute(a, l.sourcePort, b, l.targetPort, l.waypoints), resource: l.resource, flow: l.flow, region: a.region });
+        items.push({ id: l.id, route: linkRoute(a, l.sourcePort, b, l.targetPort, l.waypoints), resource: l.resource, flow: l.flow, region, reinforced: l.reinforced });
         if (!this.firstSync && !this.knownLinks.has(l.id) && !l.gifted) this.pendingPulse.add(l.id);
       }
-      this.knownLinks = new Set(links.map((l) => l.id));
-      this.mesh.geometry.dispose();
-      this.mesh.geometry = this.buildGeometry(items);
-      for (const vis of this.visuals) {
-        if (this.pendingPulse.has(vis.id)) this.pulses.push({ samples: vis.samples, t: 0 });
-      }
+      rm.mesh.geometry.dispose();
+      rm.mesh.geometry = this.buildGeometry(items, rm.visuals);
+      // Bounds for frustum culling of the whole region's membranes.
+      rm.mesh.geometry.computeBoundingSphere();
+      rm.mesh.visible = rm.visuals.length > 0 && (!this.visibleRegions || this.visibleRegions.has(region));
+      for (const vis of rm.visuals) if (this.pendingPulse.has(vis.id)) this.pulses.push({ samples: vis.samples, t: 0 });
+    }
+    if (rebuilt) {
+      this.visuals = [];
+      for (const rm of this.regionMeshes.values()) this.visuals.push(...rm.visuals);
+      this.knownLinks = new Set(Object.keys(state.links));
       this.pendingPulse.clear();
     }
     this.firstSync = false;
-    // Flow refresh.
-    const flowAttr = this.mesh.geometry.getAttribute('aFlow') as BufferAttribute | undefined;
-    let dirty = false;
-    for (const vis of this.visuals) {
-      const l = state.links[vis.id];
-      const f = l ? l.flow : 0;
-      if (Math.abs(f - vis.flow) > 0.02 && flowAttr) {
-        const v = Math.min(1, f / 2);
-        for (let i = vis.vStart; i < vis.vStart + vis.vCount; i++) flowAttr.setX(i, v);
-        dirty = true;
+    // Flow refresh (per region geometry).
+    for (const rm of this.regionMeshes.values()) {
+      const flowAttr = rm.mesh.geometry.getAttribute('aFlow') as BufferAttribute | undefined;
+      let dirty = false;
+      for (const vis of rm.visuals) {
+        const l = state.links[vis.id];
+        const f = l ? l.flow : 0;
+        if (Math.abs(f - vis.flow) > 0.02 && flowAttr) {
+          const v = Math.min(1, f / 2);
+          for (let i = vis.vStart; i < vis.vStart + vis.vCount; i++) flowAttr.setX(i, v);
+          dirty = true;
+        }
+        vis.flow = f;
       }
-      vis.flow = f;
+      if (dirty && flowAttr) flowAttr.needsUpdate = true;
     }
-    if (dirty && flowAttr) flowAttr.needsUpdate = true;
     this.lastState = state;
     this.recolourPackets();
   }
@@ -270,7 +329,7 @@ export class MembraneViews {
   /** Reset for a new session (no pulses for the starting network). */
   reset(): void {
     this.firstSync = true;
-    this.signature = '';
+    for (const rm of this.regionMeshes.values()) rm.signature = '\u0000';
     this.knownLinks.clear();
     this.pulses = [];
   }
@@ -322,6 +381,11 @@ export class MembraneViews {
   }
 
   dispose(): void {
+    for (const rm of this.regionMeshes.values()) {
+      rm.mesh.geometry.dispose();
+      this.scene.remove(rm.mesh);
+    }
+    this.regionMeshes.clear();
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.packets.geometry.dispose();

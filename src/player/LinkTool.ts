@@ -6,7 +6,8 @@
 import { MACHINES, linkCost } from '../data/machines';
 import { RESOURCES } from '../data/resources';
 import { getDef, portDef, portResource, portWorld } from '../sim/Pools';
-import { linkRoute, routeLength, validateLink } from '../sim/Placement';
+import { linkRoute, maxLinkLength, routeLength, validateLink } from '../sim/Placement';
+import { LINK_RULES } from '../data/machines';
 import type { Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import type { Aim } from './Interactor';
@@ -16,7 +17,7 @@ export interface LinkPreview {
   ok: boolean;
   text: string;
   /** Command ready to enqueue when ok and aimed at an input. */
-  command: { source: string; sourcePort: string; target: string; targetPort: string } | null;
+  command: { source: string; sourcePort: string; target: string; targetPort: string; reinforced?: boolean } | null;
 }
 
 export function portLabel(state: Readonly<WorldState>, machineId: string, portId: string): string {
@@ -33,6 +34,8 @@ export function portLabel(state: Readonly<WorldState>, machineId: string, portId
 
 export class LinkTool {
   source: { machineId: string; portId: string } | null = null;
+  /** Grow a reinforced membrane (Stage 5: 3/s, +1 Biomass per 5 m). Toggled with R while linking. */
+  reinforced = false;
 
   /** Try to start from an aimed port; returns a reason when it cannot. */
   pick(state: Readonly<WorldState>, aim: Aim): string | null {
@@ -60,12 +63,13 @@ export class LinkTool {
     if (!sp) return null;
     const start = portWorld(sm, sp);
     if (aim.kind === 'port' && aim.direction === 'in') {
-      const v = validateLink(state as WorldState, src.machineId, src.portId, aim.machineId, aim.portId, []);
+      const reinforced = this.reinforced && state.stage >= LINK_RULES.reinforcedStage;
+      const v = validateLink(state as WorldState, src.machineId, src.portId, aim.machineId, aim.portId, [], reinforced);
       const dm = state.machines[aim.machineId];
       const route = dm ? linkRoute(sm, src.portId, dm, aim.portId, []) : [start, aim.point];
       if (v.ok) {
         const r = RESOURCES[v.resource];
-        return { route, ok: true, text: `Link ${r.icon} ${r.label} · ${v.length.toFixed(1)} m · ${v.cost} Biomass`, command: { source: src.machineId, sourcePort: src.portId, target: aim.machineId, targetPort: aim.portId } };
+        return { route, ok: true, text: `${reinforced ? 'Reinforced link (3/s)' : 'Link'} ${r.icon} ${r.label} · ${v.length.toFixed(1)} m · ${v.cost} Biomass${state.stage >= LINK_RULES.reinforcedStage ? ` · R: ${reinforced ? 'plain' : 'reinforce'}` : ''}`, command: { source: src.machineId, sourcePort: src.portId, target: aim.machineId, targetPort: aim.portId, ...(reinforced ? { reinforced: true } : {}) } };
       }
       return { route, ok: false, text: v.reason, command: null };
     }
@@ -74,7 +78,9 @@ export class LinkTool {
     const len = routeLength(route);
     const res = portResource(sm, sp);
     const label = res ? RESOURCES[res].label : 'resource';
-    return { route, ok: len <= 18, text: len > 18 ? `Too long: ${len.toFixed(1)} m > 18 m — add a relay` : `Carrying ${label} · ~${len.toFixed(1)} m · ~${linkCost(len)} Biomass — click an input`, command: null };
+    const max = maxLinkLength(state);
+    const reinforced = this.reinforced && state.stage >= LINK_RULES.reinforcedStage;
+    return { route, ok: len <= max, text: len > max ? `Too long: ${len.toFixed(1)} m > ${max} m — add a relay` : `Carrying ${label}${reinforced ? ' (reinforced, 3/s)' : ''} · ~${len.toFixed(1)} m · ~${linkCost(len, reinforced)} Biomass — click an input`, command: null };
   }
 }
 

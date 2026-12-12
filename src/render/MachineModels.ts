@@ -471,12 +471,84 @@ function mucusSocket(): MachineModel {
   };
 }
 
+/** Reserve vault: large multi-lobed bladder with fill marks; live fill + reserve band in MachineViews. */
+function reserveVault(): MachineModel {
+  const lobes: Part[] = [];
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2 + 0.4;
+    lobes.push({ geometry: wobble(lathe([[0.62, 0], [0.7, 0.25], [0.5, 0.55], [0.0, 0.6]], 16), 0.03, 3, i), color: '#c98a7e', color2: '#9c5e62', position: [Math.cos(a) * 0.95, 0.05, Math.sin(a) * 0.95] });
+  }
+  const marks: Part[] = [0.25, 0.5, 0.75].map((f): Part => ({ geometry: new TorusGeometry(1.32, 0.035, 4, 32), color: '#ffe3c4', glow: 0.55, position: [0, 0.35 + 1.9 * f, 0], rotation: [Math.PI / 2, 0, 0] }));
+  return {
+    body: mergeParts([
+      rootPad(1.55),
+      ...lobes,
+      { geometry: lathe([[1.1, 0], [1.2, 0.2], [0.9, 0.45], [0.6, 0.5]], 24), color: '#d98576', color2: '#b55c5e' },
+      ...marks,
+      { geometry: new TorusGeometry(0.42, 0.07, 6, 20), color: '#ffd8b8', glow: 0.7, position: [0, 2.45, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([
+      { geometry: new SphereGeometry(1.3, 28, 20), color: '#ffe6d8', glow: 0.12, position: [0, 1.3, 0], scale: [1, 0.95, 1] },
+      { geometry: new SphereGeometry(0.7, 18, 12), color: '#ffe6d8', glow: 0.12, position: [0.95, 0.75, 0.55] },
+      { geometry: new SphereGeometry(0.7, 18, 12), color: '#ffe6d8', glow: 0.12, position: [-0.95, 0.75, 0.55] },
+    ]),
+  };
+}
+
+/** Nutrient mixer: interleaved lobes around a churning core; pale-rainbow orbs orbit while it works (MachineViews). */
+function nutrientMixer(): MachineModel {
+  const lobes: Part[] = [];
+  const tints = ['#ffb52e', '#ff4fa8', '#6fd36a', '#4fd8ff'];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    lobes.push({ geometry: wobble(new SphereGeometry(0.62, 16, 12), 0.04, 3, i), color: '#d7958a', color2: tints[i]!, glow: 0.15, position: [Math.cos(a) * 0.85, 0.85, Math.sin(a) * 0.85], scale: [0.85, 1.25, 0.85], rotation: [0, -a, 0.35] });
+  }
+  return {
+    body: mergeParts([
+      rootPad(1.5),
+      ...lobes,
+      { geometry: wobble(lathe([[0.55, 0], [0.6, 0.5], [0.45, 1.4], [0.25, 1.9], [0.32, 2.05]], 18), 0.03, 3), color: '#e7a59a', color2: '#b8707a' },
+      { geometry: new TorusGeometry(0.4, 0.07, 6, 22), color: '#f3e9ff', glow: 0.9, position: [0, 2.05, 0], rotation: [Math.PI / 2, 0, 0] },
+    ]),
+    sac: mergeParts([{ geometry: new SphereGeometry(0.6, 18, 12), color: '#f6eeff', glow: 0.45, position: [0, 1.65, 0], scale: [1, 0.8, 1] }]),
+  };
+}
+
+/** Regulator: a small synapse cluster; its directional light signal is a live orb (MachineViews). */
+function regulator(): MachineModel {
+  const parts: Part[] = [rootPad(0.75, '#8a6a8a')];
+  parts.push({ geometry: wobble(lathe([[0.32, 0], [0.26, 0.4], [0.16, 0.9], [0.22, 1.05]], 14), 0.03, 3), color: '#c8a8d8', color2: '#8a6aa8', glow: 0.25 });
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    parts.push({ geometry: new CapsuleGeometry(0.04, 0.55, 2, 5), color: '#e0c8ff', glow: 0.5, position: [Math.cos(a) * 0.28, 1.15, Math.sin(a) * 0.28], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
+    parts.push({ geometry: new SphereGeometry(0.09, 8, 6), color: '#f4e8ff', glow: 0.9, position: [Math.cos(a) * 0.55, 1.38, Math.sin(a) * 0.55] });
+  }
+  return { body: mergeParts(parts), sac: mergeParts([{ geometry: new SphereGeometry(0.3, 14, 10), color: '#efe0ff', glow: 0.5, position: [0, 1.15, 0] }]) };
+}
+
+/** Adaptive regulator: a larger branching synapse crown; the forecast indicator is live (MachineViews). */
+function adaptiveRegulator(): MachineModel {
+  const parts: Part[] = [rootPad(1.0, '#7a5a86')];
+  parts.push({ geometry: wobble(lathe([[0.45, 0], [0.36, 0.5], [0.22, 1.3], [0.3, 1.6]], 16), 0.03, 3), color: '#c0a0e0', color2: '#7a5aa8', glow: 0.25 });
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2;
+    parts.push({ geometry: new CapsuleGeometry(0.05, 0.85, 2, 5), color: '#e4d0ff', glow: 0.5, position: [Math.cos(a) * 0.4, 1.85, Math.sin(a) * 0.4], rotation: [Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9] });
+    for (const k of [-0.35, 0.35]) parts.push({ geometry: new CapsuleGeometry(0.03, 0.35, 2, 4), color: '#f0e4ff', glow: 0.6, position: [Math.cos(a + k * 0.4) * 0.78, 2.25, Math.sin(a + k * 0.4) * 0.78], rotation: [Math.sin(a + k) * 1.2, 0, -Math.cos(a + k) * 1.2] });
+    parts.push({ geometry: new SphereGeometry(0.08, 8, 6), color: '#ffffff', glow: 1, position: [Math.cos(a) * 0.86, 2.4, Math.sin(a) * 0.86] });
+  }
+  return { body: mergeParts(parts), sac: mergeParts([{ geometry: new SphereGeometry(0.42, 16, 10), color: '#efe0ff', glow: 0.5, position: [0, 1.75, 0], scale: [1, 0.8, 1] }]) };
+}
+
 /** Aperture ring for valves and vents: scaled per instance by actual openness (spec §12.2). */
 export function apertureGeometry(): BufferGeometry {
   return mergeParts([{ geometry: new TorusGeometry(0.3, 0.09, 8, 20), color: '#ffffff', glow: 0.7 }]);
 }
 
 export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
+  reserveVault,
+  nutrientMixer,
+  regulator,
+  adaptiveRegulator,
   mucusGland,
   defensiveColony,
   immuneBeacon,

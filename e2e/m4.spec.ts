@@ -130,7 +130,7 @@ test('Stage 4 completes from gameplay predicates: the distal factory charges the
   for (const l of run.log) for (const r of l.results) expect(r, l.label).not.toMatch(/REJECTED/);
   expect(run.gate3).not.toBeNull();
   expect(run.gate4).not.toBeNull();
-  expect(run.gate4!).toBeGreaterThanOrEqual(22 * 60);
+  expect(run.gate4!).toBeGreaterThanOrEqual(20 * 60); // M5 balance fix: the untended distal colon plateaus instead of collapsing
   expect(run.gate4!).toBeLessThanOrEqual(34 * 60);
   const g = await game(page);
   expect(g.gates).toEqual([1, 2, 3, 4]);
@@ -145,7 +145,7 @@ test('Stage 4 completes from gameplay predicates: the distal factory charges the
     expect(g.regions[r]!.P).toBeLessThanOrEqual(25);
   }
   await page.evaluate(() => window.__gf.test.runTicks(4));
-  await expect(page.locator('.obj-title')).toContainText('Stage 4 complete');
+  await expect(page.locator('.obj-title')).toContainText('Stage 5 — Symbiosis') // M5: after Stage 4 the panel shows the Stage 5 gate;
   // The mucus film and a defensive colony's halo are drawn in the distal colon.
   await page.evaluate(() => {
     window.__gf.test.teleport(125, 0, 58, 0);

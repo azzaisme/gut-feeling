@@ -19,6 +19,10 @@ import { defenceOn } from '../sim/Pathogens';
 
 export const PATCH_KIND_NAME: Record<string, string> = { opportunist: 'Opportunist blob', filament: 'Invasive filaments', biofilm: 'Resilient biofilm island' };
 import { statusClass, statusSentence } from './StatusText';
+import { REGULATOR_PRESETS, presetById } from '../data/automation';
+import { FORECAST_TIERS, TIER_LABEL, regulatorPreview, type RuleInput } from '../sim/Automation';
+import { poolDef } from '../sim/Pools';
+import type { RuleTier } from '../sim/types';
 import { button, el } from './dom';
 
 const GUILD_NAME: Record<string, string> = { generalist: 'Generalist', fibre: 'Fibre', protein: 'Protein', defensive: 'Defensive' };
@@ -31,6 +35,12 @@ export interface InspectorCallbacks {
   /** Valve / vent configuration (open, rate cap, priority, threshold mode). */
   onSetValve?(id: string, patch: { open?: boolean; rateCap?: number; priority?: 'normal' | 'high'; mode?: 'manual' | 'above' | 'below'; threshold?: number }): void;
   onCancelStamp?(stamp: string): void;
+  /** Priority fill threshold of a vault (or a vacuole with Symbiotic reserve). */
+  onSetFill?(id: string, fillBelow: number): void;
+  /** Regulator programme (spec §10): add/replace a rule, remove a rule, resume a valve. */
+  onSetRule?(regId: string, rule: RuleInput, ruleId?: string): void;
+  onRemoveRule?(regId: string, ruleId: string): void;
+  onResumeValve?(valveId: string): void;
   /** Immune beacon: send an order at a patch (validated by the sim before any charge is debited). */
   onSendOrder?(beaconId: string, patchId: string): void;
   /** Immune beacon: pick the target on the map instead. */
@@ -53,6 +63,9 @@ export class Inspector {
     return this.cb;
   }
   declare beaconSection: (s: Readonly<WorldState>, id: string) => HTMLElement[];
+  declare regulatorSection: (s: Readonly<WorldState>, id: string) => HTMLElement[];
+  /** Draft of the rule form (kept across re-renders while the inspector stays on one regulator). */
+  draft: { regId: string; preset: string; watch: string; valve: string; threshold: number; compare: 'below' | 'above'; action: 'open' | 'close' | 'rate'; rate: number; tier: RuleTier; name: string } | null = null;
 
   constructor(parent: HTMLElement, private readonly cb: InspectorCallbacks) {
     this.title = el('h2', {});
@@ -100,9 +113,10 @@ export class Inspector {
       const r = poolResource(m, p);
       const amt = m.buffers[p.id] ?? 0;
       const label = r ? `${RESOURCES[r].icon} ${RESOURCES[r].label}` : 'unset';
-      const fill = el('span', { class: 'bar-fill', style: `width:${Math.round((amt / p.capacity) * 100)}%;background:${r ? RESOURCES[r].color : '#888'}` });
+      const cap = p.capacity * (m.capScale ?? 1);
+      const fill = el('span', { class: 'bar-fill', style: `width:${Math.round((amt / cap) * 100)}%;background:${r ? RESOURCES[r].color : '#888'}` });
       const extra = m.food[p.id] && amt > 0 ? ` (sugar ${m.food[p.id]!.sugar.toFixed(1)} · amino ${m.food[p.id]!.amino.toFixed(1)} · lipid ${m.food[p.id]!.lipid.toFixed(1)} · fibre ${m.food[p.id]!.fibre.toFixed(1)})` : '';
-      bars.append(el('div', { class: 'insp-pool' }, el('span', { class: 'insp-pool-label' }, label), el('span', { class: 'bar' }, fill), el('span', { class: 'insp-pool-val' }, `${amt.toFixed(1)} / ${p.capacity}${extra}`)));
+      bars.append(el('div', { class: 'insp-pool' }, el('span', { class: 'insp-pool-label' }, label), el('span', { class: 'bar' }, fill), el('span', { class: 'insp-pool-val' }, `${amt.toFixed(1)} / ${Math.round(cap)}${extra}`)));
     }
     parts.push(bars);
     if (m.colony) {
@@ -122,7 +136,7 @@ export class Inspector {
       const dir = l.source === m.id ? '→' : '←';
       const otherName = other ? MACHINES[other.defId]!.name : '?';
       const rm = button(l.gifted ? 'Remove' : `Remove (+${l.paidCost} ❀)`, () => this.cb.onRemoveLink(l.id), { class: 'btn btn-mini' });
-      ll.append(el('li', {}, `${dir} ${otherName} · ${RESOURCES[l.resource].icon} ${RESOURCES[l.resource].label} · ${l.flow.toFixed(2)}/s of ${l.maxRate}/s · ${l.length.toFixed(1)} m `, rm));
+      ll.append(el('li', {}, `${dir} ${otherName} · ${RESOURCES[l.resource].icon} ${RESOURCES[l.resource].label} · ${l.flow.toFixed(2)}/s of ${l.maxRate}/s${l.reinforced ? ' (reinforced)' : ''} · ${l.length.toFixed(1)} m `, rm));
     }
     if (links.length) parts.push(el('h3', {}, 'Links'), ll);
     else if (def.ports.length) parts.push(el('p', { class: 'fineprint' }, 'No links yet. Press F and click an output, then an input.'));
@@ -143,7 +157,15 @@ export class Inspector {
       const out = el('output', {}, String(m.settings.reserve));
       input.addEventListener('input', () => (out.textContent = input.value));
       input.addEventListener('change', () => this.cb.onSetReserve(m.id, Number(input.value)));
-      parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Reserve'), el('span', { class: 'range' }, input, out), el('small', {}, 'Units kept back from the output link for later (e.g. after a meal).')));
+      parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Reserve'), el('span', { class: 'range' }, input, out), el('small', {}, def.reserveOut ? 'Emergency reserve: kept back from Out; Emergency out can still draw it.' : 'Units kept back from the output link for later (e.g. after a meal).')));
+      const fillOk = def.fill === 'always' || (def.fill === 'adaptation' && s.adaptations.includes('symbioticReserve'));
+      if (fillOk) {
+        const fi = el('input', { type: 'range', min: 0, max: def.reserve.max, step: 1, value: m.settings.fillBelow, id: 'insp-fill' });
+        const fo = el('output', {}, m.settings.fillBelow > 0 ? String(m.settings.fillBelow) : 'off');
+        fi.addEventListener('input', () => (fo.textContent = Number(fi.value) > 0 ? fi.value : 'off'));
+        fi.addEventListener('change', () => this.cb.onSetFill?.(m.id, Number(fi.value)));
+        parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Priority fill'), el('span', { class: 'range' }, fi, fo), el('small', {}, 'While it holds less than this, its input is fed before anything else on the same source.')));
+      }
     }
     if (def.split?.adjustable) {
       const pct = Math.round(m.settings.ratio * 100);
@@ -163,6 +185,15 @@ export class Inspector {
       box.addEventListener('change', () => this.cb.onSetValve?.(m.id, { open: box.checked }));
       parts.push(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Outlet open'), box, el('small', {}, 'Unticked = sealed: no gas is vented and the region loses the vent’s passive relief (0.15 pressure/s).')));
     }
+    if (def.valve && m.control) {
+      const ctl = m.control;
+      const reg = s.machines[ctl.by];
+      const regName = reg ? `${MACHINES[reg.defId]!.name} ${reg.id}` : ctl.by;
+      parts.push(el('p', { class: 'insp-control', id: 'insp-control' }, ctl.override ? `⚡ Manual override — ${regName} is waiting. ` : `⚡ Controlled by ${regName}: ${ctl.open ? (ctl.rate !== null ? `open, limited to ${ctl.rate.toFixed(1)}/s` : 'open') : 'closed'}. `, el('small', {}, ctl.reason)));
+      if (ctl.override) parts.push(button('Resume regulator control', () => this.cb.onResumeValve?.(m.id), { class: 'btn', id: 'btn-insp-resume' }));
+      else parts.push(el('p', { class: 'fineprint' }, 'Changing Open, Rate cap or Mode below takes it over by hand (manual override) until you resume.'));
+    }
+    if (def.regulator && m.regulator) parts.push(...this.regulatorSection(s, m.id));
     if (def.valve) {
       const v = def.valve;
       const open = el('input', { type: 'checkbox', id: 'insp-valve-open' });
@@ -256,6 +287,103 @@ Inspector.prototype.beaconSection = function (this: Inspector, s: Readonly<World
   return out;
 };
 
+/** Regulator programme: preview of each rule's evaluation, rule list and a preset-driven rule form. */
+Inspector.prototype.regulatorSection = function (this: Inspector, s: Readonly<WorldState>, id: string): HTMLElement[] {
+  const m = s.machines[id]!;
+  const rdef = MACHINES[m.defId]!.regulator!;
+  const rs = m.regulator!;
+  const out: HTMLElement[] = [];
+  out.push(el('h3', {}, 'Programme'));
+  const prev = el('ul', { class: 'log-list', id: 'insp-reg-preview' });
+  for (const line of regulatorPreview(s as WorldState, id)) prev.append(el('li', {}, line));
+  out.push(prev);
+  const rules = el('ul', { class: 'insp-links', id: 'insp-rules' });
+  for (const r of rs.rules) {
+    rules.append(el('li', { 'data-rule': r.id }, `${r.tier !== 'normal' ? `[${TIER_LABEL[r.tier]}] ` : ''}${r.name} · ${r.compare} ${r.threshold} (±${r.hysteresis}) → ${r.action === 'rate' ? `rate ${r.rate.toFixed(1)}/s` : r.action} ${r.valve} `, button('Remove', () => this.cbRef.onRemoveRule?.(id, r.id), { class: 'btn btn-mini' })));
+  }
+  if (rs.rules.length) out.push(rules);
+  // Buffers and valves in this region the rule can use.
+  const buffers: { key: string; label: string }[] = [];
+  const valves: { id: string; label: string }[] = [];
+  for (const x of Object.values(s.machines)) {
+    if (x.region !== m.region) continue;
+    const xd = MACHINES[x.defId]!;
+    if (xd.valve) {
+      const owner = Object.values(s.machines).find((r) => r.id !== id && r.regulator?.rules.some((q) => q.valve === x.id));
+      if (!owner) valves.push({ id: x.id, label: `${xd.name} ${x.id}${x.settings.resource ? ` (${RESOURCES[x.settings.resource].label})` : ''}` });
+    }
+    for (const p of xd.pools) {
+      const r = poolResource(x, poolDef(xd, p.id));
+      if (!r) continue;
+      buffers.push({ key: `${x.id}|${p.id}`, label: `${xd.name} ${x.id} · ${RESOURCES[r].label} (${(x.buffers[p.id] ?? 0).toFixed(0)})` });
+    }
+  }
+  const storageFirst = (a: { key: string }) => (MACHINES[s.machines[a.key.split('|')[0]!]!.defId]!.storage ? 0 : 1);
+  buffers.sort((a, b) => storageFirst(a) - storageFirst(b));
+  const presets = REGULATOR_PRESETS.filter((p) => rdef.adaptive || !p.adaptiveOnly);
+  if (!this.draft || this.draft.regId !== id) {
+    const p0 = presets[0]!;
+    this.draft = { regId: id, preset: p0.id, watch: buffers[0]?.key ?? '', valve: valves[0]?.id ?? '', threshold: p0.rules[0]!.threshold, compare: p0.rules[0]!.compare, action: p0.rules[0]!.action, rate: p0.rules[0]!.rate ?? 1, tier: p0.rules[0]!.tier, name: p0.rules[0]!.name };
+  }
+  const d = this.draft;
+  const form = el('div', { class: 'insp-rule-form', id: 'insp-rule-form' });
+  form.append(el('h3', {}, rs.rules.length ? 'Add a rule' : 'Teach a valve: pick a preset'));
+  const sel = (idAttr: string, label: string, opts: { value: string; label: string }[], value: string, onChange: (v: string) => void, hint?: string) => {
+    const x = el('select', { id: idAttr, 'aria-label': label });
+    for (const o of opts) {
+      const op = el('option', { value: o.value }, o.label);
+      if (o.value === value) op.selected = true;
+      x.append(op);
+    }
+    x.addEventListener('change', () => onChange(x.value));
+    return el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, label), x, ...(hint ? [el('small', {}, hint)] : []));
+  };
+  const preset = presetById(d.preset);
+  form.append(sel('insp-rule-preset', 'Preset', presets.map((p) => ({ value: p.id, label: p.name })), d.preset, (v) => {
+    const p = presetById(v)!;
+    const r0 = p.rules[0]!;
+    Object.assign(d, { preset: v, threshold: r0.threshold, compare: r0.compare, action: r0.action, rate: r0.rate ?? 1, tier: r0.tier, name: r0.name });
+    this.render(s);
+  }, preset?.description));
+  form.append(sel('insp-rule-watch', 'Watch', buffers.map((b) => ({ value: b.key, label: b.label })), d.watch, (v) => (d.watch = v), preset ? `Usually ${preset.watchHint}.` : undefined));
+  form.append(sel('insp-rule-valve', 'Valve', valves.map((v) => ({ value: v.id, label: v.label })), d.valve, (v) => (d.valve = v), valves.length ? (preset ? `Usually ${preset.valveHint}.` : undefined) : 'Grow a routing valve in this region first.'));
+  form.append(sel('insp-rule-compare', 'When', [{ value: 'above', label: 'above' }, { value: 'below', label: 'below' }], d.compare, (v) => (d.compare = v as 'above' | 'below')));
+  const th = el('input', { type: 'number', min: 0, max: 200, step: 1, value: d.threshold, id: 'insp-rule-threshold' });
+  th.addEventListener('change', () => (d.threshold = Number(th.value)));
+  form.append(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Threshold'), th, el('small', {}, `Hysteresis ${5} units: it lets go only ${5} past the threshold.`)));
+  form.append(sel('insp-rule-action', 'Then', [{ value: 'open', label: 'open the valve' }, { value: 'close', label: 'close the valve' }, { value: 'rate', label: 'set its rate' }], d.action, (v) => {
+    d.action = v as 'open' | 'close' | 'rate';
+    this.render(s);
+  }, 'Otherwise it does the opposite (a set rate returns to the valve’s own cap).'));
+  if (d.action === 'rate') {
+    const rt = el('input', { type: 'number', min: 0, max: 2, step: 0.1, value: d.rate, id: 'insp-rule-rate' });
+    rt.addEventListener('change', () => (d.rate = Number(rt.value)));
+    form.append(el('label', { class: 'setting' }, el('span', { class: 'setting-label' }, 'Rate /s'), rt));
+  }
+  if (rdef.adaptive) {
+    const tiers: RuleTier[] = ['normal', 'emergency', ...FORECAST_TIERS];
+    form.append(sel('insp-rule-tier', 'Preset slot', tiers.map((t) => ({ value: t, label: TIER_LABEL[t] })), d.tier, (v) => (d.tier = v as RuleTier), 'Precedence: manual override > emergency > forecast > normal.'));
+  }
+  const addRule = (tier: RuleTier, name: string, compare: 'below' | 'above', threshold: number, action: 'open' | 'close' | 'rate', rate: number) => {
+    const [machine, pool] = d.watch.split('|');
+    if (!machine || !pool || !d.valve) return;
+    this.cbRef.onSetRule?.(id, { name, watch: { machine, pool }, valve: d.valve, compare, threshold, action, rate, tier });
+  };
+  form.append(
+    el(
+      'div',
+      { class: 'menu-row' },
+      button('Add rule', () => addRule(d.tier, d.name, d.compare, d.threshold, d.action, d.rate), { class: 'btn btn-primary', id: 'btn-insp-add-rule' }),
+      ...(preset && preset.rules.length > 1 ? [button(`Add whole preset (${preset.rules.length} rules)`, () => {
+        for (const r of preset.rules) addRule(r.tier, r.name, r.compare, r.threshold, r.action, r.rate ?? 1);
+      }, { class: 'btn' })] : []),
+    ),
+  );
+  form.append(el('p', { class: 'fineprint' }, `Signals only — a regulator never moves or makes resources. Same region only, up to ${rdef.maxValves} valves, one regulator per valve. Checked once a second; a valve changes at most every 3 s. Tab shows the dotted neural lines.`));
+  out.push(form);
+  return out;
+};
+
 /** One-line compact summary for the pinned inspector. */
 export function compactSummary(s: Readonly<WorldState>, id: string): string | null {
   const m = s.machines[id];
@@ -263,7 +391,7 @@ export function compactSummary(s: Readonly<WorldState>, id: string): string | nu
   const def = MACHINES[m.defId]!;
   const pools = def.pools.map((p) => {
     const r = poolResource(m, p);
-    return `${r ? RESOURCES[r].icon : '·'}${(m.buffers[p.id] ?? 0).toFixed(0)}/${p.capacity}`;
+    return `${r ? RESOURCES[r].icon : '·'}${(m.buffers[p.id] ?? 0).toFixed(0)}/${Math.round(p.capacity * (m.capScale ?? 1))}`;
   });
   const col = m.colony ? ` · vit ${m.colony.vitality.toFixed(0)} pop ${m.colony.population.toFixed(0)}` : '';
   return `📌 ${def.name}: ${statusSentence(m)}${col}\n${pools.join('  ')}`;

@@ -10,6 +10,8 @@ import {
   Color,
   Line,
   LineBasicMaterial,
+  LineDashedMaterial,
+  LineSegments,
   Mesh,
   MeshBasicMaterial,
   TorusGeometry,
@@ -46,6 +48,14 @@ export class ToolViews {
   private readonly ghostPoolMat: MeshBasicMaterial;
   private readonly marks: Mesh[] = [];
   private readonly markMat: MeshBasicMaterial;
+  /**
+   * Regulator → valve control links (spec §10): a thin dotted neural line, shown only with the Tab
+   * diagnostics overlay. One LineSegments draw with a fixed capacity; no per-frame allocation.
+   */
+  private readonly neural: LineSegments;
+  private readonly neuralMat: LineDashedMaterial;
+  private neuralKey = '';
+  static readonly NEURAL_MAX = 64;
 
   constructor(private readonly scene: Scene) {
     this.ghostMat = new MeshBasicMaterial({ color: VALID, transparent: true, opacity: 0.4, depthWrite: false });
@@ -75,6 +85,16 @@ export class ToolViews {
     scene.add(this.ghost, this.outline, this.preview, this.ring, this.beacon, this.target);
     this.ghostPoolMat = new MeshBasicMaterial({ color: VALID, transparent: true, opacity: 0.35, depthWrite: false });
     this.markMat = new MeshBasicMaterial({ color: '#9fe8ff', transparent: true, opacity: 0.8, depthWrite: false, blending: AdditiveBlending });
+    this.neuralMat = new LineDashedMaterial({ color: '#e8c8ff', dashSize: 0.35, gapSize: 0.3, transparent: true, opacity: 0.85, depthWrite: false });
+    const ng = new BufferGeometry();
+    ng.setAttribute('position', new BufferAttribute(new Float32Array(ToolViews.NEURAL_MAX * 2 * 3), 3));
+    ng.setAttribute('lineDistance', new BufferAttribute(new Float32Array(ToolViews.NEURAL_MAX * 2), 1));
+    ng.setDrawRange(0, 0);
+    this.neural = new LineSegments(ng, this.neuralMat);
+    this.neural.frustumCulled = false;
+    this.neural.visible = false;
+    this.neural.renderOrder = 7;
+    scene.add(this.neural);
     const markGeo = new TorusGeometry(1, 0.05, 6, 32);
     for (let i = 0; i < 8; i++) {
       const g = new Mesh(new BufferGeometry(), this.ghostPoolMat);
@@ -136,6 +156,32 @@ export class ToolViews {
     }
   }
 
+  /** Dotted regulator → valve lines (diagnostics only). `null` hides them. */
+  showNeuralLines(segments: readonly (readonly [Vec3, Vec3])[] | null): void {
+    if (!segments || segments.length === 0) {
+      this.neural.visible = false;
+      this.neuralKey = '';
+      return;
+    }
+    const n = Math.min(segments.length, ToolViews.NEURAL_MAX);
+    const key = segments.slice(0, n).map(([a, b]) => `${a[0]},${a[2]},${b[0]},${b[2]}`).join(';');
+    this.neural.visible = true;
+    if (key === this.neuralKey) return;
+    this.neuralKey = key;
+    const pos = this.neural.geometry.getAttribute('position') as BufferAttribute;
+    const dist = this.neural.geometry.getAttribute('lineDistance') as BufferAttribute;
+    for (let i = 0; i < n; i++) {
+      const [a, b] = segments[i]!;
+      pos.setXYZ(i * 2, a[0], a[1], a[2]);
+      pos.setXYZ(i * 2 + 1, b[0], b[1], b[2]);
+      dist.setX(i * 2, 0);
+      dist.setX(i * 2 + 1, Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]));
+    }
+    pos.needsUpdate = true;
+    dist.needsUpdate = true;
+    this.neural.geometry.setDrawRange(0, n * 2);
+  }
+
   /** Make every tool object drawable for the warm-up compile. */
   primeForWarmup(on: boolean): void {
     if (on) this.showGhost('relay', [0, -50, 0], 0, true);
@@ -148,6 +194,7 @@ export class ToolViews {
     this.target.visible = on;
     if (on) this.showPreview([[0, -50, 0], [1, -50, 0]], true);
     else this.hidePreview();
+    this.showNeuralLines(on ? [[[0, -50, 0], [1, -50, 0]]] : null);
   }
 
   showGhost(defId: string, pos: Vec3, yaw: number, valid: boolean): void {
@@ -233,6 +280,7 @@ export class ToolViews {
     this.target.visible = false;
     this.hideGhosts();
     this.showMarks([], 0);
+    this.showNeuralLines(null);
   }
 
   dispose(): void {
@@ -246,7 +294,9 @@ export class ToolViews {
     this.ring.geometry.dispose();
     this.beacon.geometry.dispose();
     this.target.geometry.dispose();
-    for (const m of [this.ghostMat, this.outlineMat, this.previewMat, this.ringMat, this.beaconMat, this.targetMat]) m.dispose();
+    for (const m of [this.ghostMat, this.outlineMat, this.previewMat, this.ringMat, this.beaconMat, this.targetMat, this.neuralMat]) m.dispose();
+    this.neural.geometry.dispose();
+    this.scene.remove(this.neural);
     this.scene.remove(this.ghost, this.outline, this.preview, this.ring, this.beacon, this.target);
   }
 }
