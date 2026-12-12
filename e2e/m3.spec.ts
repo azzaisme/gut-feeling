@@ -208,7 +208,9 @@ test('fermentation basin: walk in after Stage 2, grow a fermenter chain, vent it
   // Map: basin row, bubble pools and the bottleneck list.
   await page.keyboard.press('KeyM');
   await expect(page.locator('#map-table')).toContainText('Fermentation Basin');
-  await expect(page.locator('#region-map svg [data-pocket]')).toHaveCount(3);
+  // Basin bubble pools (3), plus the distal pool once Stage 3 has opened the distal colon (M4).
+  const distalOpen = (await game(page)).unlocked.includes('distal');
+  await expect(page.locator('#region-map svg [data-pocket]')).toHaveCount(distalOpen ? 4 : 3);
   await expect(page.locator('#map-bottlenecks')).toContainText('Fermenter');
   await page.keyboard.press('KeyM');
   await resume(page);
@@ -231,6 +233,7 @@ test('Stage 3 completes from gameplay predicates (35 SCFA, basin pressure < 60 h
   expect(g.openGates).toContain('basin-south');
   expect(g.director).toEqual(expect.arrayContaining(['basinArrival', 'fermenterLeaking', 'stage3Complete']));
   await page.evaluate(() => window.__gf.test.runTicks(8));
-  await expect(page.locator('.obj-title')).toContainText('Stage 3 complete ✓');
+  // After Stage 3 the objective panel shows the Stage 4 gate (M4).
+  await expect(page.locator('.obj-title')).toContainText('Stage 4 — Intestinal engineering');
   expect(errors).toEqual([]);
 });

@@ -17,8 +17,11 @@ const headed = process.argv.includes('--headed');
 const stressArg = process.argv.find((a) => a.startsWith('--stress'));
 const stress = stressArg ? Number(stressArg.split('=')[1] ?? 40) : 0;
 const seconds = Number(secondsArg);
-const campaign3 = process.argv.includes('--campaign3');
+const campaign4 = process.argv.includes('--campaign4');
+const campaign3 = campaign4 || process.argv.includes('--campaign3');
 const campaign = campaign3 || process.argv.includes('--campaign');
+const patchArg = process.argv.find((a) => a.startsWith('--patches='));
+const stressPatches = patchArg ? Number(patchArg.split('=')[1]) : 12;
 const viewArg = process.argv.find((a) => a.startsWith('--view='));
 const view = viewArg ? viewArg.split('=')[1] : 'villus';
 const url = `${base}?debug&quality=${quality}&adaptive=0`;
@@ -38,13 +41,22 @@ await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
 let stressInfo = null;
 if (stress > 0) {
   // Real gameplay first (reference factory), then the stress layout on every pad.
-  if (campaign3) await page.evaluate(() => window.__gf.test.runReferenceCampaign3(1500));
+  if (campaign4) await page.evaluate(() => window.__gf.test.runReferenceCampaign4(2400));
+  else if (campaign3) await page.evaluate(() => window.__gf.test.runReferenceCampaign3(1500));
   else if (campaign) await page.evaluate(() => window.__gf.test.runReferenceCampaign(900));
   else await page.evaluate(() => window.__gf.test.runReferenceStage1(400));
   stressInfo = await page.evaluate((n) => window.__gf.test.stress(n), stress);
   await page.evaluate(() => window.__gf.test.runTicks(40));
   await page.evaluate((v) => {
-    if (v === 'corridor') {
+    if (v === 'distal') {
+      // The distal factory on the west pad, the healing arch behind it (basin culled).
+      window.__gf.test.teleport(128.5, 0, 46);
+      window.__gf.test.lookAt(110, 0.5, 62);
+    } else if (v === 'distal-gate') {
+      // In the basin looking south down the corridor into the distal colon: both regions are drawn.
+      window.__gf.test.teleport(125, 0, 14);
+      window.__gf.test.lookAt(125, 2, 50);
+    } else if (v === 'corridor') {
       // In the niche looking east through the outlet: both regions are drawn.
       window.__gf.test.teleport(6, 0, 2);
       window.__gf.test.lookAt(40, 2, 0);
@@ -65,6 +77,11 @@ if (stress > 0) {
     }
   }, campaign ? view : 'niche');
   await page.waitForTimeout(3000); // warm-up, standing still over the factory
+  // M4 stress scene (spec §15.4): ≥ 12 pathogen patches and two immune orders under way.
+  if (campaign4) {
+    stressInfo.pathogens = await page.evaluate((n) => window.__gf.test.pathogenStress(n), stressPatches);
+    await page.waitForTimeout(1500);
+  }
 } else {
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(3000); // warm-up
@@ -117,7 +134,10 @@ const out = {
   machinesByRegion: game?.structures ? game.structures.reduce((acc, m) => ((acc[m.region] = (acc[m.region] ?? 0) + 1), acc), {}) : null,
   links: game ? game.links.length : null,
   view: campaign ? view : 'niche',
-  regionsDrawn: game ? { niche: game.nicheVisible, villus: game.villusVisible, basin: game.basinVisible } : null,
+  regionsDrawn: game ? { niche: game.nicheVisible, villus: game.villusVisible, basin: game.basinVisible, distal: game.distalVisible } : null,
+  patches: game?.patches ? game.patches.length : null,
+  ordersAtEnd: game?.orders ? game.orders.map((o) => `${o.region}:${o.phase}`) : null,
+  pathogenViews: game?.pathogenViews ?? null,
   machinesDrawn: game?.drawnMachines ?? null,
 };
 console.log(JSON.stringify(out, null, 2));

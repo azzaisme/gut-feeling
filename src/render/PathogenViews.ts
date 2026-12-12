@@ -28,7 +28,6 @@ import {
   Object3D,
   RingGeometry,
   SphereGeometry,
-  TorusGeometry,
   Vector3,
   type Scene,
 } from 'three';
@@ -86,7 +85,7 @@ function hatchRing(): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const n = 14;
   for (let i = 0; i < n; i++) {
-    const g = new RingGeometry(0.8, 1.0, 2, 1, (i / n) * Math.PI * 2, (Math.PI * 2) / n / 2);
+    const g = new RingGeometry(0.86, 1.0, 2, 1, (i / n) * Math.PI * 2, (Math.PI * 2) / n / 2.6);
     g.rotateX(-Math.PI / 2);
     parts.push(g);
   }
@@ -142,9 +141,11 @@ function filmDisc(): BufferGeometry {
 
 function cellGeometry(): BufferGeometry {
   return mergeParts([
-    { geometry: wobble(new SphereGeometry(0.42, 16, 12), 0.05, 3), color: '#fff6ea', color2: '#f2e2d6', glow: 0.35 },
-    { geometry: new SphereGeometry(0.17, 10, 8), color: '#e8c8d8', glow: 0.5, position: [0.08, 0.1, 0.22] },
-    { geometry: new TorusGeometry(0.38, 0.05, 6, 20), color: '#ffffff', glow: 0.6, rotation: [Math.PI / 2, 0, 0] },
+    { geometry: wobble(new SphereGeometry(0.3, 16, 12), 0.04, 3), color: '#fff6ea', color2: '#f2e2d6', glow: 0.35 },
+    { geometry: new SphereGeometry(0.12, 10, 8), color: '#e8c8d8', glow: 0.5, position: [0.06, 0.07, 0.16] },
+    // Soft pseudopod nubs (squishy, friendly — not weapons).
+    { geometry: new SphereGeometry(0.1, 8, 6), color: '#fffaf2', glow: 0.4, position: [-0.26, -0.05, 0.08] },
+    { geometry: new SphereGeometry(0.09, 8, 6), color: '#fffaf2', glow: 0.4, position: [0.18, -0.08, -0.2] },
   ]);
 }
 
@@ -353,11 +354,11 @@ export class PathogenViews {
         const pulse = reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(seconds * 2.2 + p.phase);
         _o.position.set(p.x, p.y + 0.04, p.z);
         _o.rotation.set(0, reducedMotion ? 0 : seconds * 0.15 + p.phase, 0);
-        const hs = s * 2.1 + pulse * 0.25;
+        const hs = s * 1.55 + pulse * 0.2;
         _o.scale.set(hs, 1, hs);
         _o.updateMatrix();
         this.halos.setMatrixAt(halos, _o.matrix);
-        this.halos.setColorAt(halos, _c.setRGB(1, 0.42 + pulse * 0.1, 0.12).multiplyScalar(0.45 + 0.35 * pulse));
+        this.halos.setColorAt(halos, _c.setRGB(1, 0.42 + pulse * 0.1, 0.12).multiplyScalar(0.3 + 0.3 * pulse));
         halos++;
       }
       if (p.coated && coats < MAX_PATCHES) {

@@ -5,17 +5,18 @@ repair engineer regrows a devastated gut microbiome with living machines. Design
 [`docs/SPEC.md`](docs/SPEC.md); owner decisions: [`docs/DECISIONS.md`](docs/DECISIONS.md);
 progress and evidence: [`STATUS.md`](STATUS.md); performance rules: [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md).
 
-**Current milestone: M3 Biological industry** — after the Safe Niche (M1) and the Villus Forest (M2:
-splitters, mergers, recyclers, breeding colonies, Breakfast / Water break, two guilds for 60 s), the
-villus east ring opens onto the **Fermentation Basin**: a plum/teal/honey proximal-colon hall with a
-domed fermentation chamber, bubble pools (the only places a gas vent can grow) and its own fibre-rich
-collector site. Stage 3 machines: **fermenter** (fibre + water → SCFA + gas + waste; a full gas buffer
-pauses it and leaks into the region as pressure), **enzyme gland**, **gas vent** (real venting,
-sealable outlet), **routing valve** (rate cap, priority, manual open/close, threshold mode) and the
-digester’s optional enzyme input (1.8 food/s). Regional pressure, SCFA healing, four new host events
-(Pizza night, Fibre-rich meal, Quiet sleep, Peristaltic pulse), the Tab diagnostics overlay, Alt flow
-labels, middle-click copy, blueprint stamps and the Stage 3 gate (35 SCFA from Stage 3 on, basin
-pressure < 60 held 90 s). The distal colon beyond the basin’s south gate arrives in M4.
+**Current milestone: M4 Recovery and immunity** — the basin's south ring now opens onto the **Distal
+Colon**: a dark mauve, badly damaged hall that heals to rose and green under a massive healing
+membrane arch with a travelling neural pulse, and beyond it the **Waste Outlet** (“Point of No
+Return”) with its signposted drain. Residual pathogens are a full patch model (opportunist blobs,
+invasive filaments, biofilm islands; growth, decay, waste bonus, spread with cooldowns and shared-gate
+rules). Stage 4 machines: **mucus gland** (feeds each region's mucus repair socket: a pearly film that
+heals the barrier and coats patches), **defensive colony** (crowds out patches within 10 m),
+**immune beacon** (charges from real enzyme + sugar; E or the map to send 3 white blood cells at a
+patch) and **relief outlet**. A precharged demo beacon teaches the first order; an emergency
+director-assisted dispatch (H) is offered as a labelled safety net. Machine integrity, repair, an acid
+seep in the niche, Residual bloom and Dry afternoon, fast-travel landing nodes found on foot, and the
+Stage 4 gate (basin and distal barrier ≥ 65, pathogens ≤ 25 for 90 s). M1–M3 content is unchanged.
 
 ## Requirements
 
@@ -56,6 +57,9 @@ node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=62 --cam
 node scripts/screenshot-m1.mjs     # docs/screenshots/m1-starter-factory.png
 node scripts/screenshot-m2.mjs     # docs/screenshots/m2-villus-factory.png, m2-villus-arrival.png
 node scripts/screenshot-m3.mjs     # docs/screenshots/m3-basin-factory.png, m3-diagnostics.png, m3-basin-arrival.png
+# M4: Stage 1–4 campaign, ~150 structures in four regions, 12 patches, two immune orders; view distal|distal-gate
+node scripts/measure-perf.mjs http://127.0.0.1:4173/ medium 10 --stress=80 --campaign4 --view=distal
+node scripts/screenshot-m4.mjs     # m4-distal-arrival, m4-map-patches, m4-immune-dispatch, m4-distal-factory, m4-waste-outlet
 ```
 
 OpenGame quality gate (no login, no deploy):
@@ -88,7 +92,9 @@ opengame check . --build --json
 | Remove (demolish / unlink) | X, then click; linked or storing structures ask for a second click |
 | Undo last build / link / removal (10 s) | Z |
 | Neural log (forecast, past events, objectives, warnings, signals) | J |
-| Regional map (regions, collector sites, local supply, recovery, bubble pools, top bottlenecks → waypoint) | M |
+| Regional map (regions, collector sites, local supply, recovery, bubble pools, pathogen patches, fast travel, top bottlenecks → waypoint; with a beacon aimed/inspected: click a ✹ patch to send immune support) | M |
+| Immune beacon: choose a patch (inspector target list) | E on the beacon |
+| Accept the director-assisted emergency dispatch (safety net, when offered) | H |
 | Diagnostics overlay (per-region causes, trends, one recommendation, top bottlenecks) | Tab (stays in the world; Tab again closes) |
 | Show flows on nearby links | hold Alt |
 | Copy a structure’s kind, rotation and settings into the build tool | Middle click |

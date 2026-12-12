@@ -201,3 +201,35 @@ What M3 added to keep the frame cheap:
   constant during play — asserted by e2e).
 - The peristaltic squeeze is a uniform-gated vertex branch in the shared tissue program; bubbles are a
   CPU loop over ≤ 360 points scaled by tier.
+
+
+## 8. M4 measurements (2026-12-12)
+
+Stress scene per spec §15.4 (`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10 --stress=80 --campaign4 --view=<v>`,
+e2e build): Stage 1–4 reference campaign (real commands), 80 extra structures through real commands on
+the pads of all four regions — **153 structures (niche 35, villus 35, basin 41, distal 42), 105 links**
+— then the perf fixture `pathogenStress(12)` seeds patches to **12** and sends **two immune orders**
+(distal + basin, both still suppressing at the end of the window). 1280×720, DPR 1, adaptive off,
+SwiftShader on 4 Xeon cores (function only — frame intervals say nothing about GPU cost).
+
+| Viewpoint | Tier | Draw calls | Triangles | Programs | CPU p95 | Tick p95 (browser) | Heap |
+|---|---|---|---|---|---|---|---|
+| Distal factory (basin culled) | Low | 84 | 177,774 | 30 | 7.3 ms | 2.3 ms | 57.5 MB |
+| Distal factory (basin culled) | Medium | 84 | 180,570 | 30 | 8.6 ms | 2.2 ms | 54.2 MB |
+| Basin looking down the south corridor (basin + distal drawn) | Low | 93 | 312,216 | 30 | 11.6 ms | 2.6 ms | 51.0 MB |
+| Basin looking down the south corridor (basin + distal drawn) | Medium | 93 | 321,216 | 30 | 7.2 ms | 2.4 ms | 57.5 MB |
+
+Headless tick (Vitest `TickPerf` M4 case: 173 structures, 109 links, ≥ 12 patches, two orders on
+1173/1200 ticks): p50 1.37 ms, **p95 2.22 ms**, p99 2.42 ms (budget 8 ms).
+
+Draw budget (bookmarks above): ≤ 100 draws at the two M4 bookmarks, well under the ~150-draw
+main-thread budget the skill cites; triangles ≤ 330k. What M4 added and how it stays bounded:
+- The distal hall is ~9 draws (merged tissue, healthy overlay, pads, arch sheet, pulse beads, additive
+  fx, flora, motes, drain particles); the Waste Outlet is part of the same merged meshes.
+- Pathogens/immunity are ≤ 9 instanced batches (3 silhouettes, halos, coats, films, defence halos,
+  cells, pulses), each hidden when empty, region-culled, rebuilt at sim rate and animated per frame.
+- Every new material reuses an existing shader family; the 7 new programs (23 → 30) are compiled in
+  the boot warm-up (`primeForWarmup`) and e2e asserts the count is unchanged after a distal visit with
+  orders, halos and cells on screen.
+- Region culling gained the basin↔distal portal (40 m range like the others).
+**Not measured:** real integrated-GPU frame rate (no GPU in the container).

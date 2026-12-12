@@ -1,9 +1,9 @@
 # STATUS
 
-Current milestone: **M3 Biological industry** (branch `claude/m3-biological-industry`, built on M2).
+Current milestone: **M4 Recovery and immunity** (branch `claude/m4-recovery-immunity`, built on M3).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22.23.5, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU). M2, M1 and M0 sections further down are kept as history.
+no GPU). M3, M2, M1 and M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
@@ -13,11 +13,112 @@ no GPU). M2, M1 and M0 sections further down are kept as history.
 | M1 First playable | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M2 Network and expansion | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M3 Biological industry | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M4 Recovery and immunity | Not started |
+| M4 Recovery and immunity | **Implemented and tested** (acceptance demonstrated; open items listed below) |
 | M5 Automation | Not started |
 | M6 Full campaign | Not started |
 | M7 Presentation | Not started |
 | M8 Ship | Not started |
+
+## M4 acceptance (spec §17: “Stage 4 completes; target selection, charge, cooldown and spread/suppression all work; emergency recovery verified”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| Stage 4 completes from gameplay predicates | Headless `ReferenceRun.test.ts` Stage 4 (real commands + a player's standing habits: dispatch charged beacons, repair damage; §18.2 step 4): gates at t = 182.75 / 404.25 / 722 / **1477.5 s (24.6 sim min, target 22–34)**; both colon regions B ≥ 65 and P ≤ 25 held 90 s; stage → 5, +3 AP, +30 stipend, `outlet-console` (Stage 5 tease) wakes; invariants every 4th tick; no rejected command. e2e `Stage 4 completes from gameplay predicates…` repeats it in the browser (gate at 1491.5 s there: the bridge run starts a few seconds later) | Pass |
+| Target selection | e2e: aiming at the demo beacon selects it, M opens the map in targeting mode, clicking a ✹ patch sends a real `SendImmuneOrder` (3 cells, ETA 3–6 s, HUD “3 white blood cells, ETA …”), the cells reach the patch (`suppress`, 3 cell instances) and its strength falls; E on the beacon lists targets with ETA / expected reduction / reason. `Stage4.test.ts`: invalid (gone) and unreachable (sealed region) targets rejected with the charge untouched | Pass |
+| Charge consumes real resources; cooldown; caps | `Stage4.test.ts`: +5 charge/s from enzyme 0.12 + sugar 0.15/s on the ledger, stops eating at 100, atomic (no sugar → no charge, no enzyme used); order debits 100 charge, 45 s cooldown blocks the next; one order per region, two worldwide (third rejected, its beacon keeps its charge). e2e: second order “cooling down” rejected with charge still 0; reference run: enzyme consumed > 2.4 (the demo beacon was recharged by the enzyme gland), ≥ 3 orders | Pass |
+| Spread / suppression | `Stage4.test.ts`: growth `0.12(1−B/110)(1−s/110)` exact, +0.04 beside a > 90 % waste buffer, −0.06 decay at B > 65, strength ≤ 100, ≤ 8 patches per region, one per anchor; spread after P > 50 for 30 s (8 seeded, 8 taken), ≥ 60 s between spreads; never into a locked region, across a shared gate only while both barriers < 50; defensive colony −0.28/s within 10 m, capped −0.56/s, nothing at 10.6 m or unfed; mucus coat −0.12/s for 30 s then lapses | Pass |
+| Emergency recovery | `Stage4.test.ts`: P > 75 for 20 s with no working beacon → director *offers* (line `emergencyOffer`, HUD “Safety net…”); never fires on its own; accepted → −15 on one patch; no new offer within 180 s; no offer while a working beacon exists | Pass |
+| Integrity / repair, gift refund zero, events restore | `Stage4.test.ts`: −0.10/s at G > 75 or P > 70, −0.25/s in a flooded acid seep, +0.12/s only when not starved, dormant < 20 (status damaged), Repair 2 Biomass +30; precharged demo beacon refunds 0 and is never re-gifted, a player beacon starts empty and refunds exactly 10; Residual bloom seeds one nest in the weakest open colon region and its ×1.25 growth ends with the active phase; Dry afternoon water ×0.35 / H −0.15/s only while active | Pass |
+
+## M4 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **15 files, 190 tests passed** (M3 161 + M4: `Stage4.test.ts` 26 — data, distal layout, defence reach, growth/decay/waste bonus/caps, defensive suppression + cap, mucus coat, spread + cooldown, locked/shared-gate rules, beacon charging, invalid targets, dispatch/suppress/retract/cooldown, caps, paths, emergency offer ×2, demo-beacon gift, integrity/dormancy/repair, acid flood, Residual bloom, Dry afternoon, Stage 4 gate, fast travel, relief outlet, diagnostics; `NicheWorld` +2 distal collision; `ReferenceRun` +1 Stage 4; `TickPerf` +1 M4) |
+| `npm run test:reference` | Stage gates t = 182.75 / 404.25 / 722 (unchanged) / **1477.5 s** |
+| `npm run test:e2e` | **16 passed** (3.2 min): 2 M4 (distal walk-in, map targeting, cells, inspector, rejection-before-debit, no new programs; Stage 4 from gameplay predicates with real charging) + 2 M3 (two assertions updated for M4: the distal bubble pool on the map, the Stage 4 objective title) + 2 M2 + 4 M1 + 6 smoke |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 14.50 kB (4.09 kB gzip), JS **947.79 kB (258.90 kB gzip)**, +75 kB over M3; test bridge absent (`grep runReferenceCampaign dist/assets/*.js` → 0) |
+| `npm run zip` | `Gut_Feeling_itch.zip` 4 files, **255.0 KiB** |
+| `opengame check . --build --json` (CLI 0.13.19, no login/deploy) | `ok: true`, **0 findings**, 3 files / 962,942 bytes; notices only |
+
+Code splitting: not done. Every module is needed before the first playable frame (all regions are
+built at boot so their programs warm up), the gzip transfer is 259 kB and the zip 255 KiB, far below
+the platform limit; a split would add a request wave without shortening time to menu.
+
+## M4 performance (spec §15.4 stress scene: four regions, 153 structures, 12 patches, 2 orders)
+
+See `docs/PERFORMANCE.md` §8. Distal factory: **84 draws**, 178–181k triangles, CPU p95 7.3–8.6 ms,
+browser tick p95 2.2–2.3 ms; basin looking into the distal colon: **93 draws**, 312–321k triangles.
+**30 programs**, constant during play (e2e). Headless tick (173 structures, ≥ 12 patches, two orders):
+**p95 2.22 ms**. Links in the stress scene: 105 (spec reference scene 250 — not reached by the stress
+chainer; not measured). SwiftShader only: real integrated-GPU fps not measured.
+
+## Stage 4 tuning log (spec §18.2)
+
+Reference run (`src/testing/referenceStage4.ts`, real commands, relative to the Stage 3 gate): walk
+south (~45 s), mark the strongest distal patch with the precharged demo beacon; west pad: collector →
+digester (sugar/amino to the uptake sockets until their users exist), fermenter + vent over the distal
+bubble pool, three water distributors, mucus gland (lipid overflow → absorption node) → mucus splitter
+→ repair socket + defensive colony beside the west patch, wastes → merger → relief outlet; east pad:
+enzyme gland + amino splitter (overflow → uptake A) + sugar splitters (overflow → uptake B) recharging
+the demo beacon. Habits every 5 s: send any charged ready beacon at the strongest patch of the worse
+colon region; repair structures below 45. The distal colon degrades to B 0 / P 100 within ~4 min of
+opening (spec drag −0.003P and spread) before the factory is up; mucus (+0.30/s), sugar healing and
+orders then bring it to B 100 / P 0 in ~7 min.
+
+1. **Distal quiet composition authored 37/20/16/27** sugar/amino/lipid/fibre: lipid ≈ 0.6 × fibre so one
+   fermenter's SCFA and the lipid feed one mucus gland in balance; amino just below one enzyme gland.
+   Spec §7.3 allows authored composition per site. (0.30/0.20/0.15/0.35 jammed digester lobes.)
+2. **A mucus coat costs 4 mucus incorporated** at the region's repair socket (spec gives the −0.12/s ×
+   30 s effect but no cost): at 2 the run finished at 23.1 min with every patch permanently coated.
+3. **Distal sockets and anchors placed for reach** (§18.2 step 4 “move patch anchors or provide legal
+   root pads”): every initial distal/basin patch has a legal defensive spot within 10 m (unit test);
+   `basin-p2` moved from z 20.5 to 14; uptake/drain/outlet sockets sit between the pads so links stay
+   ≤ 18 m.
+4. **One gas pocket in the distal colon** (so a fermenter there has a vent), one approved outlet
+   channel on the distal floor and one in the basin besides the three in the Waste Outlet.
+5. Authored first Stage 4 event: **Residual bloom 120 s after the distal colon opens** (§11 “first
+   residual bloom”), nest strength 20 in the weaker colon region, contained at ≤ 50 %.
+
+Result: Stage 4 gate at **1477.5 s = 24.6 sim minutes** (target 22–34). Unchanged from the spec: all
+Stage 4 recipes and costs, beacon 0.12/0.15 → +5/s, 100 per order, 45 s cooldown, one per region / two
+total, 2/s × 15 s, ETA 3–6 s, emergency P > 75 for 20 s / once per 180 s / −15, growth/decay/spread
+numbers, defence 0.28 capped 0.56 within 10 m, integrity rates, quiet 1.2/0.75 per site from Stage 4,
+gate B ≥ 65 & P ≤ 25 for 90 s, +3 AP/+30.
+
+## M4 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 4, 12.1 | Distal colon: dark mauve damaged / rose-green healthy palette (healing overlay), massive healing membrane arch with travelling neural pulse, immune-entry crypts, bubble pool, flora; ≥ 3 landmarks, 2 floor pads + 2 shelves with ramps, corridor from the basin, own collector site | `data/distal.ts`, `render/DistalScene.ts`, `world/WorldLayout.distalSolids` | `Stage4.test.ts` layout; `NicheWorld.test.ts` corridor → hall → outlet walk, ramp, arch legs solid; `docs/screenshots/m4-distal-arrival.png`, `m4-distal-factory.png` | Done |
+| 4, 12.1 | Waste Outlet “Point of No Return”: desaturated alcove, signposted drain (sign glyph, floor chevrons, dark particles following real drain/relief flow), raised rim, approved outlet channels, HUD place name | `DistalScene`, `DISTAL.outlet`, `OUTLET_SOCKETS`, `Gameplay.placeLabel` | `m4-waste-outlet.png`; collision test | Done |
+| 7.3 | Quiet supply 1.2/0.75 per site from Stage 4; distal site authored composition; fixed sockets incl. a mucus repair socket in every region from Stage 4 | `balance.ts`, `world.ts STAGE_SOCKETS[4]`, `distal.ts sockets` | `Stage4.test.ts` sockets | Done |
+| 9.1 | Patches: 3 kinds, stable id/anchor/strength/coat; growth, waste bonus, passive + early decay, defence, coats; P = capped sum/2; spread with hold, cooldown, caps, shared-gate and locked rules | `sim/Pathogens.ts`, `data/regions.ts` anchors/gates | `Stage4.test.ts` pathogen block | Done |
+| 9.2 | Beacon charging from real enzyme + sugar, orders (validation before debit, cooldown, per-region and global caps, walkable spline from nearest entry, ETA 3–6 s, 2/s × 15 s, retract), emergency director-assisted dispatch (offered, labelled, once per 180 s, −15) | `sim/Immunity.ts`, `Recipes` `charge`, `Commands` | `Stage4.test.ts` immunity block; e2e M4 | Done |
+| 9.3, 12.2 | Visuals: distinct opportunist/filament/biofilm silhouettes with plum bodies, orange spines and pulsing hatched halos; pearly mucus film spreading from repair sockets; pearl coats; defensive 10 m halos; ivory white blood cells (travel, squishy engulf, retract) with soft pulses; cleared patches emit a confirmation pulse | `render/PathogenViews.ts` | `m4-immune-dispatch.png`; e2e cell/film/halo counts | Done |
+| 6.2, 12.2 | Mucus gland, defensive colony, immune beacon (three live charge lobes, amber while cooling), relief outlet (outlet channels only, waste/residual 1.5/s), mucus socket — real sim + models | `data/machines.ts`, `render/MachineModels.ts`, `MachineViews` | Data + relief tests | Done |
+| 7.2, 5 | Integrity: G > 75 / P > 70 −0.10/s, acid flood −0.25/s (marked niche seep flooding in meals after the opening), recovery only when not starved, dormancy < 20, manual repair; acid exposure warns then returns the player to the last safe node | `Environment.runIntegrity/integrityStress/acidFlooded`, `NicheScene` acid pool, `Gameplay.footChecks` | `Stage4.test.ts` integrity + acid; diagnostics names the cause | Done |
+| 8.2, 8.3 | Residual bloom (authored first Stage 4 event) and Dry afternoon in the seeded scheduler; Stage 4 director lines (arrival line of §8.3, beacon ready, order dispatched/done, spread, safety net, integrity, acid, film, defence, outlet, forecasts, stage complete) | `data/events.ts`, `HostDirector.seedBloom`, `data/dialogue.ts`, `Progression` | Event tests; reference run director keys | Done |
+| 11 | Stage 4 immune tutorial: precharged demo beacon (gift, zero refund, never re-gifted, charge never duplicated); guided steps reachDistal → collector → markPatch → mucusGland → defensiveColony | `world.ts REGION_PREBUILT`, `Entities.unlockRegion`, `objectives.ts`, `Gameplay.guidedBeacon` | Gift test; e2e | Done |
+| 11 | Stage 4 gate: basin + distal B ≥ 65 and P ≤ 25 held 90 s; +3 AP +30; Stage 5 tease (outlet console wakes, objective text) | `objectives.ts`, `Progression`, `Hud` (5 objective rows, ≤ limits) | Gate test; reference run; e2e | Done |
+| 13.1 | Map: distal + Waste Outlet, hatched danger patch discs with orange spore icon, coat rims, defensive reach rings, order paths, beacon targeting (click patch or list with ETA/expected), safety-net accept, fast travel list; inspector beacon section with target list | `ui/RegionMap.ts`, `ui/Inspector.ts` | e2e map + inspector; `m4-map-patches.png` | Done |
+| 5 | Fast-travel nodes discovered on foot in every region (incl. Waste Outlet), travel validated by the sim (no locked regions), last safe node | `world.ts TRAVEL_NODES`, `Commands DiscoverNode/FastTravel`, `Gameplay` | Travel test; e2e node discovery | Done |
+| 15.4 | Stress scene with four regions, ~150 machines, 12 patches, 2 orders measured; region culling incl. basin↔distal portal; no programs compiled in play | `GameApp.cullRegions`, warm-up | Perf table above; e2e program count | Done (SwiftShader only) |
+| 18.2 | Reference run through Stage 4 with real commands, tuned to 22–34 sim min | `testing/referenceStage4.ts` | 1477.5 s | Done |
+
+## Known gaps / not done in M4
+
+- Real integrated-GPU frame rate still not measured (SwiftShader only).
+- The stress scene reaches 105 links, not the spec's 250 (the stress chainer links neighbours only).
+- The reference run's immune dispatch is a scripted habit (every 5 s); patch targeting in the
+  reference is “strongest patch of the worse colon region”.
+- No separate “Thick cuticle” / “Immune memory” effects yet (AP upgrades are M5).
+- Waste Outlet drain is a visual pit behind a raised rim (no collision hole by design).
+- Pathogen kinds share one simulation (spec); kinds differ only in look.
+- Fast travel is via the map list (no on-node menu); the emergency offer is accepted with H or the map.
+- Save/load of the new state (orders, patches, nodes) is part of M8 persistence; the state is plain
+  serialisable data (version 5).
 
 ## M3 acceptance (spec §17: “Stage 3 completes; blocking/unblocking vent changes pressure and UI correctly; actual SCFA counted”)
 

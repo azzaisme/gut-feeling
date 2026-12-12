@@ -3,7 +3,7 @@
 Every bundled asset, its origin and licence. Policy (docs/DECISIONS.md): original/procedural by
 default; CC0 assets allowed if reachable, each logged here. No external requests at runtime.
 
-## Shipped content (M0–M3)
+## Shipped content (M0–M4)
 
 | Asset | Where | Origin | Licence |
 |---|---|---|---|
@@ -24,6 +24,7 @@ default; CC0 assets allowed if reachable, each logged here. No external requests
 | Regional map (inline SVG) and neural log panels | `src/ui/RegionMap.ts`, `src/ui/NeuralLog.ts` | Original | Project's own |
 | Pre-story silhouettes (host, treatment, fading microbe lights, engineer) | `src/ui/Screens.ts` (inline SVG) | Original | Project's own |
 | Resource glyphs (Unicode symbols ⬢ ▲ ● ≋ 💧 ❖ …) | `src/data/resources.ts` | System fonts, no font files | n/a |
+| Distal colon + Waste Outlet scenery (healing arch, neural pulse beads, crypts, flora, drain, signpost glyph geometry), pathogen silhouettes, mucus films/coats, white blood cells, Stage 4 machine models, acid seep (M4) | `src/render/DistalScene.ts`, `src/render/PathogenViews.ts`, `src/render/MachineModels.ts`, `src/render/NicheScene.ts` | Original procedural geometry (three.js primitives, lathes, merged parts) | Project's own |
 | UI styling | `src/ui/styles.css` | Original | Project's own |
 | Fonts | — | System font stack only (no font files shipped or fetched) | n/a |
 

@@ -174,9 +174,11 @@ function tissueParts(): Part[] {
   odome.scale(1, 0.55, 1);
   odome.translate(ox, 6.4, oz);
   parts.push({ geometry: flipFaces(odome), color: '#30222a', color2: '#221a20', glow: 0.1 });
-  // The drain: a smooth funnel sinking out of the world, its rim, and three channel grooves.
+  // The drain: a smooth funnel seen from inside, sinking to a dark pit (the floor is not cut; the
+  // pit is a dark disc and the rim keeps the player out — a service endpoint, not a jump).
   const [dx, , dz] = o.drain;
-  parts.push({ geometry: lathe([[2.6, 0.9], [2.2, 0.7], [1.6, 0.1], [1.1, -1.6], [0.7, -3.5]], 36), color: '#2a1e22', color2: '#1a1216', glow: 0.05, position: [dx, 0, dz] });
+  parts.push({ geometry: flipFaces(lathe([[2.55, 0.9], [2.3, 0.72], [1.8, 0.4], [1.35, 0.12], [1.1, 0.03]], 36)), color: '#3a2a2c', color2: '#22161a', glow: 0.05, position: [dx, 0, dz] });
+  parts.push({ geometry: new CircleGeometry(1.15, 32).rotateX(-Math.PI / 2), color: '#0a0507', position: [dx, 0.035, dz] });
   parts.push({ geometry: new TorusGeometry(2.55, 0.28, 10, 40), color: '#c8a08a', color2: '#9a7a6a', glow: 0.55, position: [dx, 0.85, dz], rotation: [Math.PI / 2, 0, 0] });
   for (const os of OUTLET_SOCKETS.filter((x) => x.region === 'distal' && Math.hypot(x.position[0] - ox, x.position[2] - oz) < o.radius)) {
     const len = Math.hypot(os.position[0] - dx, os.position[2] - dz);
@@ -185,13 +187,13 @@ function tissueParts(): Part[] {
     parts.push({ geometry: groove, color: '#3a2a2e', glow: 0.25, position: [(os.position[0] + dx) / 2, 0.012, (os.position[2] + dz) / 2], rotation: [0, Math.atan2(os.position[0] - dx, os.position[2] - dz), 0] });
   }
   // Signpost: a tall stalk with a round sign bearing a downward-arrow glyph (geometry, not text).
-  const sp: [number, number, number] = [ox - 4.2, 0, oz - 4.6];
-  parts.push({ geometry: new CylinderGeometry(0.16, 0.22, 3.2, 10), color: '#8a6a60', position: [sp[0], 1.6, sp[2]] });
-  parts.push({ geometry: new CylinderGeometry(1.05, 1.05, 0.16, 28), color: '#efe2c8', glow: 0.6, position: [sp[0], 3.6, sp[2]], rotation: [Math.PI / 2, 0, Math.PI / 4] });
-  parts.push({ geometry: new TorusGeometry(1.05, 0.08, 6, 28), color: '#ff9a6a', glow: 1, position: [sp[0], 3.6, sp[2]], rotation: [0, Math.PI / 4, 0] });
-  const arrowRot: [number, number, number] = [0, Math.PI / 4, 0];
-  parts.push({ geometry: new RoundedBoxGeometry(0.22, 0.9, 0.12, 1, 0.05), color: '#3a1e1a', position: [sp[0] + 0.06, 3.75, sp[2] + 0.06], rotation: arrowRot });
-  parts.push({ geometry: new ConeGeometry(0.42, 0.5, 3), color: '#3a1e1a', position: [sp[0] + 0.06, 3.15, sp[2] + 0.06], rotation: [Math.PI, Math.PI / 4, 0] });
+  // The sign faces the corridor (−z), so it reads from the distal colon's south mouth.
+  const sp: [number, number, number] = [ox - 3.4, 0, oz - 5.2];
+  parts.push({ geometry: new CylinderGeometry(0.16, 0.22, 2.6, 10), color: '#8a6a60', position: [sp[0], 1.3, sp[2]] });
+  parts.push({ geometry: new CylinderGeometry(1.0, 1.0, 0.16, 28), color: '#efe2c8', glow: 0.7, position: [sp[0], 2.9, sp[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: new TorusGeometry(1.0, 0.09, 6, 28), color: '#ff9a6a', glow: 1, position: [sp[0], 2.9, sp[2] - 0.05] });
+  parts.push({ geometry: new RoundedBoxGeometry(0.24, 0.85, 0.1, 1, 0.05), color: '#3a1e1a', position: [sp[0], 3.05, sp[2] - 0.12] });
+  parts.push({ geometry: new ConeGeometry(0.42, 0.48, 3), color: '#3a1e1a', position: [sp[0], 2.5, sp[2] - 0.12], rotation: [Math.PI, 0, 0] });
   // Stage 5 tease: the neural console pedestal beside the drain (wakes with the Stage 4 gate).
   parts.push({ geometry: wobble(lathe([[0.9, 0], [0.7, 0.4], [0.45, 1.0], [0.6, 1.25], [0.75, 1.3]], 20), 0.05, 3), color: '#7a5a72', color2: '#5a3e56', glow: 0.2, position: [ox + 5, 0, oz - 2.5] });
   return parts;
