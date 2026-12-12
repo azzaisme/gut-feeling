@@ -70,6 +70,7 @@ test('extracted ZIP: boots over HTTP, plays, saves to IndexedDB, survives a relo
   await page.getByRole('button', { name: 'Skip story' }).click();
   const lock = await enter(page);
   test.info().annotations.push({ type: 'pointer-lock', description: `${browserName}: ${lock}` });
+  console.log(`[release] ${browserName}: pointer lock ${lock}`);
   if (lock === 'locked') {
     expect(await gf(page, () => (window as unknown as { __gf: Hook }).__gf.pointerLocked())).toBe(true);
     const p0 = (await gf(page, () => (window as unknown as { __gf: Hook }).__gf.player()))!;
@@ -84,7 +85,10 @@ test('extracted ZIP: boots over HTTP, plays, saves to IndexedDB, survives a relo
     const s = (window as unknown as { __gf: Hook }).__gf.state();
     return s === 'PAUSED' || s === 'INTRO';
   });
-  if ((await gf(page, () => (window as unknown as { __gf: Hook }).__gf.state())) === 'INTRO') return; // nothing more to check without lock
+  if ((await gf(page, () => (window as unknown as { __gf: Hook }).__gf.state())) === 'INTRO') {
+    console.log(`[release] ${browserName}: pointer lock refused in the intro; recoverable notice shown, run not started`);
+    return;
+  }
   await page.waitForTimeout(1500);
   const t = (await gf(page, () => (window as unknown as { __gf: Hook }).__gf.game()))!.time;
   expect(t).toBeGreaterThan(0);
@@ -94,6 +98,7 @@ test('extracted ZIP: boots over HTTP, plays, saves to IndexedDB, survives a relo
   const sv = await gf(page, () => (window as unknown as { __gf: Hook }).__gf.saves());
   expect(sv.persistent).toBe(true);
   test.info().annotations.push({ type: 'save-backend', description: `${browserName}: ${sv.kind}` });
+  console.log(`[release] ${browserName}: saved to ${sv.kind}; reloading`);
 
   await page.reload();
   await page.waitForFunction(() => (window as unknown as { __gf?: Hook }).__gf?.state() === 'MENU', null, { timeout: 60_000 });
@@ -103,6 +108,7 @@ test('extracted ZIP: boots over HTTP, plays, saves to IndexedDB, survives a relo
   const g = (await gf(page, () => (window as unknown as { __gf: Hook }).__gf.game()))!;
   expect(g.time).toBeGreaterThanOrEqual(t);
   expect(g.time).toBeLessThan(t + 5);
+  console.log(`[release] ${browserName}: Continue resumed sim ${g.time} s (saved at ${t} s)`);
   expect(errors).toEqual([]);
   expect(external).toEqual([]);
 });
