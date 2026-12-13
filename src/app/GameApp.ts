@@ -11,7 +11,7 @@ import { buildBasinView, type BasinView } from '../render/BasinScene';
 import { buildDistalView, type DistalView } from '../render/DistalScene';
 import { PathogenViews } from '../render/PathogenViews';
 import { DISTAL } from '../data/distal';
-import { PERISTALSIS } from '../render/Materials';
+import { PERISTALSIS, setSharedEnvironment } from '../render/Materials';
 import { VILLUS } from '../data/villus';
 import { BASIN } from '../data/basin';
 import { regionAtPoint } from '../data/world';
@@ -37,13 +37,14 @@ import { CollisionWorld } from '../world/CollisionWorld';
 import { buildWorldCollision, type WorldGates } from '../world/WorldLayout';
 import { NeuralLog } from '../ui/NeuralLog';
 import { RegionMap } from '../ui/RegionMap';
-import { ACESFilmicToneMapping, AgXToneMapping, Color, FogExp2, Frustum, Matrix4, NeutralToneMapping, NoToneMapping, Sphere } from 'three';
+import { ACESFilmicToneMapping, AgXToneMapping, Color, FogExp2, Frustum, Matrix4, NeutralToneMapping, NoToneMapping, Sphere, type Texture } from 'three';
 const TONE_MAPPINGS = { aces: ACESFilmicToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, none: NoToneMapping } as const;
 import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { renderAuditOf } from '../render/RenderAudit';
 import { withTessellation } from '../render/GeometryKit';
 import { setLodView } from '../render/LodView';
+import { buildCavernEnvironment } from '../render/Environment';
 import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { FinaleConsole } from '../ui/FinaleConsole';
@@ -468,6 +469,10 @@ export class GameApp {
 
       this.screens.setBootProgress(0.3, 'Growing the landing niche…');
       await nextFrame();
+      // M13: procedural IBL environment (PMREM, generated once before the materials exist; again
+      // after a context restore). Assigned per material family (Materials.setSharedEnvironment).
+      this.environment = buildCavernEnvironment(renderer.renderer);
+      setSharedEnvironment(this.environment.texture);
       // M13: landmark/scatter/cavern tessellation follows the tier picked at boot (shared factories).
       const built = withTessellation(renderer.preset.level, () => {
         const world = buildNicheView(renderer.preset);
@@ -1392,7 +1397,12 @@ export class GameApp {
 
   private onContextRestored(): void {
     this.screens.setContextLost(false);
-    if (this.world && this.renderer) this.renderer.warm(this.world.scene);
+    if (this.world && this.renderer) {
+      this.environment?.dispose();
+      this.environment = buildCavernEnvironment(this.renderer.renderer);
+      setSharedEnvironment(this.environment.texture);
+      this.renderer.warm(this.world.scene);
+    }
   }
 
   // ---------------------------------------------------------------- frame loop
@@ -1741,6 +1751,7 @@ export class GameApp {
   }
 
   private gpuQueried = false;
+  private environment: { texture: Texture; dispose(): void } | null = null;
 
   perfSnapshot(): PerfSnapshot {
     const r = this.renderer;

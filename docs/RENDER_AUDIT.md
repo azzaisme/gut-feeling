@@ -237,3 +237,20 @@ channel, whole vector scaled) runs last in the machine/glass/microbe, tissue and
 A/B, fix-4 worktree build vs this build, High): `fix5-emissive-fermenter.jpg` (amber meniscus instead of a white
 band, frame highlights honey instead of white plastic), `fix5-emissive-microbes.jpg`; fermenter view saturation 0.61
 → **0.65**, clipped share 4.6 % → **3.8 %**. Cost: a few ALU per fragment in existing programs; 0 draws/tris/programs.
+
+**Fix 6 — PBR / material families (F7).** Root causes: no environment lighting at all (specular only from the two
+analytic lights, so glass/metal/wet looks were faked with white emissive), one roughness (0.36) for flesh, caramel
+frames, pebbles and moss, and no metal anywhere (the "bronze" tool was orange plastic). Fix: `Environment.ts` builds
+a procedural cavern environment (gradient vault + four soft glow patches in the game's light colours, radiance
+×0.55) and pre-filters it once into a PMREM at boot (and after a context restore). Families inside the shared body
+program by the aGlow band each part already carries (`FAMILY` in Materials.ts): flesh 0.55 rough, caramel/pearl
+frames 0.30, **metal (new band ≥ 4, used by the tool's bronze barrel and brass rings) metalness 0.92 / roughness
+0.34**, glass 0.08, microbe jelly 0.40; IBL per family (glass 1.0, jelly 0.7, flesh/frames 0.45, villi 0.25, tissue
+0). Found on the way: three 0.187 ignores `material.envMapIntensity` for materials lit through
+`scene.environment` (it applies `scene.environmentIntensity` to all) — the first attempt lit the tissue floor with
+the full env and washed it pink (clipped share 29–50 %); the env is therefore assigned per material
+(`setSharedEnvironment`), tissue opts out. Hemisphere fill 0.95 → 0.8 so the ambient total stays put ("no extra
+light"). Evidence: `fix6-pbr-tool-glass.jpg` (metal tool with env reflections, glass reflecting the vault, frames
+less plastic), `fix6-pbr-microbes.jpg`; unit tests for family ranges and the tool's metal parts. Cost: one
+256-px PMREM (≈ 6 MB VRAM incl. mips) generated once at boot; one extra `textureLod` pair per fragment on IBL
+materials; 0 draws/tris; programs unchanged in play (all compiled at boot).

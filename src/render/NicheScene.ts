@@ -188,7 +188,10 @@ export function buildNicheView(preset: QualityPreset): NicheView {
 
   // Fixed light set (part of every shader key): one hemisphere + one directional, no shadows.
   // M9: warmer, more saturated key (amber backlight) and a rose ground bounce.
-  scene.add(new HemisphereLight('#ffc0b0', '#7a2440', 0.95));
+  // M13: the hemisphere fill is lowered (0.95 → 0.8) by roughly the share the IBL environment now
+  // supplies to the machine/glass/jelly/villus families (tissue has no IBL) — same ambient level,
+  // but directional and reflected (RENDER_AUDIT F7, "no extra light").
+  scene.add(new HemisphereLight('#ffc0b0', '#7a2440', 0.8));
   const sun = new DirectionalLight('#ffc894', 1.8);
   sun.position.set(-6, 26, -14);
   scene.add(sun, sun.target);

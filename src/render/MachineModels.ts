@@ -41,6 +41,8 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
 
 /** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
 export const FRAME = 2;
+/** aGlow offset marking metal parts (M13 material family: metalness 0.92, roughness 0.34). */
+export const METAL = 4;
 
 /**
  * Tapered organic strut (M11 filigree frames): a tube along a smooth curve whose radius eases from

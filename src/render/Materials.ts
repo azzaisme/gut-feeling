@@ -3,7 +3,7 @@
  * scale with materials, not objects. Animation runs in the vertex shader from one shared time
  * uniform plus per-instance attributes updated at simulation rate (4 Hz), never per frame.
  */
-import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector4, type WebGLProgramParametersWithUniforms } from 'three';
+import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector4, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 
 /**
  * World pulse (spec §2 opening "a living pulse travels across the tissue", §11 Stage 5 "whole-world
@@ -37,6 +37,34 @@ function bindWorldPulse(shader: WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uWPOrigin = WORLD_PULSE.origin;
   shader.uniforms.uWPStrength = WORLD_PULSE.strength;
   shader.uniforms.uWPColor = WORLD_PULSE.color;
+}
+
+/**
+ * M13 image-based lighting (RENDER_AUDIT F7). The env texture is assigned per material, not via
+ * `scene.environment`: three.js 0.187 uses `scene.environmentIntensity` for every material lit by
+ * the scene environment and ignores `material.envMapIntensity`, so per-family IBL strength needs an
+ * explicit `envMap`. Tissue/pads/etc. opt out (envMapIntensity 0 → no envMap, no IBL cost).
+ */
+const IBL_MATERIALS = new Set<MeshStandardMaterial>();
+let iblTexture: Texture | null = null;
+export function setSharedEnvironment(tex: Texture | null): void {
+  iblTexture = tex;
+  for (const m of IBL_MATERIALS) {
+    m.envMap = tex;
+    m.needsUpdate = true;
+  }
+}
+function withIbl(m: MeshStandardMaterial): MeshStandardMaterial {
+  if (m.envMapIntensity > 0) {
+    IBL_MATERIALS.add(m);
+    m.envMap = iblTexture;
+    const d = m.dispose.bind(m);
+    m.dispose = () => {
+      IBL_MATERIALS.delete(m);
+      d();
+    };
+  }
+  return m;
 }
 
 /** GLSL: cheap 2D value noise (0..1), used for organic mottling and vessel ridges. */
@@ -76,6 +104,8 @@ export function makeSeeds(): { value: Vector4[] } {
 
 /** Tissue: vertex-coloured, dull when damaged, warmer with glowing veins when healed. */
 export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
+  // M13: no IBL on tissue — its wet-floor reflection is already shaded in (an env reflection on top
+  // washed the floor pink at grazing angles in the A/B, RENDER_AUDIT fix 6).
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0 });
   const seeds = u.seeds ?? (u.seeds = makeSeeds());
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
@@ -326,8 +356,9 @@ diffuseColor.a = clamp(diffuseColor.a + streak * 0.35, 0.0, 0.97);
 // M11 organic frames (lattice, filigree cages, root legs): parts with aGlow >= 2 are drawn as
 // glossy, honey-like translucent "caramel" (fake transmission: glowing thin edges, a warm inner
 // light, a sharp wet highlight) instead of plastic. The remaining aGlow (minus 2) is the usual mask.
-float frameK = step(1.5, vGlow);
-float glowV = vGlow - 2.0 * frameK;
+float metalK = step(3.5, vGlow);
+float frameK = step(1.5, vGlow) * (1.0 - metalK);
+float glowV = vGlow - 2.0 * frameK - 4.0 * metalK;
 #ifndef GF_SAC
 if (frameK > 0.5) {
   vec3 fc = diffuseColor.rgb;
@@ -352,7 +383,7 @@ if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
 #ifndef GF_SAC
 // Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
-totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK);
+totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK) * (1.0 - metalK);
 #endif
 #ifdef GF_FACE
 // ---- M12 jelly microbes: soft translucent body (light wraps round the edge, a lighter jelly core
@@ -389,6 +420,23 @@ if (vFace.z < 16.0 && facing > 0.25) {
 ${WORLD_PULSE_GLSL}
 ${KEEP_HUE_GLSL}`;
 
+/**
+ * M13 material families inside the shared body program (RENDER_AUDIT F7), keyed by the aGlow band
+ * every part already carries: living flesh (aGlow 0–1) = material roughness (0.55); caramel/pearl
+ * organic frames (2–3) glossy 0.3; metal parts (4–5: the held tool's bronze and brass) metalness
+ * 0.92, roughness 0.34 — they reflect the cavern environment instead of looking like plastic.
+ */
+export const FAMILY = { flesh: { roughness: 0.55, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
+const MACHINE_FAMILY_ROUGHNESS = `#include <roughnessmap_fragment>
+#ifndef GF_SAC
+roughnessFactor = mix(roughnessFactor, ${FAMILY.frame.roughness.toFixed(2)}, step(1.5, vGlow) * (1.0 - step(3.5, vGlow)));
+roughnessFactor = mix(roughnessFactor, ${FAMILY.metal.roughness.toFixed(2)}, step(3.5, vGlow));
+#endif`;
+const MACHINE_FAMILY_METALNESS = `#include <metalnessmap_fragment>
+#ifndef GF_SAC
+metalnessFactor = mix(metalnessFactor, ${FAMILY.metal.metalness.toFixed(2)}, step(3.5, vGlow));
+#endif`;
+
 type MachineVariant = 'body' | 'sac' | 'face';
 
 function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, variant: MachineVariant = 'body', faceR?: { value: number }): void {
@@ -398,16 +446,20 @@ function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, 
     if (faceR) shader.uniforms.uFaceR = faceR;
     bindWorldPulse(shader);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', MACHINE_VERTEX_HEAD).replace('#include <begin_vertex>', MACHINE_VERTEX_BODY).replace('#include <project_vertex>', FACE_VERTEX);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', MACHINE_FRAGMENT_HEAD).replace('#include <emissivemap_fragment>', MACHINE_EMISSIVE);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', MACHINE_FRAGMENT_HEAD)
+      .replace('#include <emissivemap_fragment>', MACHINE_EMISSIVE)
+      .replace('#include <roughnessmap_fragment>', MACHINE_FAMILY_ROUGHNESS)
+      .replace('#include <metalnessmap_fragment>', MACHINE_FAMILY_METALNESS);
   };
   m.customProgramCacheKey = () => key;
 }
 
 /** Opaque living tissue of machines (instanced): glossy, saturated, with a subsurface-like rim. */
 export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0, emissive: new Color('#000000') });
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: FAMILY.flesh.roughness, metalness: 0, envMapIntensity: 0.45, emissive: new Color('#000000') });
   machineShader(m, u, 'machine-body-v4');
-  return m;
+  return withIbl(m);
 }
 
 /**
@@ -415,9 +467,9 @@ export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
  * emissive liquid fill read from the per-instance `aFill` attribute (level in model metres, rgb).
  */
 export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide });
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: FAMILY.glass.roughness, metalness: 0, envMapIntensity: 1.0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide });
   machineShader(m, u, 'machine-glass-v4', 'sac');
-  return m;
+  return withIbl(m);
 }
 
 /**
@@ -426,9 +478,9 @@ export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
  * (x phase, y mood/activity, z growth, w mode: 2 = asleep).
  */
 export function microbeMaterial(u: SharedUniforms, faceRadius: number, opts: { roughness?: number; emissive?: string; emissiveIntensity?: number } = {}): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: opts.roughness ?? 0.32, metalness: 0, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: opts.roughness ?? FAMILY.jelly.roughness, metalness: 0, envMapIntensity: 0.7, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
   machineShader(m, u, 'microbe-face-v2', 'face', { value: faceRadius });
-  return m;
+  return withIbl(m);
 }
 
 /** Build ghost: translucent living silhouette, tinted by validity. */
@@ -446,7 +498,7 @@ export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
  * `droop` 0–1 bends unhealthy villi over; healing stands them upright (spec §11 Stage 2 payoff).
  */
 export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.42, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.25, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uDroop = droop;
@@ -502,5 +554,5 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
       );
   };
   m.customProgramCacheKey = () => 'villus-sway-v6';
-  return m;
+  return withIbl(m);
 }

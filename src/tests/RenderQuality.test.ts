@@ -86,3 +86,46 @@ describe('M13 per-tier tessellation (shared factories)', () => {
     expect(lo).toBeLessThan(hi / 2.5);
   });
 });
+
+describe('M13 material families (PBR ranges)', async () => {
+  const M = await import('../render/Materials');
+  const u = () => ({ time: { value: 0 }, heal: { value: 0 } });
+  it('organic families are dielectric; only metal is metallic; glass is glossy, flesh is not', () => {
+    const F = M.FAMILY;
+    for (const k of ['flesh', 'frame', 'glass', 'jelly'] as const) expect(F[k].metalness).toBe(0);
+    expect(F.metal.metalness).toBeGreaterThanOrEqual(0.8);
+    expect(F.flesh.roughness).toBeGreaterThanOrEqual(0.45);
+    expect(F.frame.roughness).toBeLessThan(F.flesh.roughness);
+    expect(F.glass.roughness).toBeLessThanOrEqual(0.15);
+    expect(F.metal.roughness).toBeGreaterThan(0.2);
+  });
+  it('shared materials stay in range and IBL strength is per family (tissue none)', () => {
+    const body = M.machineBodyMaterial(u());
+    const glass = M.machineSacMaterial(u());
+    const jelly = M.microbeMaterial(u(), 0.1);
+    const tissue = M.tissueMaterial(u());
+    expect(body.metalness).toBe(0);
+    expect(body.roughness).toBeGreaterThanOrEqual(0.45);
+    expect(glass.roughness).toBeLessThanOrEqual(0.15);
+    expect(tissue.envMapIntensity).toBe(0);
+    for (const m of [body, glass, jelly]) {
+      expect(m.envMapIntensity).toBeGreaterThan(0);
+      expect(m.envMapIntensity).toBeLessThanOrEqual(1);
+      expect(m.emissiveIntensity).toBeLessThanOrEqual(1);
+    }
+    expect(glass.envMapIntensity).toBeGreaterThan(body.envMapIntensity);
+  });
+  it('the held tool carries metal parts (aGlow ≥ 4) and organic parts', async () => {
+    const { ToolViewModel } = await import('../render/ToolViewModel');
+    const { PerspectiveCamera, Mesh } = await import('three');
+    const vm = new ToolViewModel(new PerspectiveCamera(), u());
+    let metal = 0, organic = 0;
+    vm.group.traverse((o) => {
+      const g = (o as InstanceType<typeof Mesh>).geometry?.getAttribute('aGlow');
+      if (!g) return;
+      for (let i = 0; i < g.count; i++) (g.getX(i) >= 3.5 ? metal++ : organic++);
+    });
+    expect(metal).toBeGreaterThan(100);
+    expect(organic).toBeGreaterThan(100);
+  });
+});
