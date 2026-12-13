@@ -1,23 +1,222 @@
 # STATUS
 
-Current milestone: **M7 Presentation** (branch `claude/m7-presentation`, built on M6).
+Current milestone: **M8 Ship** (branch `claude/m8-ship`, built on M7).
 Evidence below is from commands actually executed on 2026-12-12 in the development container
-(Linux, Intel Xeon ×4, Node 22, Chromium headless via Playwright 1.63.0, SwiftShader WebGL —
-no GPU, null audio sink). M6, M5, M4, M3, M2, M1 and M0 sections further down are kept as history.
+(Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
+1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
+named. M7 … M0 sections further down are kept as history.
 
 ## Milestone overview (spec §17)
 
 | Milestone | Status |
 |---|---|
-| M0 Foundation | **Implemented and tested** (open items listed below) |
-| M1 First playable | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M2 Network and expansion | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M3 Biological industry | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M4 Recovery and immunity | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M5 Automation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M6 Full campaign | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M7 Presentation | **Implemented and tested** (acceptance demonstrated; open items listed below) |
-| M8 Ship | Not started |
+| M0 Foundation | **Implemented and tested** |
+| M1 First playable | **Implemented and tested** |
+| M2 Network and expansion | **Implemented and tested** |
+| M3 Biological industry | **Implemented and tested** |
+| M4 Recovery and immunity | **Implemented and tested** |
+| M5 Automation | **Implemented and tested** |
+| M6 Full campaign | **Implemented and tested** |
+| M7 Presentation | **Implemented and tested** |
+| M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M8 acceptance (spec §17 M8: “Extracted ZIP launches, no fatal console errors, complete gameplay test, all known defects and test evidence documented”)
+
+| Criterion | Evidence | Status |
+|---|---|---|
+| Extracted ZIP launches (served over HTTP, not file://) | `npm run test:release`: build → `Gut_Feeling_itch.zip` → `scripts/serve-zip.mjs` extracts it into a fresh temp dir (own ZIP reader: CRC/size checked, `index.html` at the root, only relative URLs, no paths outside the root) and serves it on :4180 → `e2e-release/release.spec.ts`: menu renders (> 50 distinct colours), no test bridge, New Game → pointer lock → walk → Save Slot 2 (IndexedDB) → reload → Continue resumes. **Local Chromium: passed.** **GitHub Actions `release` job (run on commit 6112ecc and later): Chromium passed, Firefox 155 passed** (headed under Xvfb; headless Firefox on the GPU-less runner creates no WebGL context — the game then shows its “WebGL 2 is not available” error screen, recorded by the same test before the fix to the CI setup) | Pass |
+| No fatal console errors | Every e2e test asserts an empty console-error list; release smoke on both browsers; screenshot run on the release build: “no console errors” | Pass |
+| No external network requests | e2e `m8` “no external network requests”: all requests during load and play are same-origin, **zero requests after the menu appears**, play continues with the network switched off (`setOffline(true)`); release smoke asserts the same on the extracted ZIP; screenshot run: “no external requests” | Pass |
+| Complete gameplay test | Full campaign in the browser through the stage gates (m1–m5), final test win → ending → results → credits → sandbox → menu Continue (m6), failed test → Retry → Return to Building (m6, and m8 after a reload); headless reference run Stages 1–6 | Pass (automated; no human playtest) |
+| Persistence (spec §16) | `src/persistence/` + `SaveStore.test.ts` (17) + e2e `m8` (11) + `m8-memory` — see the requirement matrix | Pass |
+| All known defects and test evidence documented | This section, *Release-blocking defects*, *Known issues*, *Not verifiable here* | Pass |
+| Full e2e suite green 3× in a row | @@E2E3@@ | @@E2E3S@@ |
+
+## M8 test and build results (2026-12-12)
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **20 files, 290 tests passed** (M7 273 + `SaveStore.test.ts` 17: slots + metadata, quota/denied keep the previous snapshot, read-back rollback, validation before write, serialised concurrent writes, Continue skips a damaged slot, checkpoint matching, localStorage size bound + browser quota, open() fallback chain, import file checks, 11 forged imports rejected without overwrite, v7 fixture migration, migrated save simulates identically for 60 s, legacy key moved once, autosave cadence; `StateMachine` updated) |
+| `npm run test:e2e` | **36 tests** (24 M1–M7 + 11 `m8.spec.ts` + 1 `m8-memory.spec.ts`). @@E2ERUNS@@ |
+| `npm run test:release` (local, Chromium) | 1 passed (extracted ZIP on :4180) |
+| CI `release` job (GitHub Actions, ubuntu-latest) | Chromium + **Firefox 155.0** passed (commit 6112ecc; Firefox headed under Xvfb) |
+| `npm run build` | `dist/index.html` 0.64 kB, CSS 21.21 kB (5.57 kB gzip), JS **1,138.97 kB (321.04 kB gzip)** (+25 kB over M7); test bridge absent (`grep -c runReferenceCampaign dist/assets/*.js` → 0) |
+| `npm run zip` / `npm run zip:check` | `Gut_Feeling_itch.zip` **4 files, 316.5 KiB** (1,133.5 KiB extracted): `index.html`, `assets/index-*.js`, `assets/index-*.css`, `assets/.gitkeep` |
+| `opengame check . --build --json` (CLI 0.13.19 via npx, no login/deploy) | `ok: true`, **0 findings**, 3 files / 1,160,929 bytes; notices only (`.gitkeep` excluded; browser compatibility needs a hosted playtest; optional account integration). Note: the CLI also installs its skills into `~/.claude/skills` as a side effect |
+| `node scripts/soak.mjs … low 600` | 10 min, 0 errors, 4 save/load cycles exact (below) |
+| `node scripts/screenshot-m8.mjs` | 10 screenshots from the release build, no console errors, no external requests |
+
+## §18.3 browser end-to-end scenarios (M8 sign-off)
+
+| Scenario | Must verify | Evidence (test / script, all executed) | Status |
+|---|---|---|---|
+| Fresh player | Menu → intro → pointer lock → first connection → growth → Stage 1 gate; no external instructions | e2e `m1` “fresh player…” (real clicks/keys, guided beacon, captions) and “Stage 1 gate opens from gameplay predicates”; m8 “save/resume” starts from a fresh browser (no Continue, New Game → intro). No external instructions are needed in the UI; a *human* first-time player was not available (see below) | Pass (automated); human test not done |
+| Tool interaction | Build ghost, rotate, valid/invalid place, link typed ports, cancel, inspect, demolish, refund, hotbar, keyboard focus | e2e `m1` “tools: build ghost, rotate, invalid/valid place, catalogue, inspector, demolish refund, undo”, `m2` splitter link, `m3` fermenter chain + vent, `m5` regulator inspector form, `m7` Tab walk through settings, `smoke` keyboard-only menus | Pass |
+| Full campaign | All stage unlocks via gameplay predicates, final test win, ending and sandbox; no debug shortcuts in production | e2e `m1`–`m5` stage gates from predicates; `m6` console Begin → six minutes → ending → results → credits → sandbox → menu Continue; headless `ReferenceRun` Stages 1–6 (gate 5 at 35.7 sim min, final test won 44.8 sim min, 0 interventions). Production build: `grep -c runReferenceCampaign dist/assets/*.js` → 0; release smoke asserts `__gf.test === undefined` | Pass |
+| Failure/recovery | Starve colony, block outputs, overload pressure, pathogen bloom, recover; fail finale and retry from checkpoint | `m3` vent sealed → gas buffer fills, pressure rises, diagnostics names it, reopening recovers; `m4` patch suppression/emergency dispatch; unit `Economy`/`Stage2–5` (starvation → dormancy → recovery, blocked outputs, pressure, bloom); `m6` undersized factory fails → specific metrics → Retry (exact checkpoint) → Return to Building; **m8** the same Retry after a page reload, driven by the persisted checkpoint slot | Pass |
+| Save/resume | Save with active event/order, reload, buffers/cooldowns preserved; import/export; invalid save rejected | **m8** “save/resume…”: Stage 4 factory with an *active* host event and immune orders travelling, beacon cooldowns running, player moved → Save Slot 2 → page reload → Load Slot 2 → time, RNG, Biomass, AP, every buffer, links, event phase, orders (phase/eta/t), beacons (charge/cooldown), patches, gates, finale, regional H/N/B/P/G/R **identical**, pose restored (< 5 cm, yaw exact), then 10 s more simulate on; “export…/import…” (real download; 7 invalid files rejected with the slot unchanged; a v7 file migrated and loaded); “final test saved mid-test…”; “autosave…”; “storage full…”; “storage denied…”; unit `SaveStore.test.ts` (17) | Pass |
+| Browser lifecycle | Escape, alt-tab, resize, fullscreen, iframe, lost pointer lock, audio mute/unmute, reload; no stuck input or timer jumps | `smoke` lost pointer lock / blur / Esc / reload settings; **m8** “browser lifecycle” (resize 1600×900 ↔ 1280×720 buffer follows; hidden tab pauses, 2.5 s absence freezes ticks, resume adds ≤ 3 ticks, held W released while paused → player still), “itch-like cross-origin iframe” (pointer lock, Esc/Resume, fullscreen on/off, saves), “WebGL context loss” (pause + autosave + reload + Continue), “loading from the pause menu right after Esc”; `m7` audio mute/unmute (RMS 0) | Pass |
+| Accessibility | Colour-independent port patterns, remap, reduced motion, keyboard panels, UI scale, subtitles, Low quality | `m7` settings test (remap with conflict, UI scale 125 %, reduced motion, large subtitles, high contrast, patterns, toggle sprint, Low — persisted and applied), `smoke` keyboard menus; M8 slot screen is buttons only (Tab/Enter, Esc = Back) | Pass (no certification claimed) |
+| Stress/performance | 150 machines/250 links, many effects, all regions simulated, repeated save/load, 10-minute soak | `scripts/soak.mjs` 10 min real time (below); `m8-memory` 10 new game/load cycles; M7 Low/Medium stress measurements (PERFORMANCE.md §11) | Pass (software GPU only) |
+
+Screenshots (spec §18.3), refreshed on the **release build** (the extracted ZIP served over HTTP; each
+moment produced as a save file by the scripted reference player in the e2e build, then imported and
+loaded through the release build's own Load → Import… UI — `node scripts/screenshot-m8.mjs`):
+`docs/screenshots/m8-menu.png` (menu, Continue hidden in a fresh browser, storage notice),
+`m8-starter-factory.png`, `m8-villus.png`, `m8-basin.png`, `m8-diagnostics.png` (Tab overlay in the
+basin), `m8-distal.png`, `m8-immune-dispatch.png` (white blood cells on a distal patch, order toast),
+`m8-final-test.png` (dry phase, timeline, live readiness), `m8-results.png` (passed, real stats,
+“Hands off”), `m8-slots.png` (Load screen with slot metadata, Export/Import/Delete).
+The first capture showed most regions black: loading a save left the player without floor collision
+in later regions — a real defect, fixed (see *Defects found and fixed in M8*).
+
+## 10-minute stress soak (spec §15.4, §18.3)
+
+`node scripts/soak.mjs http://127.0.0.1:4173/ low 600` (e2e build, Low, 1280×720, SwiftShader).
+Setup through real commands: Stage 1–5 reference campaign (gate 5 at 2145 s), stress layout and
+`densify` → **281 structures, 247 links**, 12 pathogen patches, 2 immune orders. Then 600 s of
+real-time play (simulation on the wall clock), the camera moved between five viewpoints in all four
+regions, a sample every 30 s and a Save Slot 2 → Load Slot 2 cycle through the pause menu every 120 s.
+
+| Measure | Result |
+|---|---|
+| Duration / simulated time | 600 s wall; sim 2173.75 → 2663.75 s (490 s: SwiftShader frames up to ~0.7 s, the fixed clock drops excess catch-up by design) |
+| Console errors | **0** |
+| Save/load cycles | 4 of 4 ok, loaded time == saved time exactly (2288.75, 2401.25, 2477.5, 2584.5 s), 3.3–4.9 s per cycle incl. the 1.1 s pointer-lock wait |
+| Tick p95 (rolling, 281 structures) | 4.1–7.6 ms (max 7.6 ms; budget 8 ms) |
+| Frame time (software GPU) | median of samples p50 133 ms, p95 550 ms; CPU p95 ≤ 22.7 ms |
+| Draw calls | 72–102 (by viewpoint) |
+| GPU resources | geometries 100 → 118/119 after the first visit to each viewpoint, then flat; textures 8 → 10, flat; programs 35 throughout |
+| JS heap (after forced GC) | 101 MB at setup (reference-campaign scratch), **55.2–56.7 MB** from the first load on, no upward trend |
+
+## Definition of done (spec §19) — content checklist
+
+Ticked only with evidence; the spec's wording is kept.
+
+- [x] **Title screen, opening story, skippable intro, working Continue/New Game/Settings/Credits.** — m1 fresh player + story replay; m8 Continue/New Game slot choice; m7 settings; m6 credits.
+- [x] **Four distinct playable regions and waste outlet, connected gates, safe navigation and fast travel.** — m2–m4 walk-ins, m4 fast travel, screenshots `m8-villus/basin/distal`.
+- [x] **All 21 catalogue machine/link entries from §6.2 plus basic distributor/relay fittings and authored tissue sockets; working recipes, ports, models, state animations and inspector information. Mixed and residual resources included.** — unit `Economy`/`Stage2–5` data and recipe tests; M7 state screenshots.
+- [x] **Three beneficial guilds, defensive guild, actual growth/decline/recovery, visible ecosystem transformation.** — unit colonies/guilds; M7 unhealthy/healthy screenshots.
+- [x] **All 11 host event types in §8, forecast, recovery, results and neural dialogue.** — `Stage5.test.ts` (11 events), `Finale.test.ts` dialogue.
+- [x] **Residual pathogen patches, mucus defence, white blood cell targeting, charge/cooldown, emergency recovery.** — `Stage4.test.ts`, m4 e2e, `m8-immune-dispatch.png`.
+- [x] **AP upgrades, all six stage gates, objective holds, automation presets, blueprint, map and diagnostics.** — `Stage3/5.test.ts`, m3/m5 e2e, `m8-diagnostics.png`.
+- [x] **Final six-minute test, fail/retry/build options, real ending, results, credits and sandbox.** — `Finale.test.ts`, m6 + m8 e2e, `m8-final-test.png`, `m8-results.png`.
+- [x] **Finished visual assets, lighting, materials, particles, original/licensed audio and all settings.** — M7 evidence; ASSETS.md (everything procedural/original). *Not verified:* real-GPU look/fps and a human listening pass.
+- [x] **Local save slots, autosave, checkpoint, export/import, settings persistence and graceful error handling.** — M8 matrix below.
+- [x] **Three.js static build with no missing assets or mandatory external services, production ZIP at archive root, README, STATUS, ASSETS, RELEASE.** — zip:check, release smoke (local + CI Chromium/Firefox), no-network test; docs present.
+- [~] **Typecheck, unit tests, production build, browser smoke tests, full campaign proof, stress test and documented limitations.** — all executed and passing (above); the stress test ran on a software GPU only, so the *performance* half of it (30 fps on integrated laptops) is **not proven** — see *Not verifiable here*.
+
+## Release-blocking defects (spec §19)
+
+Checked against the §19 list; **none open in this container**:
+
+| §19 blocking class | Result |
+|---|---|
+| Inability to start or resume | None: boot → menu on Chromium (local + CI) and Firefox (CI); resume via Continue/Load tested after reloads, context loss, mid-test. Without WebGL 2 the game shows a clear error screen with Retry/Reload instead of starting (headless Firefox on a GPU-less CI runner showed exactly that). |
+| Inaccessible critical machine | None found (m1–m5 reach and use every stage's machines through real commands/UI). |
+| Stage progression impossible under a sane factory | None: reference run + a non-reference Stage 1 layout pass all gates. |
+| Negative/duplicated resources | None: ledger invariants every tick in the reference runs; save/load reproduces outcomes exactly. |
+| Irreversible softlock in normal campaign | None known; finale failure always offers Return to Building (and Retry when the checkpoint exists). |
+| Broken pointer lock | None: lock/release/refusal paths tested in page and in a cross-origin sandboxed iframe; a refused lock after Load now lands on the pause screen (fixed in M8). |
+| Unhandled fatal runtime error | None observed in any test, the soak or the screenshot runs (console-error assertions everywhere). |
+| Missing ending or victory condition | None (m6). |
+| Save corrupting otherwise valid state | None: validate-before-write, read-back with rollback, import rejects without overwriting (unit + e2e). |
+| Unlicensed bundled assets | None: all original/procedural (ASSETS.md). |
+| Inaccessible mandatory input at supported resolution | None at 1280×720 (all e2e run there). |
+
+**Not ready to call “verified for release” without the owner:** real integrated-GPU frame rate and a
+human playtest have not been done (below). They are not defects found, but they are unproven.
+
+## Not verifiable here (explicitly not claimed)
+
+- **Real-GPU frame rate** (the binding 30 fps floor on integrated-GPU laptops, 60 fps Medium target):
+  no GPU in the container; all frame numbers are SwiftShader (CPU) and only show relative cost.
+  Simulation tick cost is real (p95 well under the 8 ms budget).
+- **Human playtest** (spec §18.3 “test one new player”): none available; the game was played only by
+  automated scripts and the reference player.
+- **Firefox**: Playwright's Firefox cannot be downloaded here (network policy: `cdn.playwright.dev` →
+  403). CI covers it instead: the `release` job installs Playwright's Firefox 155.0 and the release smoke
+  **passed** on the extracted ZIP (boot, play, IndexedDB save, reload, Continue, no errors, no
+  external requests), headed under Xvfb because headless Firefox on a GPU-less runner gets no WebGL
+  context. The full 36-test e2e suite runs on Chromium only.
+- **Safari / Edge / other**: untested (best effort per spec §16).
+- **itch.io itself**: not uploaded (owner's Action deploys on merge to `main`; agents never publish).
+  The itch player was approximated by a cross-origin, sandboxed iframe (`allow-scripts
+  allow-same-origin allow-pointer-lock allow-downloads …`, `allowfullscreen`).
+- **Listening test** of the audio by a person (verified by graph inspection/RMS only).
+
+## M8 requirement matrix
+
+| § | Requirement | Implementation | Test / evidence | Status |
+|---|---|---|---|---|
+| 16 | Local save via IndexedDB (preferred) or size-bounded localStorage, versioned schema | `persistence/Backends.ts` (`IndexedDbBackend` one readwrite transaction per put, durability strict; `LocalStorageBackend` 1.5 MB/slot, 4.2 MB total; `MemoryBackend`), `SaveStore.open` fallback chain; SaveCodec v8 | unit open()/size bound/quota; e2e `kind: 'indexeddb'`; storage-denied e2e (memory mode announced) | Done |
+| 16 | Three manual slots + autosave + independent pre-finale checkpoint | `SaveStore` slots `slot1–3`, `autosave`, `checkpoint`; `GameApp.captureCheckpoint` writes the checkpoint slot; `checkpointFor` matches seed/forecast/time on load | unit; e2e mid-test save → reload → Retry uses the persisted checkpoint | Done |
+| 16 | Atomic write: keep last valid snapshot until the new one validates and commits | `SaveStore.saveText`: full decode → put → read back byte-identical + decodable → else restore previous/remove | unit quota/denied/verify/invalid; e2e storage full | Done |
+| 16 | Autosave every 60 sim s, stage transition, finale start/result, manual menu exit; never mid-transaction | `persistence/Autosave.ts AutosavePolicy` (pure), `GameApp.maybeAutosave` (after the tick loop, i.e. between ticks — commands are atomic and applied at tick start — and no write in flight), `autosaveNow` on finale result / menu exit / context loss | unit cadence (incl. non-boundary frames); e2e 59 s → none, 60 s → 1, 121 s → 2, menu exit → 3; finale-start reason observed | Done |
+| 16 | Settings stored independently | `app/Settings.ts` (own localStorage key, unchanged) | M7 e2e | Done |
+| 16, 13.1 | Last saved time, success/failure feedback, slot metadata | `SlotsScreen` (stage/status, play time, saved time + “x min ago”, status line `data-result`), pause line “Last saved to Slot n … · autosave …”, HUD toasts for autosave failure/stage autosaves | e2e metadata/status assertions | Done |
+| 16 | Storage denial/quota must not crash or pretend success | Results with `reason` quota/denied/invalid/verify; UI shows the message; memory mode says saves end with the tab | unit; e2e storage full (manual + autosave fail visibly, previous slot intact), storage denied | Done |
+| 16 | Export Save (JSON) / Import Save (type, size, schema, version, finite numbers, IDs, references, ranges; reject without overwriting) | `SaveStore.importFile/checkImportFile/importText` → `decodeSave`; re-encoded at the current version; `GameApp.download` (Blob link) | unit 11 forged cases; e2e real download + 7 invalid files (png, broken JSON, wrong format, non-number, newer version, dangling reference, range) rejected with the slot unchanged | Done |
+| 16 | Per-browser storage communicated | Menu, slot screen, RELEASE.md, README | e2e/release smoke check the notice text | Done |
+| 16 | Migration test from an older fixture | `MIGRATIONS[7]` (v7 → v8 adds `player`), `src/tests/fixtures/save-v7-stage2.json` (committed, generated by the v7 build), `migrateLegacy` (old won-ecosystem key → autosave) | unit (migrates, simulates identically, legacy key moved once, invalid legacy kept); e2e imports the v7 file and loads it | Done |
+| 16 | Save/load reproduces outcomes; views/collision rebuilt from canonical state | `startSession` rebuilds views and now **collision from the save's open gates**; player pose stored in the state (never read by the sim) | unit (migrated run identical 240 ticks; M6 10-min reproduction); e2e canonical-state equality + player stays grounded after load | Done |
+| 13.1 | Main menu: Continue (only with a valid save), New Game (confirm overwrite / choose slot), Load | `Screens.buildMenu`, `GameApp.refreshContinue` (`latestValid` decodes), `newGame` (fresh browser → Slot 1 straight away, otherwise slot choice with inline overwrite confirmation) | e2e (Continue hidden fresh, visible after a save, picks newest; overwrite confirm/cancel) | Done |
+| 13.1 | Pause: Resume, Save, Load/slots, Settings, Main menu (confirm unsaved) | `Screens.buildPause`, `updatePauseSaveInfo` (confirmation says how long since the last manual save and that the autosave keeps the run) | e2e | Done |
+| 15.3 | Context loss: pause, restore/reload prompt, preserve latest save | `onContextLost` → pause + immediate autosave, overlay reports the result, Reload button; Resume refused while lost | e2e context loss → autosave → reload → Continue at the same sim time; smoke restore path | Done |
+| 15.3, 18.3 | Resize, alt-tab/visibility, lost pointer lock, no stuck input or timer jumps | Existing handlers (M0–M7); verified | e2e lifecycle (rate-bounded ticks after resume, held key released) | Done |
+| 16, 18.3 | iframe pointer lock/fullscreen; audio gesture | `focusSafely` (no programmatic focus inside an untouched cross-origin frame — it logged a permissions-policy error); existing lock/fullscreen/audio code | e2e cross-origin sandboxed iframe (lock, Esc/Resume, fullscreen on/off, saves); m7 audio | Done |
+| 15.4 | Dispose GPU resources; memory after repeated new game/load | Existing disposal; verified | `m8-memory`: 10 cycles, geometries 90 / textures 7 / programs 35 constant, heap 49.0 → 49.9 MB; soak flat | Done |
+| 16, 19 | ZIP of dist contents at root, verified by serving the extracted ZIP; no file:// | `scripts/zip.mjs`, `scripts/serve-zip.mjs`, `playwright.release.config.ts`, `e2e-release/` | local + CI (Chromium, Firefox) | Done |
+| 16 | No external network dependencies during gameplay | — | e2e (offline play, zero requests after menu); release smoke | Done |
+| 16 | Test Chrome and Firefox desktop; record versions, limitations, known issues | README “Browser support”, this file | Chromium 158 (local), Chromium 153 + Firefox 155 (CI release smoke) | Done for Chromium; Firefox: release smoke only |
+| 16 | RELEASE.md: title, short description, controls, disclaimer, credits, itch page setup | `RELEASE.md` | — | Done |
+| 0, 19 | No stale player-facing text about builds/milestones | Removed: menu “Save slots arrive in a later build…”, Stage 6 objective hint “…arrives in the next build…”, “demo beacon” in an objective hint; audit by grep of data/UI/dialogue/lore/log strings (“build”, “milestone”, “later”, “arrive”, “M[0-9]”, “demo”, “placeholder”, “TODO”) | grep audit (only code comments remain) | Done |
+
+## Known issues / gaps after M8
+
+- Real-GPU performance and a human playtest: see *Not verifiable here*.
+- The pre-test checkpoint lives per browser and is not part of exported files: an imported mid-test
+  save resumes the test, but Retry is then hidden (Return to Building still works) — stated on the
+  results screen and in README.
+- Saves are per browser/site; no cloud sync (by design: no accounts or servers).
+- Export uses a Blob download link; a host page whose iframe sandbox lacks `allow-downloads` would
+  block it (the slot screen then reports “Export failed”). itch.io's player was not tested live.
+- Simulated play time is shown in slot metadata (pauses excluded); wall-clock play time is not tracked.
+- In software rendering the simulation runs slower than real time when frames take > 0.25 s (the
+  fixed clock drops catch-up beyond its cap by design — no spiral, no timer jump).
+- Firefox is covered by the release smoke in CI only; the long e2e suite runs on Chromium.
+- `opengame check` installs OpenGame skills into `~/.claude/skills` as a CLI side effect.
+
+### Defects found and fixed in M8
+
+1. **Loading a save in a later region dropped the player through the floor** (collision was always
+   rebuilt with every gate closed): `startSession` now builds collision from the state's open gates;
+   e2e asserts the player stays grounded after a load.
+2. **Load from the pause menu while the browser refused pointer lock left the slot list up in the
+   PAUSED state with no Resume button**: the pause screen (with the retry notice) is now shown; e2e.
+3. **Inside a cross-origin iframe, menu focus logged a permissions-policy violation** before the
+   player had clicked the frame: focus is skipped there until the frame has focus; iframe e2e asserts
+   no console errors.
+4. **The autosave could starve while commands were queued**: the first boundary rule also required an
+   empty command queue; with the e2e clock frozen a queued command never drained, so the finale-start
+   autosave never came (seen on the CI runner). Queued commands are not part of the state and are
+   applied atomically at tick start, so the rule is now “between ticks, no write in flight”.
+5. Stale player-facing text (three strings) removed.
+
+### Test robustness fixed in M8 (CI runner is slower than the container)
+
+- Scripted e2e runs now freeze the simulation clock *before* entering the world (m6, m8), so no
+  wall-clock tick runs first and the scripted factory is identical on any machine (the undersized
+  final-test prep once arrived with readiness not green on CI).
+- m5 regulator test waits on a simulation-time predicate (vault past the threshold) instead of a
+  fixed tick count; m7 toggle-sprint compares the controller's own speed instead of wall-clock
+  distance; the lifecycle timer-jump check is rate-based.
+- CI e2e job limit 20 → 40 min (the suite grew from 24 to 36 tests; ~36 min on the runner).
+
+---
+
+# History (M7 … M0)
 
 ## M7 acceptance (spec §17 M7 “Presentation”: audio, visual polish, settings/accessibility)
 
