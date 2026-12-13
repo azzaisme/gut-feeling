@@ -2,7 +2,7 @@
  * Small procedural-geometry kit: paint vertex colours, add the `aGlow` emissive mask, transform
  * and merge parts into one non-indexed geometry (one draw per material), flip faces.
  */
-import { BufferAttribute, BufferGeometry, CapsuleGeometry, Color, Matrix4, Euler, Quaternion, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, LatheGeometry, Matrix4, Euler, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type Curve } from 'three';
 
 const THREE_GEOMS = { CapsuleGeometry };
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -255,4 +255,65 @@ export function seamStats(g: BufferGeometry, minDeg = 8, creaseDeg = 60): { posi
     if (same(i0, i1) && same(i1, i2)) flat++;
   }
   return { positions: groups.size, seams, flatShare: tris ? flat / tris : 0 };
+}
+
+// ---------------------------------------------------------------------------------------------
+// M13 tessellation factories. Every curved procedural primitive goes through these so the
+// segment counts are one per-tier parameter: authored counts are the High-tier reference ×1, the
+// active scale multiplies them (Low 0.5, Medium 0.75, High 1.25), and a size cap stops tiny parts
+// (4 cm bulbs) from spending as many segments as a 2 m dome: no edge shorter than `MIN_EDGE` m.
+// ---------------------------------------------------------------------------------------------
+export type TessTier = 'low' | 'medium' | 'high';
+export const TESS_SCALE: Readonly<Record<TessTier, number>> = { low: 0.5, medium: 0.75, high: 1.25 };
+const MIN_EDGE: Readonly<Record<TessTier, number>> = { low: 0.05, medium: 0.03, high: 0.018 };
+let tessScale = 1;
+let minEdge = 0.018;
+
+/** Build with the given tier's tessellation (factories inside `build` read it). */
+export function withTessellation<T>(tier: TessTier, build: () => T): T {
+  const ps = tessScale, pe = minEdge;
+  tessScale = TESS_SCALE[tier];
+  minEdge = MIN_EDGE[tier];
+  try {
+    return build();
+  } finally {
+    tessScale = ps;
+    minEdge = pe;
+  }
+}
+
+/** Current scale (1 outside withTessellation — the authored counts). */
+export function tessellationScale(): number {
+  return tessScale;
+}
+
+/** Scaled segment count: authored × tier scale, at least `min`, at most one edge per MIN_EDGE of `length` m. */
+export function seg(n: number, min = 3, length = Infinity): number {
+  const cap = Number.isFinite(length) ? Math.max(min, Math.ceil(length / minEdge)) : Infinity;
+  return Math.max(min, Math.min(cap, Math.round(n * tessScale)));
+}
+
+const TAU = Math.PI * 2;
+export function sphere(r: number, w = 32, h = 16, phiStart?: number, phiLength?: number, thetaStart?: number, thetaLength?: number): SphereGeometry {
+  return new SphereGeometry(r, seg(w, 6, TAU * r), seg(h, 4, Math.PI * r), phiStart, phiLength, thetaStart, thetaLength);
+}
+export function torus(r: number, tube: number, radial = 12, tubular = 48, arc?: number): TorusGeometry {
+  return new TorusGeometry(r, tube, seg(radial, 4, TAU * tube), seg(tubular, 8, (arc ?? TAU) * r), arc);
+}
+export function capsule(r: number, length: number, capSeg = 4, radial = 12, heightSeg = 1): CapsuleGeometry {
+  return new CapsuleGeometry(r, length, seg(capSeg, 2, (Math.PI / 2) * r), seg(radial, 6, TAU * r), heightSeg);
+}
+export function cylinder(rTop: number, rBottom: number, h: number, radial = 32, heightSeg = 1, open = false, thetaStart?: number, thetaLength?: number): CylinderGeometry {
+  return new CylinderGeometry(rTop, rBottom, h, seg(radial, 5, TAU * Math.max(rTop, rBottom)), heightSeg, open, thetaStart, thetaLength);
+}
+export function cone(r: number, h: number, radial = 32, heightSeg = 1, open = false): ConeGeometry {
+  return new ConeGeometry(r, h, seg(radial, 5, TAU * r), heightSeg, open);
+}
+export function latheOf(points: Vector2[], segments = 32): LatheGeometry {
+  let rMax = 0;
+  for (const p of points) rMax = Math.max(rMax, Math.abs(p.x));
+  return new LatheGeometry(points, seg(segments, 6, TAU * rMax));
+}
+export function tube(curve: Curve<Vector3>, tubular = 32, radius = 0.1, radial = 8, closed = false): TubeGeometry {
+  return new TubeGeometry(curve, seg(tubular, 3, curve.getLength()), radius, seg(radial, 4, TAU * radius), closed);
 }

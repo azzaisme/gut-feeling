@@ -186,3 +186,16 @@ positions (merged-part contacts), flat-shaded share 3–4 % → 0.6–0.9 %; vil
 chamber frame 113 → 0; fermenter 88 → 0, enzymeGland 158 → 36 (octahedron gems, intentional), moss 3 → 0; crops
 `fix1-normals-villi.jpg`, `fix1-normals-wall.jpg`. Cost: 0 draws, 0 triangles, 0 programs; boot +≈ 0.3 s CPU in
 Node for all four regions (one Map pass per mesh).
+
+**Fix 2 — tessellation per tier (F9).** Root cause: segment counts were literals in each file and Low/Medium
+read a 787-line halved copy (`MachineModelsLow.ts`), so Medium drew Low silhouettes while landmarks/scatter were
+fixed for every tier (Low drew the 187 k-tri arch lattice). Fix: `GeometryKit` factories `sphere/torus/capsule/
+cylinder/cone/latheOf/tube` + `strut` take authored (High-reference) counts × the tier scale (Low 0.5, Medium 0.75,
+High 1.25) with a size cap (no edge shorter than 5 / 3 / 1.8 cm), set by `withTessellation(tier)`; every machine,
+landmark, scatter and pathogen file uses them; `MachineModelsLow.ts` deleted; `MachineViews.setTier()` builds a
+tier's machine set once and swaps geometries (same attributes/programs). Landmark/scatter tessellation follows the
+tier chosen at boot. Evidence: `fix2-tessellation-fermenter.jpg` (Medium struts lose their polygonal outline);
+unit tests `RenderQuality.test.ts` (per-tier counts, size caps, Low < Medium < High). Cost (`m13-probe`, after
+campaign 5, 1280×720): **Low** basin 407 k → **288 k** tris, distal 639 k → **376 k**; **Medium** 820 k → **720 k**,
+956 k → **799 k**; **High** 1.22 M → 1.49 M, 1.48 M → 1.93 M (High spends the headroom; villi LOD in fix 3 takes most of
+it back). Draws and programs unchanged (62/77, 70/85, 73/88; 38).

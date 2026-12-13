@@ -19,15 +19,15 @@ import {
   BufferAttribute,
   BufferGeometry,
   CatmullRomCurve3,
-  TubeGeometry,
+  
   CircleGeometry,
   Color,
-  ConeGeometry,
-  CylinderGeometry,
+  
+  
   DoubleSide,
   Group,
   InstancedMesh,
-  LatheGeometry,
+  
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -37,8 +37,8 @@ import {
   PointsMaterial,
   RingGeometry,
   Sphere,
-  SphereGeometry,
-  TorusGeometry,
+  
+  
   Vector2,
   Vector3,
   type Scene,
@@ -50,7 +50,7 @@ import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
 import { distalNorthMouthZ, mouthHalfAngle } from '../world/WorldLayout';
-import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
+import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals, cone, cylinder, latheOf, sphere, torus, tube } from './GeometryKit';
 import { machineBodyMaterial, machineSacMaterial, tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
@@ -62,7 +62,7 @@ const MAX_FLORA = 140;
 const PULSE_BEADS = 7;
 const DRAIN_PARTICLES = 90;
 
-const lathe = (pts: [number, number][], seg = 64) => new LatheGeometry(pts.map(([x, y]) => new Vector2(x, y)), seg);
+const lathe = (pts: [number, number][], seg = 64) => latheOf(pts.map(([x, y]) => new Vector2(x, y)), seg);
 
 /** Inner wall of a round hall with openings (faces the centre); haustral pouches like the basin. */
 function hallWall(cx: number, cz: number, R: number, H: number, gaps: readonly { angle: number; half: number }[], cols = 140, pouch = 1): BufferGeometry {
@@ -121,7 +121,7 @@ function buildArch(uniforms: SharedUniforms) {
   const curve = new CatmullRomCurve3(pts);
   const R0 = 2.0;
   const ZS = 1.45;
-  const tubeGeo = new TubeGeometry(curve, 144, R0, 18, false);
+  const tubeGeo = tube(curve, 144, R0, 18, false);
   tubeGeo.scale(1, 1, ZS);
   tubeGeo.setAttribute('color', new BufferAttribute(new Float32Array(tubeGeo.getAttribute('position').count * 3).fill(1), 3));
   const lattice: Part[] = [];
@@ -143,7 +143,7 @@ function buildArch(uniforms: SharedUniforms) {
   for (let k = 0; k < K; k++) {
     const rp: Vector3[] = [];
     for (let i = 0; i <= N; i++) rp.push(ribPt(k, i));
-    lattice.push({ geometry: new TubeGeometry(new CatmullRomCurve3(rp), 180, 0.1, 10, false), color: '#ffe6e0', color2: '#f4c4c8', glow: FRAME + 0.3 });
+    lattice.push({ geometry: tube(new CatmullRomCurve3(rp), 180, 0.1, 10, false), color: '#ffe6e0', color2: '#f4c4c8', glow: FRAME + 0.3 });
   }
   for (let k = 0; k < K; k++) {
     for (let i = 2 + (k % 2) * 2; i < N - 1; i += 4) {
@@ -152,8 +152,8 @@ function buildArch(uniforms: SharedUniforms) {
       const mid = a.clone().add(b).multiplyScalar(0.5);
       const c = curve.getPointAt(Math.min(1, (i + 0.5) / N));
       mid.add(mid.clone().sub(c).multiplyScalar(0.04));
-      lattice.push({ geometry: new TubeGeometry(new CatmullRomCurve3([a, mid, b]), 9, 0.075 + ((i + k) % 3) * 0.015, 10, false), color: '#ffe0dc', color2: '#f0bcc4', glow: FRAME + 0.25 });
-      lattice.push({ geometry: new SphereGeometry(0.15, 14, 10), color: '#fff0ec', glow: FRAME + 0.3, position: [a.x, a.y, a.z] });
+      lattice.push({ geometry: tube(new CatmullRomCurve3([a, mid, b]), 9, 0.075 + ((i + k) % 3) * 0.015, 10, false), color: '#ffe0dc', color2: '#f0bcc4', glow: FRAME + 0.25 });
+      lattice.push({ geometry: sphere(0.15, 14, 10), color: '#fff0ec', glow: FRAME + 0.3, position: [a.x, a.y, a.z] });
     }
   }
   // M12 (art target: the arch is packed with bulbous glowing green cells): plump wobbly lime cells
@@ -171,7 +171,7 @@ function buildArch(uniforms: SharedUniforms) {
     const d = R0 - r * 0.5;
     const c = p.clone().addScaledVector(n, Math.cos(th) * d).addScaledVector(b, Math.sin(th) * d);
     const lime = ['#9cf53e', '#b4ff5a', '#7ee83a', '#c8ff7a'][i % 4]!;
-    lattice.push({ geometry: wobble(new SphereGeometry(r, 24, 18), r * 0.09, 3.2, i), color: lime, color2: '#5cc82a', glow: 0.55 + rnd.next() * 0.25, position: [c.x, c.y, c.z], scale: [1, 0.92, 1.05] });
+    lattice.push({ geometry: wobble(sphere(r, 24, 18), r * 0.09, 3.2, i), color: lime, color2: '#5cc82a', glow: 0.55 + rnd.next() * 0.25, position: [c.x, c.y, c.z], scale: [1, 0.92, 1.05] });
   }
   const latticeGeo = mergeParts(lattice);
   latticeGeo.scale(1, 1, ZS);
@@ -207,7 +207,7 @@ function tissueParts(): Part[] {
   const north = mouthHalfAngle(R, hw);
   const south = mouthHalfAngle(R, o.corridor.halfWidth);
   parts.push({ geometry: hallWall(cx, cz, R, DISTAL.wallHeight, [{ angle: -Math.PI / 2, half: north }, { angle: Math.PI / 2, half: south }]), color: '#a8486e', color2: '#6a3060', glow: 0.32 });
-  const dome = new SphereGeometry(R + 1.8, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
+  const dome = sphere(R + 1.8, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (DISTAL.domeHeight - DISTAL.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, DISTAL.wallHeight - 0.6, cz);
   wobble(dome, 0.7, 0.25);
@@ -215,7 +215,7 @@ function tissueParts(): Part[] {
   // Corridor from the basin's south ring: a tube with a floor strip.
   const z0 = DISTAL.corridor.z0 + 3;
   const z1 = distalNorthMouthZ() + 1;
-  const tube = new CylinderGeometry(hw + 0.6, hw + 0.6, z1 - z0, 48, 4, true);
+  const tube = cylinder(hw + 0.6, hw + 0.6, z1 - z0, 48, 4, true);
   tube.rotateX(Math.PI / 2);
   parts.push({ geometry: flipFaces(tube), color: '#5a3050', color2: '#3e2440', glow: 0.5, position: [cx, 4.2, (z0 + z1) / 2] });
   const cfloor = new PlaneGeometry(hw * 2 + 1.6, z1 - z0 + 2, 2, 6);
@@ -238,13 +238,13 @@ function tissueParts(): Part[] {
   // Immune-entry crypts: ivory pore lips in the walls (white blood cells leave from here).
   for (const e of REGIONS.distal.immuneEntries) {
     const ang = Math.atan2(e[2] - cz, e[0] - cx);
-    parts.push({ geometry: new TorusGeometry(1.25, 0.35, 20, 56), color: '#fff2e6', color2: '#e8d4c8', glow: 0.9, position: [e[0], 1.6, e[2]], rotation: [0, -ang + Math.PI / 2, 0] });
+    parts.push({ geometry: torus(1.25, 0.35, 20, 56), color: '#fff2e6', color2: '#e8d4c8', glow: 0.9, position: [e[0], 1.6, e[2]], rotation: [0, -ang + Math.PI / 2, 0] });
     parts.push({ geometry: new CircleGeometry(1.15, 40), color: '#3a1c2a', glow: 0.2, position: [e[0] + Math.cos(ang) * 0.25, 1.6, e[2] + Math.sin(ang) * 0.25], rotation: [0, -ang - Math.PI / 2, 0] });
   }
   // Bubble pool rims (the distal gas pocket).
-  for (const pk of DISTAL.pockets) parts.push({ geometry: new TorusGeometry(1.35, 0.22, 16, 56), color: '#e07aa0', color2: '#b05a80', glow: 0.7, position: [pk.position[0], 0.08, pk.position[2]], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] });
+  for (const pk of DISTAL.pockets) parts.push({ geometry: torus(1.35, 0.22, 16, 56), color: '#e07aa0', color2: '#b05a80', glow: 0.7, position: [pk.position[0], 0.08, pk.position[2]], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] });
   // Food inlet orifice above the distal collector site.
-  parts.push({ geometry: new TorusGeometry(1.8, 0.5, 20, 64), color: '#ffb0c8', glow: 0.8, position: [DISTAL.inlet[0], DISTAL.domeHeight - 3, DISTAL.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: torus(1.8, 0.5, 20, 64), color: '#ffb0c8', glow: 0.8, position: [DISTAL.inlet[0], DISTAL.domeHeight - 3, DISTAL.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // ---- The Waste Outlet alcove (desaturated earth / plum, smooth downward channels) ----
   const [ox, , oz] = o.center;
   const s0 = cz + R * Math.cos(south) - 1;
@@ -252,14 +252,14 @@ function tissueParts(): Part[] {
   const sfloor = new PlaneGeometry(o.corridor.halfWidth * 2 + 1.6, s1 - s0 + 2, 2, 4);
   sfloor.rotateX(-Math.PI / 2);
   parts.push({ geometry: sfloor, color: '#4e3a3a', color2: '#3a2a30', position: [ox, 0.004, (s0 + s1) / 2] });
-  const stube = new CylinderGeometry(o.corridor.halfWidth + 0.6, o.corridor.halfWidth + 0.6, s1 - s0, 40, 2, true);
+  const stube = cylinder(o.corridor.halfWidth + 0.6, o.corridor.halfWidth + 0.6, s1 - s0, 40, 2, true);
   stube.rotateX(Math.PI / 2);
   parts.push({ geometry: flipFaces(stube), color: '#5a4440', color2: '#3e2e32', glow: 0.3, position: [ox, 4.4, (s0 + s1) / 2] });
   const ofloor = new CircleGeometry(o.radius + 1, 96);
   ofloor.rotateX(-Math.PI / 2);
   parts.push({ geometry: ofloor, color: '#54423c', color2: '#3a2c30', position: [ox, 0.003, oz] });
   parts.push({ geometry: hallWall(ox, oz, o.radius, 7, [{ angle: -Math.PI / 2, half: mouthHalfAngle(o.radius, o.corridor.halfWidth) }], 56, 0.5), color: '#4e3a3a', color2: '#2e2228', glow: 0.18 });
-  const odome = new SphereGeometry(o.radius + 1.2, 64, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+  const odome = sphere(o.radius + 1.2, 64, 20, 0, Math.PI * 2, 0, Math.PI / 2);
   odome.scale(1, 0.55, 1);
   odome.translate(ox, 6.4, oz);
   parts.push({ geometry: flipFaces(odome), color: '#30222a', color2: '#221a20', glow: 0.1 });
@@ -268,7 +268,7 @@ function tissueParts(): Part[] {
   const [dx, , dz] = o.drain;
   parts.push({ geometry: flipFaces(lathe([[2.55, 0.9], [2.3, 0.72], [1.8, 0.4], [1.35, 0.12], [1.1, 0.03]], 72)), color: '#3a2a2c', color2: '#22161a', glow: 0.05, position: [dx, 0, dz] });
   parts.push({ geometry: new CircleGeometry(1.15, 64).rotateX(-Math.PI / 2), color: '#0a0507', position: [dx, 0.035, dz] });
-  parts.push({ geometry: new TorusGeometry(2.55, 0.28, 20, 80), color: '#c8a08a', color2: '#9a7a6a', glow: 0.55, position: [dx, 0.85, dz], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: torus(2.55, 0.28, 20, 80), color: '#c8a08a', color2: '#9a7a6a', glow: 0.55, position: [dx, 0.85, dz], rotation: [Math.PI / 2, 0, 0] });
   for (const os of OUTLET_SOCKETS.filter((x) => x.region === 'distal' && Math.hypot(x.position[0] - ox, x.position[2] - oz) < o.radius)) {
     const len = Math.hypot(os.position[0] - dx, os.position[2] - dz);
     const groove = new PlaneGeometry(0.9, len, 1, 4);
@@ -278,11 +278,11 @@ function tissueParts(): Part[] {
   // Signpost: a tall stalk with a round sign bearing a downward-arrow glyph (geometry, not text).
   // The sign faces the corridor (−z), so it reads from the distal colon's south mouth.
   const sp: [number, number, number] = [ox - 3.4, 0, oz - 5.2];
-  parts.push({ geometry: new CylinderGeometry(0.16, 0.22, 2.6, 20), color: '#8a6a60', position: [sp[0], 1.3, sp[2]] });
-  parts.push({ geometry: new CylinderGeometry(1.0, 1.0, 0.16, 56), color: '#efe2c8', glow: 0.7, position: [sp[0], 2.9, sp[2]], rotation: [Math.PI / 2, 0, 0] });
-  parts.push({ geometry: new TorusGeometry(1.0, 0.09, 12, 56), color: '#ff9a6a', glow: 1, position: [sp[0], 2.9, sp[2] - 0.05] });
+  parts.push({ geometry: cylinder(0.16, 0.22, 2.6, 20), color: '#8a6a60', position: [sp[0], 1.3, sp[2]] });
+  parts.push({ geometry: cylinder(1.0, 1.0, 0.16, 56), color: '#efe2c8', glow: 0.7, position: [sp[0], 2.9, sp[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: torus(1.0, 0.09, 12, 56), color: '#ff9a6a', glow: 1, position: [sp[0], 2.9, sp[2] - 0.05] });
   parts.push({ geometry: new RoundedBoxGeometry(0.24, 0.85, 0.1, 1, 0.05), color: '#3a1e1a', position: [sp[0], 3.05, sp[2] - 0.12] });
-  parts.push({ geometry: new ConeGeometry(0.42, 0.48, 6), color: '#3a1e1a', position: [sp[0], 2.5, sp[2] - 0.12], rotation: [Math.PI, 0, 0] });
+  parts.push({ geometry: cone(0.42, 0.48, 6), color: '#3a1e1a', position: [sp[0], 2.5, sp[2] - 0.12], rotation: [Math.PI, 0, 0] });
   // Stage 5 tease: the neural console pedestal beside the drain (wakes with the Stage 4 gate).
   parts.push({ geometry: wobble(lathe([[0.9, 0], [0.7, 0.4], [0.45, 1.0], [0.6, 1.25], [0.75, 1.3]], 40), 0.05, 3), color: '#7a5a72', color2: '#5a3e56', glow: 0.2, position: [ox + 5, 0, oz - 2.5] });
   // M9: luminous stream round the wall band (merged into the tissue mesh).
@@ -405,7 +405,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   disposables.push(arch.tube, arch.lattice, arch.tubeMat, arch.latticeMat);
 
   // Neural pulse: bright beads running along the arch (one instanced additive draw).
-  const beadGeo = new SphereGeometry(0.55, 24, 16);
+  const beadGeo = sphere(0.55, 24, 16);
   const beadMat = new MeshBasicMaterial({ color: '#ffe0f2', transparent: true, opacity: 0.9, depthWrite: false, blending: AdditiveBlending });
   const beads = new InstancedMesh(beadGeo, beadMat, PULSE_BEADS);
   beads.frustumCulled = false;
@@ -416,10 +416,10 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const oc = DISTAL.outlet.center;
   const crownMat = new MeshBasicMaterial({ color: '#f0d8ff', transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending });
   const crownGeo = mergeParts([
-    { geometry: new TorusGeometry(0.7, 0.05, 12, 64), color: '#ffffff', position: [0, 1.75, 0], rotation: [Math.PI / 2, 0, 0] },
-    { geometry: new TorusGeometry(0.45, 0.04, 12, 48), color: '#ffffff', position: [0, 2.15, 0], rotation: [Math.PI / 2, 0, 0] },
-    { geometry: new SphereGeometry(0.22, 28, 20), color: '#ffffff', position: [0, 2.55, 0] },
-    { geometry: new CylinderGeometry(0.03, 0.03, 1.2, 12), color: '#ffffff', position: [0, 2.0, 0] },
+    { geometry: torus(0.7, 0.05, 12, 64), color: '#ffffff', position: [0, 1.75, 0], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: torus(0.45, 0.04, 12, 48), color: '#ffffff', position: [0, 2.15, 0], rotation: [Math.PI / 2, 0, 0] },
+    { geometry: sphere(0.22, 28, 20), color: '#ffffff', position: [0, 2.55, 0] },
+    { geometry: cylinder(0.03, 0.03, 1.2, 12), color: '#ffffff', position: [0, 2.0, 0] },
   ]);
   const crown = new Mesh(crownGeo, crownMat);
   crown.position.set(oc[0] + 5, 0, oc[2] - 2.5);
@@ -445,7 +445,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     fxParts.push(ni);
   };
   const cone = (x: number, z: number, top: number, bottom: number, h: number, alpha: number, tint: [number, number, number]) => {
-    const geo = new CylinderGeometry(top, bottom, h, 40, 6, true);
+    const geo = cylinder(top, bottom, h, 40, 6, true);
     colorize(geo, (_x, y) => {
       const v = (y + h / 2) / h;
       return [tint[0], tint[1], tint[2], Math.sin(v * Math.PI) * alpha * (0.4 + 0.6 * v)];

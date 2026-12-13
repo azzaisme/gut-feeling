@@ -86,29 +86,22 @@ describe('Held tool and arch cells (M12)', () => {
   });
 });
 
-describe('Low keeps the M11 tessellation (M12)', async () => {
-  const { MODEL_BUILDERS } = await import('../render/MachineModels');
-  const { MODEL_BUILDERS_LOW } = await import('../render/MachineModelsLow');
+describe('Per-tier machine tessellation (M13, replaces the M12 Low twin file)', async () => {
   const { MachineViews } = await import('../render/MachineViews');
-  it('every model has a lighter Low twin', () => {
-    let hi = 0;
-    let lo = 0;
-    for (const [k, b] of Object.entries(MODEL_BUILDERS)) {
-      const l = MODEL_BUILDERS_LOW[k];
-      expect(l, k).toBeDefined();
-      hi += b().body.getAttribute('position').count;
-      lo += l!().body.getAttribute('position').count;
-    }
-    expect(lo).toBeLessThan(hi / 2);
-  });
-  it('setDetail swaps machine geometries without changing attributes', () => {
+  it('setTier swaps machine geometries without changing attributes; Low < Medium < High', () => {
     const v = new MachineViews(new Scene(), uniforms());
     const mesh = v.group.children.find((c) => c.name === 'machine-fermenter') as InstancedMesh;
     const hiGeo = mesh.geometry;
-    v.setDetail(0.4);
+    const hi = v.modelTriangles('fermenter');
+    v.setTier('low');
+    const lo = v.modelTriangles('fermenter');
     expect(mesh.geometry).not.toBe(hiGeo);
     expect(mesh.geometry.getAttribute('aAnim')).toBe(hiGeo.getAttribute('aAnim'));
-    v.setDetail(1);
+    v.setTier('medium');
+    const md = v.modelTriangles('fermenter');
+    expect(lo).toBeLessThan(md);
+    expect(md).toBeLessThan(hi);
+    v.setTier('high');
     expect(mesh.geometry).toBe(hiGeo);
   });
 });

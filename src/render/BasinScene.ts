@@ -20,10 +20,10 @@ import {
   BufferGeometry,
   CircleGeometry,
   Color,
-  CylinderGeometry,
+  
   DoubleSide,
   Group,
-  LatheGeometry,
+  
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -31,8 +31,8 @@ import {
   Points,
   PointsMaterial,
   Sphere,
-  SphereGeometry,
-  TorusGeometry,
+  
+  
   Vector2,
   Vector3,
   type Scene,
@@ -43,7 +43,7 @@ import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
 import { mouthHalfAngle } from '../world/WorldLayout';
-import { flipFaces, hash3, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
+import { flipFaces, hash3, mergeParts, wobble, type Part, smoothNormals, cylinder, latheOf, sphere, torus } from './GeometryKit';
 import { machineBodyMaterial, machineSacMaterial, tissueMaterial, type SharedUniforms } from './Materials';
 import { FRAME, filigreeCage, frameRoots } from './MachineModels';
 import { softSprite } from './NicheScene';
@@ -89,7 +89,7 @@ function hallWall(cx: number, cz: number, R: number, H: number, gaps: readonly {
   return g;
 }
 
-const lathe = (pts: [number, number][], seg = 64) => new LatheGeometry(pts.map(([x, y]) => new Vector2(x, y)), seg);
+const lathe = (pts: [number, number][], seg = 64) => latheOf(pts.map(([x, y]) => new Vector2(x, y)), seg);
 
 function tissueParts(): Part[] {
   const [cx, , cz] = BASIN.center;
@@ -108,7 +108,7 @@ function tissueParts(): Part[] {
   const west = mouthHalfAngle(R, c.halfWidth);
   const south = mouthHalfAngle(R, g.tunnelHalfWidth);
   parts.push({ geometry: hallWall(cx, cz, R, BASIN.wallHeight, [{ angle: Math.PI, half: west }, { angle: Math.PI / 2, half: south }]), color: '#a84a6c', color2: '#4a7e7a', glow: 0.35 });
-  const dome = new SphereGeometry(R + 1.8, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
+  const dome = sphere(R + 1.8, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (BASIN.domeHeight - BASIN.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, BASIN.wallHeight - 0.6, cz);
   wobble(dome, 0.7, 0.25);
@@ -122,7 +122,7 @@ function tissueParts(): Part[] {
     parts.push({ geometry: new RoundedBoxGeometry(b.size[0], b.size[1], b.size[2], 2, 0.12), color: '#c07090', color2: '#6a9a92', position: [...b.position], rotation: [b.pitch, b.yaw, 0] });
   }
   // The first stretch of the south corridor (the distal view draws the rest down to its mouth).
-  const tube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, 4.5, 48, 2, true);
+  const tube = cylinder(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, 4.5, 48, 2, true);
   tube.rotateX(Math.PI / 2);
   parts.push({ geometry: flipFaces(tube), color: '#9a4a6e', color2: '#6a3458', glow: 0.5, position: [cx, g.center[1] - 0.4, cz + R + 2.25] });
   const sfloor = new PlaneGeometry(g.tunnelHalfWidth * 2 + 1.6, 5, 2, 2);
@@ -134,9 +134,9 @@ function tissueParts(): Part[] {
   // Gas chimney at the chamber crown (the chamber's own vent, decorative).
   parts.push({ geometry: lathe([[0.6, 0], [0.45, 0.8], [0.7, 1.6], [0.9, 1.9]], 40), color: '#c08a6a', color2: '#9a6852', glow: 0.4, position: [ch.center[0], ch.height - 0.2, ch.center[2]] });
   // Bubble pool rims (the gas pockets): low lips around each pool.
-  for (const pk of BASIN.pockets) parts.push({ geometry: new TorusGeometry(1.35, 0.22, 16, 56), color: '#5fb8a8', color2: '#3e8a80', glow: 0.7, position: [pk.position[0], 0.08, pk.position[2]], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] });
+  for (const pk of BASIN.pockets) parts.push({ geometry: torus(1.35, 0.22, 16, 56), color: '#5fb8a8', color2: '#3e8a80', glow: 0.7, position: [pk.position[0], 0.08, pk.position[2]], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] });
   // Food inlet orifice in the dome above the basin collector site.
-  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 20, 64), color: '#ffc070', glow: 0.8, position: [BASIN.inlet[0], BASIN.domeHeight - 2.2, BASIN.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: torus(2.0, 0.55, 20, 64), color: '#ffc070', glow: 0.8, position: [BASIN.inlet[0], BASIN.domeHeight - 2.2, BASIN.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // M9: luminous stream round the wall band (merged into the tissue mesh).
   const blockedB = regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
   // M12: moved in from R − 4.2 (hidden under the M10 floor villi band) onto the open floor.
@@ -233,7 +233,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
 
   // The chamber dome (M10): the machines' glass-organism program — clear fresnel glass with a live
   // glowing liquid (amber when the basin ferments and heals, murky when stagnant) and bubbles.
-  const domeGeo = new SphereGeometry(ch.radius, 64, 40, 0, Math.PI * 2, 0, Math.PI / 2);
+  const domeGeo = sphere(ch.radius, 64, 40, 0, Math.PI * 2, 0, Math.PI / 2);
   domeGeo.scale(1, (ch.height - 1.2) / ch.radius, 1);
   const domeColors = new Float32Array(domeGeo.getAttribute('position').count * 3).fill(1);
   domeGeo.setAttribute('color', new BufferAttribute(domeColors, 3));
@@ -251,7 +251,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   const frameGeo = mergeParts([
     ...filigreeCage(9, prof, 0.32, 0.1, '#eeae6c', { rows: [1, 3, 5], weave: 0.2, color2: '#dc8c64', offset: 0.1 }),
     ...frameRoots(14, ch.radius + 0.35, ch.radius + 2.2, 1.5, 0.3, '#e0985e', 0.05, '#c87660').map((pt) => ({ ...pt, position: [0, -1.2, 0] as [number, number, number] })),
-    { geometry: wobble(new TorusGeometry(ch.radius + 0.3, 0.34, 20, 112), 0.08, 3), color: '#eaa862', color2: '#d88460', glow: FRAME + 0.45, rotation: [Math.PI / 2, 0, 0] },
+    { geometry: wobble(torus(ch.radius + 0.3, 0.34, 20, 112), 0.08, 3), color: '#eaa862', color2: '#d88460', glow: FRAME + 0.45, rotation: [Math.PI / 2, 0, 0] },
   ]);
   const frameMat = machineBodyMaterial(uniforms);
   const frame = glassLandmark(frameGeo, frameMat, 'basin-chamber-frame', new Vector3(ch.center[0], 1.2, ch.center[2]));
@@ -261,8 +261,8 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   // South gate ring (sightline from the west mouth) and its sealed membrane.
   const g = BASIN.gate;
   const ringGeo = mergeParts([
-    { geometry: new TorusGeometry(g.ringRadius, 0.8, 24, 96), color: '#e0a8c0', color2: '#b8809c', glow: 1 },
-    ...Array.from({ length: 12 }, (_, i): Part => ({ geometry: new SphereGeometry(0.4, 20, 16), color: '#ffe0f0', glow: 1, position: [Math.cos(i * 0.5236) * g.ringRadius, Math.sin(i * 0.5236) * g.ringRadius, 0.6] })),
+    { geometry: torus(g.ringRadius, 0.8, 24, 96), color: '#e0a8c0', color2: '#b8809c', glow: 1 },
+    ...Array.from({ length: 12 }, (_, i): Part => ({ geometry: sphere(0.4, 20, 16), color: '#ffe0f0', glow: 1, position: [Math.cos(i * 0.5236) * g.ringRadius, Math.sin(i * 0.5236) * g.ringRadius, 0.6] })),
   ]);
   const ringMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: new Color('#ff9ac8'), emissiveIntensity: 0.12 });
   const ring = new Mesh(ringGeo, ringMat);
@@ -279,7 +279,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   // Light shafts + inlet beam + glowing bubble pools: one additive draw (vertex colours + alpha).
   const parts: BufferGeometry[] = [];
   const cone = (x: number, z: number, top: number, bottom: number, h: number, alpha: number, tint: [number, number, number]) => {
-    const geo = new CylinderGeometry(top, bottom, h, 40, 6, true);
+    const geo = cylinder(top, bottom, h, 40, 6, true);
     const p = geo.getAttribute('position');
     const col = new Float32Array(p.count * 4);
     for (let i = 0; i < p.count; i++) {

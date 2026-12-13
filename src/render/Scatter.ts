@@ -8,10 +8,10 @@
  *   marked by a negative aGlow that the tissue shader turns into flowing luminous water.
  * Purely decorative: no collision, never on build pads or walkways.
  */
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, SphereGeometry, Vector3, type Group, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, Vector3, type Group, type Material } from 'three';
 import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
-import { mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
+import { mergeParts, wobble, type Part, smoothNormals, cylinder, sphere } from './GeometryKit';
 import { machineBodyMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -38,9 +38,9 @@ export interface ScatterArea {
 /** Moss carpet: a low, lumpy green mat with a few glowing dots (≈ 200 triangles). */
 function mossGeometry(): BufferGeometry {
   // Smooth (indexed) spheres so the wobble keeps soft normals; a lumpy olive/lime cushion of bumps.
-  const parts: Part[] = [{ geometry: wobble(new SphereGeometry(0.7, 40, 20), 0.06, 5.2), color: '#6a8e46', color2: '#4a7240', glow: 0.08, position: [0, 0.0, 0], scale: [1.3, 0.2, 1] }];
+  const parts: Part[] = [{ geometry: wobble(sphere(0.7, 40, 20), 0.06, 5.2), color: '#6a8e46', color2: '#4a7240', glow: 0.08, position: [0, 0.0, 0], scale: [1.3, 0.2, 1] }];
   const bumps: [number, number, number][] = [[0.42, 0.18, 0.22], [-0.48, -0.22, 0.2], [0.08, -0.4, 0.18], [-0.18, 0.38, 0.19], [0.78, -0.12, 0.15], [-0.75, 0.1, 0.14], [0.25, 0.45, 0.13], [-0.05, 0.02, 0.24]];
-  for (const [x, z, r] of bumps) parts.push({ geometry: new SphereGeometry(r, 16, 10), color: '#94b856', color2: '#628c46', glow: 0.08, position: [x, 0.08, z], scale: [1, 0.55, 1] });
+  for (const [x, z, r] of bumps) parts.push({ geometry: sphere(r, 16, 10), color: '#94b856', color2: '#628c46', glow: 0.08, position: [x, 0.08, z], scale: [1, 0.55, 1] });
   for (const [x, z, c] of [[0.3, -0.1, '#8ff8ff'], [-0.35, 0.15, '#d8ff8a'], [0.6, 0.35, '#ffb8f0']] as const) parts.push({ geometry: new OctahedronGeometry(0.05, 0), color: c, glow: 1, position: [x, 0.16, z] });
   return mergeParts(parts);
 }
@@ -50,8 +50,8 @@ function sproutGeometry(): BufferGeometry {
   const parts: Part[] = [];
   const stalks: [number, number, number, string][] = [[0, 0.95, 0, '#38e8ff'], [0.16, 0.7, 0.1, '#ff7ad8'], [-0.14, 0.62, 0.12, '#a8ff4a'], [0.08, 0.5, -0.16, '#38e8ff'], [-0.18, 0.42, -0.1, '#ffb050']];
   for (const [x, h, z, c] of stalks) {
-    parts.push({ geometry: new CylinderGeometry(0.012, 0.022, h, 8, 1), color: '#d8f2c8', glow: 0.15, position: [x, h / 2, z], rotation: [z * 0.5, 0, -x * 0.5] });
-    parts.push({ geometry: new SphereGeometry(0.045, 12, 8), color: c, glow: 0.6, position: [x * (1 + h * 0.5), h + 0.03, z * (1 + h * 0.5)], scale: [1, 1.25, 1] });
+    parts.push({ geometry: cylinder(0.012, 0.022, h, 8, 1), color: '#d8f2c8', glow: 0.15, position: [x, h / 2, z], rotation: [z * 0.5, 0, -x * 0.5] });
+    parts.push({ geometry: sphere(0.045, 12, 8), color: c, glow: 0.6, position: [x * (1 + h * 0.5), h + 0.03, z * (1 + h * 0.5)], scale: [1, 1.25, 1] });
   }
   return mergeParts(parts);
 }
@@ -61,8 +61,8 @@ function mushroomGeometry(): BufferGeometry {
   const parts: Part[] = [];
   const caps: [number, number, number, number, string][] = [[0, 0, 0.32, 0.16, '#ff9ec8'], [0.2, 0.12, 0.22, 0.11, '#ffc0a0'], [-0.16, 0.1, 0.17, 0.09, '#b8a0ff']];
   for (const [x, z, h, r, c] of caps) {
-    parts.push({ geometry: new CylinderGeometry(r * 0.22, r * 0.3, h, 10, 1), color: '#fff0e4', glow: 0.2, position: [x, h / 2, z] });
-    parts.push({ geometry: new SphereGeometry(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: c, color2: '#ffffff', glow: 0.75, position: [x, h - r * 0.15, z], scale: [1, 0.7, 1] });
+    parts.push({ geometry: cylinder(r * 0.22, r * 0.3, h, 10, 1), color: '#fff0e4', glow: 0.2, position: [x, h / 2, z] });
+    parts.push({ geometry: sphere(r, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: c, color2: '#ffffff', glow: 0.75, position: [x, h - r * 0.15, z], scale: [1, 0.7, 1] });
   }
   return mergeParts(parts);
 }
@@ -71,7 +71,7 @@ function mushroomGeometry(): BufferGeometry {
 function pebbleGeometry(): BufferGeometry {
   const parts: Part[] = [];
   const cells: [number, number, number, string][] = [[0, 0, 0.26, '#f4d0b8'], [0.36, 0.1, 0.2, '#f0b8b0'], [-0.3, 0.16, 0.22, '#f8dcc4'], [0.1, -0.34, 0.18, '#eec0b8'], [-0.18, -0.26, 0.15, '#f6e0cc'], [0.42, -0.26, 0.13, '#e8b0a8'], [-0.46, -0.08, 0.12, '#f0c8b8']];
-  for (const [x, z, r, c] of cells) parts.push({ geometry: new SphereGeometry(r, 18, 12), color: c, glow: FRAME + 0.06, position: [x, r * 0.42, z], scale: [1, 0.62, 1] });
+  for (const [x, z, r, c] of cells) parts.push({ geometry: sphere(r, 18, 12), color: c, glow: FRAME + 0.06, position: [x, r * 0.42, z], scale: [1, 0.62, 1] });
   return mergeParts(parts);
 }
 
@@ -123,8 +123,8 @@ export function decorBlocked(cx: number, cz: number, rects: readonly { minX: num
 function tuftGeometry(): BufferGeometry {
   const parts: Part[] = [
     // M11: smooth (indexed) spheres — the faceted icosahedra read as flat green slabs up close.
-    { geometry: wobble(new SphereGeometry(0.42, 28, 16), 0.05, 7), color: '#74ac50', color2: '#4f8a46', glow: 0.1, position: [0, 0.05, 0], scale: [1.25, 0.45, 1] },
-    { geometry: wobble(new SphereGeometry(0.3, 24, 14), 0.04, 8, 2), color: '#98c458', color2: '#64984a', glow: 0.1, position: [0.42, 0.04, 0.18], scale: [1, 0.5, 1] },
+    { geometry: wobble(sphere(0.42, 28, 16), 0.05, 7), color: '#74ac50', color2: '#4f8a46', glow: 0.1, position: [0, 0.05, 0], scale: [1.25, 0.45, 1] },
+    { geometry: wobble(sphere(0.3, 24, 14), 0.04, 8, 2), color: '#98c458', color2: '#64984a', glow: 0.1, position: [0.42, 0.04, 0.18], scale: [1, 0.5, 1] },
   ];
   const bulbs: [number, number, number, string][] = [
     [-0.15, 0.62, 0.05, '#7ff6ff'],
@@ -132,7 +132,7 @@ function tuftGeometry(): BufferGeometry {
     [0.5, 0.36, 0.25, '#c8ff8a'],
   ];
   for (const [x, h, z, c] of bulbs) {
-    parts.push({ geometry: new CylinderGeometry(0.018, 0.028, h, 8, 1), color: '#cfeec0', position: [x, h / 2, z] });
+    parts.push({ geometry: cylinder(0.018, 0.028, h, 8, 1), color: '#cfeec0', position: [x, h / 2, z] });
     parts.push({ geometry: new OctahedronGeometry(0.075, 1), color: c, glow: 1, position: [x, h + 0.04, z], scale: [1, 1.2, 1] });
   }
   return mergeParts(parts);

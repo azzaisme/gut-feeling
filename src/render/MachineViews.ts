@@ -35,7 +35,7 @@ import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
 import { effectiveValve } from '../sim/Automation';
 import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
-import { MODEL_BUILDERS_LOW } from './MachineModelsLow';
+import { withTessellation, type TessTier } from './GeometryKit';
 import { machineBodyMaterial, machineSacMaterial, microbeMaterial, type SharedUniforms } from './Materials';
 
 export const MAX_PER_MODEL = 160;
@@ -342,8 +342,12 @@ export class MachineViews {
   /** Last synced placement of every drawn, demolishable machine (to animate its removal). */
   private readonly last = new Map<string, { key: string; x: number; y: number; z: number; yaw: number; phase: number; seen: number }>();
   private syncCount = 0;
-  /** M12: per-model high/low tessellation geometries (swapped by tier in setDetail). */
-  private readonly geoPairs: { mesh: InstancedMesh; hi: BufferGeometry; lo: BufferGeometry }[] = [];
+  /**
+   * M13: per-tier machine tessellation from the shared factories (GeometryKit TESS_SCALE), built
+   * lazily per tier and swapped by setTier — same attributes and programs on every tier.
+   */
+  private readonly tierGeo = new Map<TessTier, Map<string, { body: BufferGeometry; sac: BufferGeometry | null }>>();
+  private tier: TessTier = 'high';
   private sinceSync = 0;
   private harvestSources: { x: number; y: number; z: number; rate: number }[] = [];
   private moteAccum = 0;
@@ -355,33 +359,23 @@ export class MachineViews {
     this.bodyMat = machineBodyMaterial(uniforms);
     this.sacMat = machineSacMaterial(uniforms);
     this.disposables.push(this.bodyMat, this.sacMat);
-    for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
-      const model = build();
-      // M12: a Low-tier twin with the M11 tessellation, sharing the per-instance attributes.
-      const low = MODEL_BUILDERS_LOW[key]?.() ?? null;
-      const b = makeBatch(model.body, this.bodyMat, MAX_PER_MODEL, `machine-${key}`);
-      this.body.set(key, b);
-      this.group.add(b.mesh);
-      this.disposables.push(model.body);
-      if (low) {
-        low.body.setAttribute('aAnim', b.anim);
-        this.geoPairs.push({ mesh: b.mesh, hi: model.body, lo: low.body });
-        this.disposables.push(low.body);
-      }
-      if (model.sac) {
-        const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`, true);
-        s.mesh.renderOrder = 2;
-        this.sac.set(key, s);
-        this.group.add(s.mesh);
-        this.disposables.push(model.sac);
-        if (low?.sac) {
-          low.sac.setAttribute('aAnim', s.anim);
-          if (s.fill) low.sac.setAttribute('aFill', s.fill);
-          this.geoPairs.push({ mesh: s.mesh, hi: model.sac, lo: low.sac });
-          this.disposables.push(low.sac);
+    const built = new Map<string, { body: BufferGeometry; sac: BufferGeometry | null }>();
+    withTessellation('high', () => {
+      for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
+        const model = build();
+        built.set(key, model);
+        const b = makeBatch(model.body, this.bodyMat, MAX_PER_MODEL, `machine-${key}`);
+        this.body.set(key, b);
+        this.group.add(b.mesh);
+        if (model.sac) {
+          const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`, true);
+          s.mesh.renderOrder = 2;
+          this.sac.set(key, s);
+          this.group.add(s.mesh);
         }
       }
-    }
+    });
+    this.tierGeo.set('high', built);
     const bact = bacteriumGeometry();
     // Cute colony microbes (M9): their own small face program, compiled in the boot warm-up.
     this.microbeMat = microbeMaterial(uniforms, 0.1);
@@ -445,12 +439,43 @@ export class MachineViews {
   private bacteriaScale = 1;
   setDetail(detail: number): void {
     this.bacteriaScale = Math.max(0.4, Math.min(1, 0.4 + 0.6 * detail));
-    // M12: Low and Medium (detail < 1) draw the M11-tessellation models; High the dense ones.
-    const lowGeo = detail < 0.99;
-    for (const p of this.geoPairs) {
-      const g = lowGeo ? p.lo : p.hi;
-      if (p.mesh.geometry !== g) p.mesh.geometry = g;
+  }
+
+  /** M13: machine tessellation for the quality tier (built once per tier, then swapped). */
+  setTier(tier: TessTier): void {
+    if (tier === this.tier) return;
+    this.tier = tier;
+    let set = this.tierGeo.get(tier);
+    if (!set) {
+      const s = new Map<string, { body: BufferGeometry; sac: BufferGeometry | null }>();
+      withTessellation(tier, () => {
+        for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
+          const m = build();
+          const b = this.body.get(key)!;
+          m.body.setAttribute('aAnim', b.anim);
+          const sb = this.sac.get(key);
+          if (m.sac && sb) {
+            m.sac.setAttribute('aAnim', sb.anim);
+            if (sb.fill) m.sac.setAttribute('aFill', sb.fill);
+          }
+          s.set(key, m);
+        }
+      });
+      this.tierGeo.set(tier, s);
+      set = s;
     }
+    for (const [key, m] of set) {
+      const b = this.body.get(key)!;
+      if (b.mesh.geometry !== m.body) b.mesh.geometry = m.body;
+      const sb = this.sac.get(key);
+      if (sb && m.sac && sb.mesh.geometry !== m.sac) sb.mesh.geometry = m.sac;
+    }
+  }
+
+  /** Triangles of one machine model at the current tier (tests / audit). */
+  modelTriangles(key: string): number {
+    const g = this.body.get(key)?.mesh.geometry;
+    return g ? g.getAttribute('position').count / 3 : 0;
   }
 
   /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
@@ -813,6 +838,10 @@ export class MachineViews {
     this.shadows.dispose();
     this.icons.dispose();
     for (const d of this.disposables) d.dispose();
+    for (const set of this.tierGeo.values()) for (const m of set.values()) {
+      m.body.dispose();
+      m.sac?.dispose();
+    }
     this.group.removeFromParent();
   }
 }

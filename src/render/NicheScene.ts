@@ -10,7 +10,7 @@ import {
   BufferGeometry,
   CircleGeometry,
   Color,
-  CylinderGeometry,
+  
   DataTexture,
   DirectionalLight,
   DoubleSide,
@@ -26,8 +26,8 @@ import {
   Points,
   PointsMaterial,
   Scene,
-  SphereGeometry,
-  TorusGeometry,
+  
+  
   Vector3,
   BoxGeometry,
 } from 'three';
@@ -36,7 +36,7 @@ import { NICHE } from '../data/niche';
 import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { gateGapHalfAngle, rampBox } from '../world/NicheLayout';
-import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
+import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals, cylinder, sphere, torus } from './GeometryKit';
 import { ACID_ZONES } from '../data/world';
 import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
@@ -111,7 +111,7 @@ function wallGeometry(): BufferGeometry {
 
 function domeGeometry(): BufferGeometry {
   const R = NICHE.radius + 1.6;
-  const g = new SphereGeometry(R, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
+  const g = sphere(R, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
   g.scale(1, (NICHE.domeHeight - NICHE.wallHeight + 1) / R, 1);
   g.translate(0, NICHE.wallHeight - 0.6, 0);
   wobble(g, 0.5, 0.35);
@@ -151,11 +151,11 @@ function tissueParts(): Part[] {
   }
   // Outlet tunnel (seen from inside) and its back membrane.
   const g = NICHE.gate;
-  const tunnel = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1, 48, 4, true);
+  const tunnel = cylinder(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1, 48, 4, true);
   tunnel.rotateZ(Math.PI / 2);
   parts.push({ geometry: flipFaces(tunnel), color: '#b2606a', color2: '#8a4357', glow: 0.5, position: [NICHE.radius + g.tunnelDepth / 2, g.center[1] - 0.4, 0] });
   // Food inlet orifice in the dome.
-  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 20, 64), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: torus(2.0, 0.55, 20, 64), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // M9: a shallow luminous stream round the wall band (merged into the tissue mesh).
   parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked(), 1.3, 0.045, true));
   parts.push(...poolParts('niche', 0, 0, NICHE.radius, nicheFloorBlocked(), 4));
@@ -234,8 +234,8 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   // Outlet ring landmark + sealed membrane.
   const g = NICHE.gate;
   const ringGeo = mergeParts([
-    { geometry: new TorusGeometry(g.ringRadius, 0.75, 24, 96), color: '#f0a08a', color2: '#d77f7c', glow: 1 },
-    ...Array.from({ length: 10 }, (_, i): Part => ({ geometry: new SphereGeometry(0.42, 20, 16), color: '#ffd2a0', glow: 1, position: [Math.cos(i * 0.628) * g.ringRadius, Math.sin(i * 0.628) * g.ringRadius, 0.55] })),
+    { geometry: torus(g.ringRadius, 0.75, 24, 96), color: '#f0a08a', color2: '#d77f7c', glow: 1 },
+    ...Array.from({ length: 10 }, (_, i): Part => ({ geometry: sphere(0.42, 20, 16), color: '#ffd2a0', glow: 1, position: [Math.cos(i * 0.628) * g.ringRadius, Math.sin(i * 0.628) * g.ringRadius, 0.55] })),
   ]);
   const ringMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: new Color('#ff9a5a'), emissiveIntensity: 0.15 });
   const ring = new Mesh(ringGeo, ringMat);
@@ -252,7 +252,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
 
   // Gold inlet beam (vertex alpha fades at both ends) and meal fragments.
   const beamH = NICHE.domeHeight - 1;
-  const beamGeo = new CylinderGeometry(1.5, 2.6, beamH, 48, 6, true);
+  const beamGeo = cylinder(1.5, 2.6, beamH, 48, 6, true);
   const bpos = beamGeo.getAttribute('position');
   const bcol = new Float32Array(bpos.count * 4);
   for (let i = 0; i < bpos.count; i++) {

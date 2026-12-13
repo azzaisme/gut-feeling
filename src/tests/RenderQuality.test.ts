@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { CapsuleGeometry, LatheGeometry, Mesh, SphereGeometry, Vector2 } from 'three';
-import { gradientCapsule, seamStats, smoothNormals, wobble } from '../render/GeometryKit';
+import { TESS_SCALE, gradientCapsule, seamStats, smoothNormals, sphere, torus, tube, withTessellation, wobble } from '../render/GeometryKit';
+import { CatmullRomCurve3, Vector3 } from 'three';
 import { QUALITY_PRESETS } from '../render/QualityPresets';
 import { buildNicheView } from '../render/NicheScene';
 import { buildVillusView } from '../render/VillusScene';
@@ -50,4 +51,38 @@ describe('M13 normals', () => {
       expect(s.seams, k).toBeLessThanOrEqual(40);
     }
   }, 120000);
+});
+
+describe('M13 per-tier tessellation (shared factories)', () => {
+  const segs = (g: { parameters: Record<string, number> }, k: string) => g.parameters[k]!;
+  it('scales authored segment counts by tier: Low < Medium < High, authored counts outside a tier', () => {
+    expect(TESS_SCALE.low).toBeLessThan(TESS_SCALE.medium);
+    expect(TESS_SCALE.medium).toBeLessThan(TESS_SCALE.high);
+    const w = (t: 'low' | 'medium' | 'high') => segs(withTessellation(t, () => sphere(1, 40, 24)) as never, 'widthSegments');
+    expect(w('low')).toBe(20);
+    expect(w('medium')).toBe(30);
+    expect(w('high')).toBe(50);
+    expect(segs(sphere(1, 40, 24) as never, 'widthSegments')).toBe(40);
+    const tub = (t: 'low' | 'high') => segs(withTessellation(t, () => torus(1, 0.1, 12, 48)) as never, 'tubularSegments');
+    expect(tub('low')).toBeLessThan(tub('high'));
+  });
+  it('caps tiny parts by edge length and keeps a minimum', () => {
+    // A 4.5 cm bulb authored 12×8 must not get 15×10 on High, and never fewer than 6×4.
+    const bulb = withTessellation('high', () => sphere(0.045, 12, 8));
+    expect(segs(bulb as never, 'widthSegments')).toBeLessThanOrEqual(16);
+    const low = withTessellation('low', () => sphere(0.01, 12, 8));
+    expect(segs(low as never, 'widthSegments')).toBeGreaterThanOrEqual(6);
+    expect(segs(low as never, 'heightSegments')).toBeGreaterThanOrEqual(4);
+    const c = new CatmullRomCurve3([new Vector3(0, 0, 0), new Vector3(0, 2, 0)]);
+    const t = withTessellation('low', () => tube(c, 40, 0.05, 10));
+    expect(segs(t as never, 'tubularSegments')).toBe(20);
+  });
+  it('every machine model is lighter on Low than High', () => {
+    let lo = 0, hi = 0;
+    for (const b of Object.values(MODEL_BUILDERS)) {
+      lo += withTessellation('low', () => b().body.getAttribute('position').count);
+      hi += withTessellation('high', () => b().body.getAttribute('position').count);
+    }
+    expect(lo).toBeLessThan(hi / 2.5);
+  });
 });

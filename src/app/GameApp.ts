@@ -42,6 +42,7 @@ const TONE_MAPPINGS = { aces: ACESFilmicToneMapping, neutral: NeutralToneMapping
 import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { renderAuditOf } from '../render/RenderAudit';
+import { withTessellation } from '../render/GeometryKit';
 import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { FinaleConsole } from '../ui/FinaleConsole';
@@ -463,11 +464,22 @@ export class GameApp {
 
       this.screens.setBootProgress(0.3, 'Growing the landing niche…');
       await nextFrame();
-      this.world = buildNicheView(renderer.preset);
-      this.villus = buildVillusView(this.world.scene, this.world.uniforms, renderer.preset);
-      this.basin = buildBasinView(this.world.scene, this.world.uniforms, renderer.preset);
-      this.distal = buildDistalView(this.world.scene, this.world.uniforms, renderer.preset);
-      this.pathogenViews = new PathogenViews(this.world.scene, this.world.uniforms);
+      // M13: landmark/scatter/cavern tessellation follows the tier picked at boot (shared factories).
+      const built = withTessellation(renderer.preset.level, () => {
+        const world = buildNicheView(renderer.preset);
+        return {
+          world,
+          villus: buildVillusView(world.scene, world.uniforms, renderer.preset),
+          basin: buildBasinView(world.scene, world.uniforms, renderer.preset),
+          distal: buildDistalView(world.scene, world.uniforms, renderer.preset),
+          pathogens: new PathogenViews(world.scene, world.uniforms),
+        };
+      });
+      this.world = built.world;
+      this.villus = built.villus;
+      this.basin = built.basin;
+      this.distal = built.distal;
+      this.pathogenViews = built.pathogens;
       this.menuMicrobe = buildMenuMicrobe();
       this.world.scene.add(this.menuMicrobe);
       this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
@@ -476,6 +488,7 @@ export class GameApp {
       await nextFrame();
       this.machineViews = new MachineViews(this.world.scene, this.world.uniforms);
       this.machineViews.setDetail(renderer.preset.detail);
+      this.machineViews.setTier(renderer.preset.level);
       this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
       this.membraneViews.setPatterns(this.settings.get().patterns);
       this.toolViews = new ToolViews(this.world.scene);
@@ -1338,6 +1351,7 @@ export class GameApp {
     this.basin?.applyQuality(r.preset);
     this.distal?.applyQuality(r.preset);
     this.machineViews?.setDetail(r.preset.detail);
+    this.machineViews?.setTier(r.preset.level);
     this.viewModel?.setEnabled(s.toolViewModel);
     if (this.world) {
       this.world.applyQuality(r.preset);
