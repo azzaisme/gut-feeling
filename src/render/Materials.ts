@@ -102,6 +102,7 @@ function mucusGlsl(amount: string, extra = ''): string {
   // Two fixed world-axis lane sets (lanes along x on faces looking ±z, along z on faces looking ±x),
   // so a thin curved strut never gets a different lane per pixel (that aliased into scratches).
   float muTrail = 0.0;
+#ifndef GF_MUCUS_LITE
   for (int k = 0; k < 2; k++) {
     float lane = (k == 0 ? vWorld.x : vWorld.z) * 5.0;
     float id = floor(lane) + float(k) * 57.0;
@@ -111,6 +112,7 @@ function mucusGlsl(amount: string, extra = ''): string {
     muTrail = max(muTrail, smoothstep(0.6, 0.85, drip) * smoothstep(0.2, 0.7, w) * smoothstep(0.35, 0.75, facing));
   }
   muTrail *= muSteep;
+#endif
   float mucusK = clamp(${MUCUS.base.toFixed(2)} + 0.55 * smoothstep(0.35, 0.8, muBlob) + 0.45 * muDown + 0.9 * muTrail, 0.0, 1.0) * (${amount});
   vec3 muCol = vec3(${r.toFixed(2)}, ${g.toFixed(2)}, ${b.toFixed(2)});
   // Thin film everywhere = clear and glossy (no colour); thick slime = yellow-green, semi-opaque.
@@ -159,6 +161,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
   // M13: no IBL on tissue — its wet-floor reflection is already shaded in (an env reflection on top
   // washed the floor pink at grazing angles in the A/B, RENDER_AUDIT fix 6).
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0, envMapIntensity: 0 });
+  m.defines = { ...(m.defines ?? {}), ...mucusDefines() };
   const seeds = u.seeds ?? (u.seeds = makeSeeds());
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
@@ -507,6 +510,8 @@ let coatOn = true;
 export function setGloopTier(level: 'low' | 'medium' | 'high'): void {
   coatOn = level !== 'low';
 }
+/** Low: the mucus coat drops its animated drip-trail loop (cheaper fragment cost on the iGPU tier). */
+const mucusDefines = (): Record<string, string> => (coatOn ? {} : { GF_MUCUS_LITE: '' });
 const coat = (c: { coat: number; coatRoughness: number }) => ({ clearcoat: coatOn ? c.coat : 0, clearcoatRoughness: c.coatRoughness });
 export const FAMILY = { flesh: { roughness: 0.45, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
 const MACHINE_FAMILY_ROUGHNESS = `#include <roughnessmap_fragment>
@@ -522,7 +527,7 @@ metalnessFactor = mix(metalnessFactor, ${FAMILY.metal.metalness.toFixed(2)}, ste
 type MachineVariant = 'body' | 'sac' | 'face';
 
 function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, variant: MachineVariant = 'body', faceR?: { value: number }): void {
-  m.defines = { ...(m.defines ?? {}), ...(variant === 'sac' ? { GF_SAC: '' } : {}), ...(variant === 'face' ? { GF_FACE: '' } : {}) };
+  m.defines = { ...(m.defines ?? {}), ...mucusDefines(), ...(variant === 'sac' ? { GF_SAC: '' } : {}), ...(variant === 'face' ? { GF_FACE: '' } : {}) };
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     if (faceR) shader.uniforms.uFaceR = faceR;
@@ -581,6 +586,7 @@ export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
  */
 export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
   const m = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.3, ...coat(GLOOP.villus), emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  m.defines = { ...(m.defines ?? {}), ...mucusDefines() };
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uDroop = droop;

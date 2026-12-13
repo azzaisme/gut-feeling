@@ -347,3 +347,8 @@ Evidence: `mucus-basin.jpg`, `mucus-fermenter.jpg`, `mucus-distal-hero.jpg`, `mu
 block (two noise lookups + a small loop) in existing programs; drips ≈ +1 k triangles per machine model (model
 triangle ceiling in `ArtPass.test.ts` 260 k → 300 k at authored detail), +≈ 8 k on the cage, +≈ 14 k on the arch;
 0 draws; program count unchanged.
+Mucus cost note: on Low the coat is the "lite" variant (`GF_MUCUS_LITE`, chosen at boot with the clearcoat: no
+animated drip-trail loop). On SwiftShader Low frames are still ≈ 11 % slower (median 300 → 333 ms in the niche
+walk; boot unchanged at ≈ 4.2 s). Tests that were already at 75–98 % of their time limits on software GL got more
+headroom (m7 audio/settings 60 → 120 s, m8-memory 300 → 420 s), and the m8 import test no longer compares the
+wall-clock "(just now / 1 min ago)" suffix of the slot label.

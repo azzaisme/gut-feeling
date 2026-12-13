@@ -47,6 +47,7 @@ async function setRange(page: Page, selector: string, value: number): Promise<vo
 }
 
 test('audio: no context before a gesture, resumes on Start, five buses, voice caps hold, mute silences every bus', async ({ page }) => {
+  test.setTimeout(120_000); // software GL: was 46–58 s of the default 60 s before the mucus coat
   const errors = collectErrors(page);
   await toMenu(page);
   // No AudioContext exists until the player clicks (no autoplay warning, nothing to unlock).
@@ -107,6 +108,7 @@ test('audio: no context before a gesture, resumes on Start, five buses, voice ca
 });
 
 test('settings: keybind remap with conflict (cancel, swap, reserved), UI scale, reduced motion, subtitles, Low quality — persisted across reload and applied in play', async ({ page }) => {
+  test.setTimeout(120_000); // software GL: was 46–58 s of the default 60 s before the mucus coat
   const errors = collectErrors(page);
   await toMenu(page);
   const fontBefore = await page.evaluate(() => getComputedStyle(document.documentElement).fontSize);

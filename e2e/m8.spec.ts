@@ -318,6 +318,8 @@ test('storage denied (no IndexedDB, no localStorage): the game runs, says saves 
   expect(errors).toEqual([]);
 });
 
+const stripAgo = (t: string) => t.replace(/\s*\((just now|\d+ (min|h) ago)\)\s*$/, '');
+
 test('export downloads a JSON save; import rejects invalid files without overwriting and accepts a valid (older v7) file', async ({ page }, info) => {
   test.setTimeout(120_000);
   const errors = collectErrors(page);
@@ -371,7 +373,8 @@ test('export downloads a JSON save; import rejects invalid files without overwri
     await expect(page.locator('#slot-status')).toHaveAttribute('data-result', 'fail');
     await expect(page.locator('#slot-status')).toContainText(why);
     await expect(page.locator('#slot-status')).toContainText('Slot 1 is unchanged');
-    await expect(page.locator('#slot-meta-slot1')).toHaveText(before!);
+    // The relative "(just now / N min ago)" suffix follows the wall clock; the slot itself must not change.
+    expect(stripAgo((await page.locator('#slot-meta-slot1').textContent()) ?? '')).toBe(stripAgo(before!));
   }
   // A valid older-format file (v7 fixture, migrated on import) goes into the empty slot 3.
   const v7 = readFileSync('src/tests/fixtures/save-v7-stage2.json', 'utf8');

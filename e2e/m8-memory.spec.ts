@@ -42,7 +42,7 @@ async function savesIdle(page: Page): Promise<void> {
 }
 
 test('10 new game / load cycles: GPU geometries/textures and JS heap do not grow', async ({ page }) => {
-  test.setTimeout(300_000);
+  test.setTimeout(420_000); // 10 full boot/load cycles on software GL (was 4.8–4.9 of 5 min)
   const errors = collectErrors(page);
   await toMenu(page);
   const sample = async () => {
