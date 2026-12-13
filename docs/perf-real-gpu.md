@@ -52,3 +52,35 @@ Draw calls stayed the same for the whole window in every row (min = max). Triang
 ## Rejected run
 
 An earlier run in this session is not used. During Low/distal the page stopped producing frames: about 1 s rAF intervals, a stale view and draw calls unchanged, which is the pattern of a throttled or occluded window. Low/basin's p99 of 1000 ms in that run came from the same cause. The rerun above added `bringToFront()` and visibility/focus checks, and was clean.
+
+---
+
+# Run 2: M12 on the RTX 4060 (2026-12-13)
+
+This run measured `main` @ `f8d3d3c` (M12 art pass 4 plus the DECISIONS update). The method, launch args, viewpoints and campaign state are the same as Run 1. Windows graphics settings were changed to set Chrome to "High performance" before this run.
+
+| | |
+|---|---|
+| GPU (WebGL `UNMASKED_RENDERER_WEBGL`) | **ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU (0x000028A0) Direct3D11 vs_5_0 ps_5_0, D3D11)** |
+| GPU vendor (unmasked) | Google Inc. (NVIDIA) |
+| Browser | Google Chrome 158.0.8127.108 (`channel: 'chrome'`, headed) |
+| Build | `npm run build:e2e` from `f8d3d3c`, Node v22.24.0 |
+| Viewport / buffer | 1920×1080, DPR 1, buffer 1920×1080 at every tier, `adaptive=0` |
+| State | `runReferenceCampaign4(2400)`: gate 4 opened at t≈1290 (t=1284 on the Medium run), 73 machines |
+| Checks | 0 hidden / 0 unfocused samples out of 79 per view. In each view only the intended region was drawn; 38 programs throughout |
+
+| Tier | View | Frames | FPS mean | p50 ms | p95 ms | p99 ms | Max ms | Draw calls | Triangles (mean) | CPU p95 ms | Tick p95 ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Low | basin | 2161 | **108.1** | 7.0 | 14.0 | 14.1 | 48.6 | 60 | 401,701 | 2.9 | 1.9 |
+| Low | distal | 2168 | **108.3** | 7.0 | 14.0 | 14.1 | 20.8 | 76 | 625,335 | 2.9 | 1.7 |
+| Medium | basin | 2162 | **108.1** | 7.0 | 14.0 | 14.1 | 34.8 | 69 | 818,025 | 3.1 | 1.6 |
+| Medium | distal | 2157 | **107.9** | 7.0 | 14.0 | 14.2 | 20.8 | 84 | 935,852 | 3.0 | 1.6 |
+| High | basin | 2157 | **107.9** | 7.0 | 14.0 | 14.1 | 34.7 | 71 | 1,215,726 | 3.1 | 1.9 |
+| High | distal | 2151 | **107.6** | 7.0 | 14.0 | 14.1 | 21.0 | 87 | 1,453,958 | 3.5 | 1.7 |
+
+## Reading (Run 2)
+
+- **Well clear of the targets on a discrete GPU.** Every tier and view, including High, is above 100 fps at 1080p, more than the 60 fps spec target and the 45 fps platform median. Draw calls peak at 87, inside the ≤ 150 budget.
+- **The ~108 fps ceiling is not set by the game.** The results are the same across all six rows (107.6–108.3 fps) even though triangles grow 3.6× (0.40 M → 1.45 M). Frames are either 1 vsync interval (6.94 ms) or 2 (13.9 ms). A mean of 9.25 ms means about a third of frames miss a vsync. CPU p95 is ≤ 3.5 ms. That pattern points to frame pacing and presentation on this hybrid laptop rather than render cost: the dGPU renders, and the frame is likely copied to a panel driven by the iGPU. A panel wired directly to the dGPU, or an external monitor on the NVIDIA output, would probably reach 144 fps. This was not tested.
+- **M12 raised triangles a lot.** For the same views, compared with Run 1 (M11): Low basin went from 180 k to 402 k (×2.2), Low distal from 230 k to 625 k (×2.7), Medium basin from 325 k to 818 k (×2.5), Medium distal from 345 k to 936 k (×2.7), High basin from 437 k to 1.22 M (×2.8) and High distal from 479 k to 1.45 M (×3.0). Draw calls are unchanged (±1). The RTX 4060 absorbs this. Run 1's GPU-bound Iris Xe figures (33–49 fps) were measured on M11 and would likely drop on M12; M12 has not been measured on the iGPU.
+- The isolated long frames (max 48.6 ms on Low/basin, about 35 ms on two others) are single spikes; p99 stays at 14.1–14.2 ms.
