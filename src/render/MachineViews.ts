@@ -354,13 +354,15 @@ export class MachineViews {
   /** Collision-free bounding info for interaction (id → centre/radius/height). */
   readonly bounds = new Map<string, { x: number; y: number; z: number; r: number; h: number }>();
 
-  constructor(scene: Scene, uniforms: SharedUniforms) {
+  constructor(scene: Scene, uniforms: SharedUniforms, tier: TessTier = 'high') {
     this.group.name = 'machine-views';
     this.bodyMat = machineBodyMaterial(uniforms);
     this.sacMat = machineSacMaterial(uniforms);
     this.disposables.push(this.bodyMat, this.sacMat);
     const built = new Map<string, { body: BufferGeometry; sac: BufferGeometry | null }>();
-    withTessellation('high', () => {
+    // M13: the boot tier's machine set only (other tiers are built on demand by setTier).
+    this.tier = tier;
+    withTessellation(tier, () => {
       for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
         const model = build();
         built.set(key, model);
@@ -375,7 +377,7 @@ export class MachineViews {
         }
       }
     });
-    this.tierGeo.set('high', built);
+    this.tierGeo.set(tier, built);
     const bact = bacteriumGeometry();
     // Cute colony microbes (M9): their own small face program, compiled in the boot warm-up.
     this.microbeMat = microbeMaterial(uniforms, 0.1);

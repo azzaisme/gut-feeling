@@ -499,7 +499,7 @@ export class GameApp {
 
       this.screens.setBootProgress(0.55, 'Growing living machines…');
       await nextFrame();
-      this.machineViews = new MachineViews(this.world.scene, this.world.uniforms);
+      this.machineViews = new MachineViews(this.world.scene, this.world.uniforms, renderer.preset.level);
       this.machineViews.setDetail(renderer.preset.detail);
       this.machineViews.setTier(renderer.preset.level);
       this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
