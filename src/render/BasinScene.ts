@@ -50,6 +50,7 @@ import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
+import { buildScatter, regionBlocked, streamParts } from './Scatter';
 
 const LOD_NEAR = 24;
 const MAX_COLUMNS = 150;
@@ -96,39 +97,40 @@ const lathe = (pts: [number, number][], seg = 32) => new LatheGeometry(pts.map((
 function tissueParts(): Part[] {
   const [cx, , cz] = BASIN.center;
   const R = BASIN.radius;
+
   const c = BASIN.corridor;
   const g = BASIN.gate;
   const ch = BASIN.chamber;
   const parts: Part[] = [];
   const floor = new CircleGeometry(R + 1.4, 96);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#4c2c4a', color2: '#2f6a66', position: [cx, 0, cz] });
+  parts.push({ geometry: floor, color: '#b45a74', color2: '#5a9490', position: [cx, 0, cz] });
   const cfloor = new PlaneGeometry(c.x1 - c.x0 + 2, c.halfWidth * 2 + 1.6, 6, 2);
   cfloor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: cfloor, color: '#5a3452', color2: '#46284a', position: [(c.x0 + c.x1) / 2, 0.005, 0] });
+  parts.push({ geometry: cfloor, color: '#a85270', color2: '#8a4266', position: [(c.x0 + c.x1) / 2, 0.005, 0] });
   const west = mouthHalfAngle(R, c.halfWidth);
   const south = mouthHalfAngle(R, g.tunnelHalfWidth);
-  parts.push({ geometry: hallWall(cx, cz, R, BASIN.wallHeight, [{ angle: Math.PI, half: west }, { angle: Math.PI / 2, half: south }]), color: '#4a2a4c', color2: '#2c5a5a', glow: 0.35 });
+  parts.push({ geometry: hallWall(cx, cz, R, BASIN.wallHeight, [{ angle: Math.PI, half: west }, { angle: Math.PI / 2, half: south }]), color: '#a84a6c', color2: '#4a7e7a', glow: 0.35 });
   const dome = new SphereGeometry(R + 1.8, 72, 18, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (BASIN.domeHeight - BASIN.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, BASIN.wallHeight - 0.6, cz);
   wobble(dome, 0.7, 0.25);
-  parts.push({ geometry: flipFaces(dome), color: '#3a2040', color2: '#20383e', glow: 0.3 });
+  parts.push({ geometry: flipFaces(dome), color: '#7a3a62', color2: '#34505a', glow: 0.3 });
   for (const s of BASIN.shelves) {
     const geo = new RoundedBoxGeometry(s.size[0], s.size[1], s.size[2], 3, Math.min(0.4, s.size[1] / 2.2));
     parts.push({ geometry: geo, color: s.kind === 'shelf' ? '#6e4a6e' : '#4a2c4c', color2: s.kind === 'shelf' ? '#4a7a74' : '#2e4a4c', position: [...s.position] });
   }
   for (const r of BASIN.ramps) {
     const b = rampBox(r);
-    parts.push({ geometry: new RoundedBoxGeometry(b.size[0], b.size[1], b.size[2], 2, 0.12), color: '#664468', color2: '#4a6e6a', position: [...b.position], rotation: [b.pitch, b.yaw, 0] });
+    parts.push({ geometry: new RoundedBoxGeometry(b.size[0], b.size[1], b.size[2], 2, 0.12), color: '#c07090', color2: '#6a9a92', position: [...b.position], rotation: [b.pitch, b.yaw, 0] });
   }
   // The first stretch of the south corridor (the distal view draws the rest down to its mouth).
   const tube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, 4.5, 24, 2, true);
   tube.rotateX(Math.PI / 2);
-  parts.push({ geometry: flipFaces(tube), color: '#5e3a5a', color2: '#432846', glow: 0.5, position: [cx, g.center[1] - 0.4, cz + R + 2.25] });
+  parts.push({ geometry: flipFaces(tube), color: '#9a4a6e', color2: '#6a3458', glow: 0.5, position: [cx, g.center[1] - 0.4, cz + R + 2.25] });
   const sfloor = new PlaneGeometry(g.tunnelHalfWidth * 2 + 1.6, 5, 2, 2);
   sfloor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: sfloor, color: '#5a3452', color2: '#46284a', position: [cx, 0.005, cz + R + 2] });
+  parts.push({ geometry: sfloor, color: '#a85270', color2: '#8a4266', position: [cx, 0.005, cz + R + 2] });
   // Central fermentation chamber: a ribbed, muscular plinth that carries the translucent dome.
   parts.push({ geometry: wobble(lathe([[ch.radius + 0.8, 0], [ch.radius + 0.6, 0.6], [ch.radius + 0.1, 1.2], [ch.radius - 0.2, 1.35], [0, 1.3]], 48), 0.08, 2.2), color: '#8e5a52', color2: '#6a4040', glow: 0.25, position: [ch.center[0], 0, ch.center[2]] });
   for (let i = 0; i < 12; i++) {
@@ -145,6 +147,9 @@ function tissueParts(): Part[] {
   for (const pk of BASIN.pockets) parts.push({ geometry: new TorusGeometry(1.35, 0.22, 8, 28), color: '#5fb8a8', color2: '#3e8a80', glow: 0.7, position: [pk.position[0], 0.08, pk.position[2]], rotation: [Math.PI / 2, 0, 0], scale: [1, 1, 0.5] });
   // Food inlet orifice in the dome above the basin collector site.
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#ffc070', glow: 0.8, position: [BASIN.inlet[0], BASIN.domeHeight - 2.2, BASIN.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  // M9: luminous stream round the wall band (merged into the tissue mesh).
+  const blockedB = regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
+  parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedB));
   return parts;
 }
 
@@ -185,6 +190,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   const rng = new Random('basin-cosmetic');
   const [cx, , cz] = BASIN.center;
   const R = BASIN.radius;
+  const scatter = buildScatter(group, uniforms, { name: 'basin', cx, cz, R, blocked: regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, BASIN.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, BASIN.gate.tunnelHalfWidth) + 0.15 }]), tufts: 40, crystals: 30 }, preset);
   const ch = BASIN.chamber;
 
   const tissueGeo = mergeParts(tissueParts());
@@ -334,10 +340,10 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
     matrices.push(dummy.matrix.clone());
     positions.push(new Vector3(x, h * 0.5, z));
     // Teal-tipped crypts, a third of them honey-tipped.
-    colors.push(new Color().setHSL(rng.next() < 0.33 ? 0.1 + rng.range(-0.02, 0.02) : 0.47 + rng.range(-0.04, 0.04), rng.range(0.25, 0.45), rng.range(0.62, 0.86)));
+    colors.push(new Color().setHSL(rng.next() < 0.33 ? 0.1 + rng.range(-0.02, 0.02) : 0.47 + rng.range(-0.04, 0.04), rng.range(0.45, 0.65), rng.range(0.66, 0.86)));
   }
-  const hiGeo = gradientCapsule(0.6, 2.0, 4, 8, '#3e2242', '#8fe0c8');
-  const loGeo = gradientCapsule(0.6, 2.0, 2, 6, '#3e2242', '#8fe0c8');
+  const hiGeo = gradientCapsule(0.6, 2.0, 4, 8, '#b84a6e', '#8fe0c8');
+  const loGeo = gradientCapsule(0.6, 2.0, 2, 6, '#b84a6e', '#8fe0c8');
   const colMat = villusSwayMaterial(uniforms, sway);
   const near = new InstancedMesh(hiGeo, colMat, matrices.length);
   const far = new InstancedMesh(loGeo, colMat, matrices.length);
@@ -457,6 +463,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
+      scatter.update(uniforms.heal.value);
       ferment += (fermentTarget - ferment) * Math.min(1, dt * 0.8);
       domeMat.emissive.copy(murky).lerp(teal, uniforms.heal.value);
       domeMat.emissiveIntensity = 0.35 + ferment * 0.6;
@@ -485,6 +492,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       fxMat.opacity = 0.22 + mealLevel * 0.25 + ferment * 0.12 + (reducedMotion ? 0 : Math.sin(seconds * 1.1) * 0.03);
     },
     applyQuality(p) {
+      scatter.applyQuality(p);
       const limit = Math.round(matrices.length * p.detail);
       if (limit !== columnLimit) {
         columnLimit = limit;
@@ -496,6 +504,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       bubbleGeo.setDrawRange(0, bubbleCount);
     },
     primeForWarmup(on) {
+      scatter.primeForWarmup(on);
       priming = on;
       group.visible = on || (group.visible && unlocked);
       if (on) {
@@ -504,6 +513,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       }
     },
     dispose() {
+      scatter.dispose();
       for (const d of disposables) d.dispose();
       near.dispose();
       far.dispose();

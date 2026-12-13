@@ -100,7 +100,7 @@ export class MembraneViews {
   private readonly patternsU = { value: 0 };
 
   constructor(private readonly scene: Scene, uniforms: SharedUniforms) {
-    this.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.25, transparent: true, opacity: 0.78, depthWrite: false });
+    this.material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.15, transparent: true, opacity: 1, depthWrite: false });
     this.material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
       shader.uniforms.uTime = uniforms.time;
       shader.uniforms.uPatterns = this.patternsU;
@@ -112,12 +112,19 @@ export class MembraneViews {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-          float band = smoothstep(0.55, 1.0, sin(vU * 3.0 - uTime * (1.5 + vFlow * 4.0)) * 0.5 + 0.5);
-          totalEmissiveRadiance += diffuseColor.rgb * (0.12 + band * 0.9 * vFlow);
-          // Empty link (no transfer): translucent and dashed, so it reads differently from a
+          // M9: a clear glass tube with a glowing bead chain inside. Beads travel with the real
+          // flow (spacing/speed from aFlow); the tube itself is mostly transparent with a fresnel rim.
+          float facingT = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+          float rimT = 1.0 - facingT;
+          float beadU = fract(vU * 2.4 - uTime * (0.9 + vFlow * 2.6));
+          float bead = (1.0 - smoothstep(0.12, 0.3, abs(beadU - 0.5))) * pow(facingT, 2.5) * step(0.004, vFlow);
+          float glintT = pow(max(dot(normal, normalize(vec3(-0.35, 0.62, 0.7))), 0.0), 30.0);
+          totalEmissiveRadiance += diffuseColor.rgb * (0.1 + 0.35 * rimT * rimT + bead * (1.2 + 1.2 * vFlow)) + vec3(1.0) * glintT * 0.5;
+          diffuseColor.a = clamp(0.16 + 0.6 * rimT * rimT + bead * 0.8 + glintT * 0.4, 0.0, 0.95);
+          // Empty link (no transfer): fainter and dashed, so it reads differently from a
           // flowing link and from an unlinked port (spec §12.2).
           float empty = 1.0 - step(0.004, vFlow);
-          diffuseColor.a *= (0.55 + 0.45 * vFlow) * mix(1.0, 0.45 + 0.55 * step(0.45, fract(vU * 1.4)), empty);
+          diffuseColor.a *= (0.7 + 0.3 * vFlow) * mix(1.0, 0.45 + 0.55 * step(0.45, fract(vU * 1.4)), empty);
           if (uPatterns > 0.5) {
             // Resource-coded stripes: 1–4 dark bands per 0.9 m, thin or thick by resource group.
             float n = 1.0 + mod(vPat, 4.0);
@@ -131,7 +138,7 @@ export class MembraneViews {
           }`,
         );
     };
-    this.material.customProgramCacheKey = () => 'membrane-v2';
+    this.material.customProgramCacheKey = () => 'membrane-glass-v3';
     this.mesh = new Mesh(new BufferGeometry(), this.material);
     this.mesh.name = 'membranes';
     this.mesh.frustumCulled = false;
@@ -139,7 +146,7 @@ export class MembraneViews {
     this.mesh.visible = false;
     scene.add(this.mesh);
 
-    const pg = new IcosahedronGeometry(0.075, 1);
+    const pg = new IcosahedronGeometry(0.085, 1);
     const pm = new MeshBasicMaterial({ color: '#ffffff' });
     this.packets = new InstancedMesh(pg, pm, MAX_PACKETS);
     this.packets.name = 'packets';
@@ -224,11 +231,11 @@ export class MembraneViews {
       const curve = membraneCurve(it.route);
       const len0 = curve.getLength();
       // Reinforced membranes (3/s) are thicker with a pale banded sheen; plain ones stay slim.
-      const tube = new TubeGeometry(curve, tubeSegments(len0), it.reinforced ? 0.13 : 0.085, it.reinforced ? 7 : 6, false).toNonIndexed();
+      const tube = new TubeGeometry(curve, tubeSegments(len0), it.reinforced ? 0.15 : 0.1, it.reinforced ? 7 : 6, false).toNonIndexed();
       const uvSrc = tube.getAttribute('uv');
       for (const name of Object.keys(tube.attributes)) if (name !== 'position' && name !== 'normal') tube.deleteAttribute(name);
       const count = tube.getAttribute('position').count;
-      const col = new Color(RESOURCES[it.resource].color).lerp(new Color('#ffe9e0'), it.reinforced ? 0.45 : 0.25);
+      const col = new Color(RESOURCES[it.resource].color).lerp(new Color('#fff4f0'), it.reinforced ? 0.35 : 0.12);
       const colors = new Float32Array(count * 3);
       const us = new Float32Array(count);
       const flows = new Float32Array(count);

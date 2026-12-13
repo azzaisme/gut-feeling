@@ -35,7 +35,9 @@ const _c2 = new Color();
 /** Prepare one part: transform, ensure non-indexed, add colour + aGlow attributes. */
 export function preparePart(part: Part): BufferGeometry {
   let g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-  for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+  // A per-vertex aGlow already on the geometry (e.g. stream ribbons with soft edges) is kept.
+  const preGlow = g.getAttribute('aGlow');
+  for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv' && name !== 'aGlow') g.deleteAttribute(name);
   if (!g.getAttribute('uv')) g.setAttribute('uv', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
   const sc = part.scale ?? 1;
   _s.set(...(typeof sc === 'number' ? ([sc, sc, sc] as [number, number, number]) : sc));
@@ -55,7 +57,7 @@ export function preparePart(part: Part): BufferGeometry {
     colors[i * 3] = c.r;
     colors[i * 3 + 1] = c.g;
     colors[i * 3 + 2] = c.b;
-    glow[i] = part.glow ?? 0;
+    glow[i] = preGlow ? preGlow.getX(i) : (part.glow ?? 0);
   }
   g.setAttribute('color', new BufferAttribute(colors, 3));
   g.setAttribute('aGlow', new BufferAttribute(glow, 1));
@@ -126,7 +128,9 @@ export function gradientCapsule(radius: number, length: number, capSegments: num
   const c = new Color();
   for (let i = 0; i < pos.count; i++) {
     const t = Math.max(0, Math.min(1, pos.getY(i) / h));
-    c.copy(a).lerp(b, t * t * (3 - 2 * t) * 0.85);
+    // M9: keep the coral body and blend into the glowing tip over the top ~40 % (no grey middle).
+    const k = Math.max(0, Math.min(1, (t - 0.55) / 0.45));
+    c.copy(a).lerp(b, k * k * (3 - 2 * k) * 0.9);
     col[i * 3] = c.r;
     col[i * 3 + 1] = c.g;
     col[i * 3 + 2] = c.b;

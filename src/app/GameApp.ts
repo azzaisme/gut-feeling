@@ -104,10 +104,13 @@ const _eye = new Vector3();
 const _fwd = new Vector3();
 const _q = new Quaternion();
 const _lookTarget = new Vector3(0, 1.2, -5);
-const FOG_NICHE = new Color('#3d1d28');
-const FOG_VILLUS = new Color('#3a2230');
-const FOG_BASIN = new Color('#26182c');
-const FOG_DISTAL = new Color('#2c1826');
+// M9 palette: warm rose/amber haze instead of near-black fog (soft depth gradient, art target).
+const FOG_NICHE = new Color('#64243c');
+const FOG_VILLUS = new Color('#5e2846');
+const FOG_BASIN = new Color('#4a2242');
+const FOG_DISTAL = new Color('#542442');
+/** Tone-mapping exposure per region (spec §12.3 "exposure tuned per region without abrupt jumps"). */
+const EXPOSURE = { niche: 1.0, villus: 1.03, basin: 1.1, distal: 1.06 };
 const _fogTarget = new Color();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
 const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
@@ -451,7 +454,7 @@ export class GameApp {
       this.villus = buildVillusView(this.world.scene, this.world.uniforms, renderer.preset);
       this.basin = buildBasinView(this.world.scene, this.world.uniforms, renderer.preset);
       this.distal = buildDistalView(this.world.scene, this.world.uniforms, renderer.preset);
-      this.pathogenViews = new PathogenViews(this.world.scene);
+      this.pathogenViews = new PathogenViews(this.world.scene, this.world.uniforms);
       this.menuMicrobe = buildMenuMicrobe();
       this.world.scene.add(this.menuMicrobe);
       this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
@@ -1623,6 +1626,15 @@ export class GameApp {
     fog.color.lerp(_fogTarget, Math.min(1, dt * 2 + (dt === 0 ? 1 : 0)));
     const bg = world.scene.background;
     if (bg instanceof Color) bg.copy(fog.color).multiplyScalar(0.72);
+    // Exposure eases with the same region weights (never during the ending tour, which owns it).
+    const r = this.renderer?.renderer;
+    if (r && !this.ending) {
+      const ex = EXPOSURE.niche + (EXPOSURE.villus - EXPOSURE.niche) * k;
+      const exB = ex + (EXPOSURE.basin - ex) * kb;
+      const exD = exB + (EXPOSURE.distal - exB) * kd;
+      const next = r.toneMappingExposure + (exD - r.toneMappingExposure) * Math.min(1, dt * 1.5 + (dt === 0 ? 1 : 0));
+      if (Math.abs(next - r.toneMappingExposure) > 1e-4) r.toneMappingExposure = next;
+    }
   }
 
   private placeMenuCamera(t: number): void {
@@ -1745,7 +1757,7 @@ export class GameApp {
           villusVisible: this.villus?.group.visible ?? false,
           basinVisible: this.basin?.group.visible ?? false,
           distalVisible: this.distal?.group.visible ?? false,
-          patches: s.patches.map((p) => ({ id: p.id, region: p.region, kind: p.kind, strength: p.strength, coated: p.coated > 0 })),
+          patches: s.patches.map((p) => ({ id: p.id, region: p.region, kind: p.kind, strength: p.strength, coated: p.coated > 0, position: p.position })),
           orders: s.immune.orders.map((o) => ({ id: o.id, beacon: o.beacon, patch: o.patch, region: o.region, phase: o.phase, eta: o.eta, t: o.t, removed: o.removed, emergency: o.emergency })),
           beacons: Object.values(s.machines).filter((m) => m.beacon).map((m) => ({ id: m.id, region: m.region, charge: m.beacon!.charge, cooldown: m.beacon!.cooldown, gifted: m.gifted })),
           pathogenViews: this.pathogenViews?.stats ?? null,

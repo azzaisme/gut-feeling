@@ -54,7 +54,7 @@ export function makeSeeds(): { value: Vector4[] } {
 
 /** Tissue: vertex-coloured, dull when damaged, warmer with glowing veins when healed. */
 export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0, envMapIntensity: 0 });
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0 });
   const seeds = u.seeds ?? (u.seeds = makeSeeds());
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
@@ -79,7 +79,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nfloat healHere;\n${WORLD_PULSE_UNIFORMS}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nfloat healHere;\nfloat streamK;\n${WORLD_PULSE_UNIFORMS}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -91,21 +91,41 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
           local = max(local, sd.w * (1.0 - smoothstep(r * 0.35, r, distance(vWorld.xz, sd.xz))));
         }
         healHere = clamp(uHeal + local * (1.0 - uHeal) * 0.85, 0.0, 1.0);
-        vec3 dull = diffuseColor.rgb * vec3(0.72, 0.62, 0.6) + vec3(0.03, 0.02, 0.0);
-        diffuseColor.rgb = mix(dull, diffuseColor.rgb * vec3(1.04, 1.0, 0.98), healHere);`,
+        // M9 palette: damaged tissue is a dull mauve-brown, healed tissue a saturated coral/rose
+        // (the unhealthy → healthy contrast stays readable as gameplay feedback).
+        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        vec3 dull = mix(vec3(lum), diffuseColor.rgb, 0.55) * vec3(0.74, 0.62, 0.66) + vec3(0.03, 0.015, 0.02);
+        vec3 lush = mix(vec3(lum), diffuseColor.rgb, 1.32) * vec3(1.1, 0.96, 1.0) + vec3(0.03, 0.0, 0.015);
+        diffuseColor.rgb = mix(dull, clamp(lush, 0.0, 1.0), healHere);
+        // Large soft mottling (rose ↔ coral, light ↔ deep) so wide floors and walls never read flat.
+        float mA = sin(vWorld.x * 0.43 + sin(vWorld.z * 0.31) * 1.7) * sin(vWorld.z * 0.47 + sin(vWorld.x * 0.27) * 1.9);
+        float mB = sin(vWorld.x * 0.13 - vWorld.z * 0.11 + sin(vWorld.y * 0.3));
+        diffuseColor.rgb *= 0.84 + 0.2 * mA;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.8, 0.92), 0.35 + 0.35 * mB);
+        // Glowing streams are merged into the tissue mesh and marked by aGlow <= -2 (edge = -3).
+        streamK = vGlow < -1.0 ? clamp(3.0 + vGlow, 0.0, 1.0) : 0.0;
+        if (streamK > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.26), streamK * 0.9);`,
       )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        float vein = vGlow * (0.25 + 0.75 * healHere) * (0.7 + 0.3 * sin(uTime * 1.3 + vWorld.x * 0.15 + vWorld.z * 0.11));
-        totalEmissiveRadiance += vec3(1.0, 0.5, 0.32) * vein * 0.55;
-        // Soft-tissue translucency approximation (spec §12.3): warm rim at grazing angles.
+        float vein = max(vGlow, 0.0) * (0.25 + 0.75 * healHere) * (0.7 + 0.3 * sin(uTime * 1.3 + vWorld.x * 0.15 + vWorld.z * 0.11));
+        // Veins shift from ember orange (damaged) to warm amber-rose (healed).
+        totalEmissiveRadiance += mix(vec3(1.0, 0.45, 0.3), vec3(1.0, 0.62, 0.5), healHere) * vein * 0.6;
+        // Soft-tissue translucency approximation (spec §12.3): warm amber rim at grazing angles
+        // (the "backlit" look of the art target), stronger on healed tissue.
         float rim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-        totalEmissiveRadiance += vec3(0.55, 0.2, 0.16) * rim * rim * rim * (0.1 + 0.12 * healHere);
+        totalEmissiveRadiance += mix(vec3(0.5, 0.18, 0.2), vec3(1.0, 0.5, 0.32), healHere) * rim * rim * rim * (0.12 + 0.22 * healHere);
+        if (streamK > 0.0) {
+          // Shallow luminous cyan stream: two drifting ripple sets, brighter where healed.
+          float rip = sin(vWorld.x * 1.9 + vWorld.z * 1.4 - uTime * 2.2) * 0.5 + 0.5;
+          float rip2 = sin(-vWorld.x * 1.2 + vWorld.z * 2.3 - uTime * 1.6) * 0.5 + 0.5;
+          totalEmissiveRadiance += vec3(0.04, 0.55, 0.72) * streamK * (0.3 + 0.35 * healHere + 0.45 * rip * rip2);
+        }
         ${WORLD_PULSE_GLSL}`,
       );
   };
-  m.customProgramCacheKey = () => 'tissue-v3';
+  m.customProgramCacheKey = () => 'tissue-v4';
   return m;
 }
 
@@ -115,11 +135,24 @@ attribute float aGlow;
 uniform float uTime;
 varying float vGlow;
 varying vec4 vAnim;
-varying vec3 vWorld;`;
+varying vec3 vWorld;
+#ifdef GF_SAC
+attribute vec4 aFill;
+varying vec4 vFill;
+varying vec3 vLocal;
+#endif
+#ifdef GF_FACE
+uniform float uFaceR;
+varying vec3 vFace;
+#endif`;
 
 const MACHINE_VERTEX_BODY = `#include <begin_vertex>
 vGlow = aGlow;
 vAnim = aAnim;
+#ifdef GF_SAC
+vFill = aFill;
+vLocal = position;
+#endif
 float act = aAnim.y;
 float mode = aAnim.w;
 float live = mode > 1.5 ? 0.0 : 1.0;
@@ -136,47 +169,140 @@ vWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
 vWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 #endif`;
 
+/**
+ * Microbe faces (M9 art pass): a face is drawn in the plane facing the camera, measured from the
+ * instance centre in view space and normalised by the cell's radius — no face meshes, no texture,
+ * one shared program for colony bacteria and white blood cells.
+ */
+const FACE_VERTEX = `#include <project_vertex>
+#ifdef GF_FACE
+#ifdef USE_INSTANCING
+vec4 faceC = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+float faceS = length(instanceMatrix[0].xyz) * uFaceR;
+#else
+vec4 faceC = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+float faceS = uFaceR;
+#endif
+vFace = vec3((mvPosition.xy - faceC.xy) / max(faceS, 1e-4), -faceC.z);
+#endif`;
+
 const MACHINE_FRAGMENT_HEAD = `#include <common>
 uniform float uTime;
 varying float vGlow;
 varying vec4 vAnim;
 varying vec3 vWorld;
+#ifdef GF_SAC
+varying vec4 vFill;
+varying vec3 vLocal;
+#endif
+#ifdef GF_FACE
+varying vec3 vFace;
+#endif
 ${WORLD_PULSE_UNIFORMS}`;
+
+/** Shared: a soft fixed-direction specular glint (wet/glass highlight without extra lights). */
+const GLINT = `float glint = pow(max(dot(normal, normalize(vec3(-0.35, 0.62, 0.7))), 0.0), 42.0);`;
 
 const MACHINE_EMISSIVE = `#include <emissivemap_fragment>
 float actF = vAnim.y;
 float modeF = vAnim.w;
 float pulse = 0.75 + 0.25 * sin(uTime * 3.0 + vAnim.x);
+float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+float rimM = 1.0 - facing;
+${GLINT}
+#ifdef GF_SAC
+// ---- Glass organism shell (M9): fresnel rim, glint, emissive inner liquid whose level and colour
+// come from real machine state (aFill), rising bubbles. No transmission/refraction. The lattice is
+// real geometry (ribs/arches in the body mesh), so the shell itself stays clean.
+float ang = atan(vLocal.z, vLocal.x);
+float hasLiq = step(-50.0, vFill.x);
+float liq = hasLiq * (1.0 - smoothstep(vFill.x - 0.015, vFill.x + 0.015, vLocal.y));
+float meniscus = hasLiq * (1.0 - smoothstep(0.0, 0.05, abs(vLocal.y - vFill.x)));
+vec2 bp = vec2(ang * 2.4, vLocal.y * 5.5 - uTime * (0.5 + 1.5 * actF));
+vec2 bc = floor(bp);
+float bh = fract(sin(dot(bc, vec2(12.9898, 78.233))) * 43758.5453);
+vec2 bo = fract(bp) - 0.5 - (vec2(bh, fract(bh * 7.13)) - 0.5) * 0.5;
+float bub = (1.0 - smoothstep(0.07, 0.15, length(bo))) * step(0.5, bh) * liq;
+float liveS = modeF > 1.5 ? 0.2 : 1.0;
+vec3 liqCol = vFill.yzw;
+vec3 shell = diffuseColor.rgb;
+diffuseColor.rgb = mix(shell, liqCol, liq * 0.9);
+diffuseColor.a = clamp(0.06 + 0.5 * rimM * rimM + liq * (0.62 + 0.3 * rimM) + meniscus * 0.35 + glint * 0.6, 0.0, 0.96);
+totalEmissiveRadiance += liqCol * liq * (0.45 + 0.85 * actF) * pulse * liveS;
+totalEmissiveRadiance += liqCol * meniscus * 0.9 * liveS + vec3(1.0, 0.97, 0.9) * bub * 0.9 * liveS;
+totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * 0.6;
+totalEmissiveRadiance += vec3(1.0) * glint * 0.9;
+#endif
 vec3 glowCol = diffuseColor.rgb * vGlow * (0.3 + 0.9 * actF) * pulse;
 if (modeF > 0.5 && modeF < 1.5) glowCol = vec3(1.0, 0.35, 0.25) * vGlow * (0.5 + 0.5 * step(0.0, sin(uTime * 7.0)));
 if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
-// Living translucency: a soft warm rim (stronger on lively machines, none when dormant).
-float rimM = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-totalEmissiveRadiance += diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.04 : 0.16);
+#ifndef GF_SAC
+// Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
+totalEmissiveRadiance += diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + vec3(1.0, 0.95, 0.9) * glint * (modeF > 1.5 ? 0.1 : 0.35);
+#endif
+#ifdef GF_FACE
+// ---- Cute face: eyes (closed while dormant), highlights, blush and a mood mouth (activity).
+if (vFace.z < 16.0 && facing > 0.25) {
+  vec2 fp = vFace.xy;
+  float fade = 1.0 - smoothstep(9.0, 16.0, vFace.z);
+  vec2 ex = vec2(abs(fp.x) - 0.36, fp.y - 0.14);
+  float sleep = step(1.5, modeF);
+  float eye = mix(1.0 - smoothstep(0.14, 0.19, length(ex * vec2(1.0, 0.8))), (1.0 - smoothstep(0.03, 0.06, abs(ex.y + 0.02))) * step(abs(ex.x), 0.16), sleep);
+  float shine = (1.0 - sleep) * (1.0 - smoothstep(0.035, 0.06, length(ex - vec2(0.05, 0.06))));
+  float mood = clamp(actF * 1.6, 0.0, 1.0);
+  vec2 mc = vec2(fp.x, fp.y + 0.12 - 0.2 * mood);
+  float arc = abs(length(mc) - 0.26 * mix(1.4, 1.0, mood));
+  float mouth = (1.0 - smoothstep(0.035, 0.065, arc)) * step(abs(fp.x), 0.24) * step(fp.y, -0.06) * (1.0 - sleep * 0.5);
+  float blush = (1.0 - smoothstep(0.08, 0.16, length(vec2(abs(fp.x) - 0.56, fp.y + 0.1)))) * 0.45;
+  float ink = max(eye, mouth) * fade;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.55, 0.62), blush * fade);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08, 0.04, 0.08), ink);
+  totalEmissiveRadiance *= 1.0 - ink * 0.9;
+  totalEmissiveRadiance += vec3(1.0) * shine * fade * 0.9;
+}
+#endif
 ${WORLD_PULSE_GLSL}`;
 
-function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string): void {
+type MachineVariant = 'body' | 'sac' | 'face';
+
+function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, variant: MachineVariant = 'body', faceR?: { value: number }): void {
+  m.defines = { ...(m.defines ?? {}), ...(variant === 'sac' ? { GF_SAC: '' } : {}), ...(variant === 'face' ? { GF_FACE: '' } : {}) };
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
+    if (faceR) shader.uniforms.uFaceR = faceR;
     bindWorldPulse(shader);
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', MACHINE_VERTEX_HEAD).replace('#include <begin_vertex>', MACHINE_VERTEX_BODY);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', MACHINE_VERTEX_HEAD).replace('#include <begin_vertex>', MACHINE_VERTEX_BODY).replace('#include <project_vertex>', FACE_VERTEX);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', MACHINE_FRAGMENT_HEAD).replace('#include <emissivemap_fragment>', MACHINE_EMISSIVE);
   };
   m.customProgramCacheKey = () => key;
 }
 
-/** Opaque living tissue of machines (instanced). */
+/** Opaque living tissue of machines (instanced): glossy, saturated, with a subsurface-like rim. */
 export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0, emissive: new Color('#000000') });
-  machineShader(m, u, 'machine-body-v2');
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0, emissive: new Color('#000000') });
+  machineShader(m, u, 'machine-body-v3');
   return m;
 }
 
-/** Translucent sacs and bladders (instanced). */
+/**
+ * Glass organism shells (instanced, M9): translucent fresnel glass with lattice ribs and a live
+ * emissive liquid fill read from the per-instance `aFill` attribute (level in model metres, rgb).
+ */
 export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.18, metalness: 0, transparent: true, opacity: 0.5, depthWrite: false, side: DoubleSide });
-  machineShader(m, u, 'machine-sac-v2');
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide });
+  machineShader(m, u, 'machine-glass-v1', 'sac');
+  return m;
+}
+
+/**
+ * Cute microbes (M9): colony bacteria and white blood cells share this program. `faceRadius` is
+ * the cell's radius in model units (faces scale with the instance). Needs `aAnim` per instance
+ * (x phase, y mood/activity, z growth, w mode: 2 = asleep).
+ */
+export function microbeMaterial(u: SharedUniforms, faceRadius: number, opts: { roughness?: number; emissive?: string; emissiveIntensity?: number } = {}): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: opts.roughness ?? 0.32, metalness: 0, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
+  machineShader(m, u, 'microbe-face-v1', 'face', { value: faceRadius });
   return m;
 }
 

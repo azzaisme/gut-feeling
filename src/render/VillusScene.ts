@@ -46,6 +46,7 @@ import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
+import { buildScatter, regionBlocked, streamParts } from './Scatter';
 
 /** Giant villi closer than this use the detailed mesh. */
 const LOD_NEAR = 24;
@@ -125,23 +126,24 @@ function capillaryArch(): Part[] {
 function tissueParts(): Part[] {
   const [cx, , cz] = VILLUS.center;
   const R = VILLUS.radius;
+
   const c = VILLUS.corridor;
   const g = VILLUS.gate;
   const parts: Part[] = [];
   const floor = new CircleGeometry(R + 1.4, 96);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#d88a76', color2: '#b8625e', position: [cx, 0, cz] });
+  parts.push({ geometry: floor, color: '#ee8a80', color2: '#c85e6e', position: [cx, 0, cz] });
   const cfloor = new PlaneGeometry(c.x1 - c.x0 + 2, c.halfWidth * 2 + 1.6, 8, 2);
   cfloor.rotateX(-Math.PI / 2);
   parts.push({ geometry: cfloor, color: '#c97a6c', color2: '#a95a5a', position: [(c.x0 + c.x1) / 2 + 1, 0.005, 0] });
   const west = mouthHalfAngle(R, c.halfWidth);
   const east = mouthHalfAngle(R, g.tunnelHalfWidth);
-  parts.push({ geometry: hallWall(cx, cz, R, VILLUS.wallHeight, [{ angle: Math.PI, half: west }, { angle: 0, half: east }]), color: '#d27a72', color2: '#a3525d', glow: 0.35 });
+  parts.push({ geometry: hallWall(cx, cz, R, VILLUS.wallHeight, [{ angle: Math.PI, half: west }, { angle: 0, half: east }]), color: '#e87a80', color2: '#b44a68', glow: 0.35 });
   const dome = new SphereGeometry(R + 1.8, 72, 18, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (VILLUS.domeHeight - VILLUS.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, VILLUS.wallHeight - 0.6, cz);
   wobble(dome, 0.55, 0.3);
-  parts.push({ geometry: flipFaces(dome), color: '#b0606a', color2: '#843f52', glow: 0.3 });
+  parts.push({ geometry: flipFaces(dome), color: '#c25a72', color2: '#8a3a5a', glow: 0.3 });
   for (const s of VILLUS.shelves) {
     const geo = new RoundedBoxGeometry(s.size[0], s.size[1], s.size[2], 3, Math.min(0.4, s.size[1] / 2.2));
     parts.push({ geometry: geo, color: s.kind === 'shelf' ? '#eca78c' : '#b9616a', color2: s.kind === 'shelf' ? '#d48474' : '#934659', position: [...s.position] });
@@ -165,6 +167,9 @@ function tissueParts(): Part[] {
   // Food inlet orifice in the dome above the villus collector site.
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [VILLUS.inlet[0], VILLUS.domeHeight - 0.9, VILLUS.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   parts.push(...capillaryArch());
+  // M9: a shallow luminous stream winding round the wall band (merged into the tissue mesh).
+  const blockedV = regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: 0, half: east + 0.15 }]);
+  parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedV));
   return parts;
 }
 
@@ -206,6 +211,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   const rng = new Random('villus-cosmetic');
   const [cx, , cz] = VILLUS.center;
   const R = VILLUS.radius;
+  const scatter = buildScatter(group, uniforms, { name: 'villus', cx, cz, R, blocked: regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.15 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.15 }]), tufts: 44, crystals: 22 }, preset);
 
   const tissueGeo = mergeParts(tissueParts());
   paintVeins(tissueGeo);
@@ -325,10 +331,10 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     dummy.updateMatrix();
     matrices.push(dummy.matrix.clone());
     positions.push(new Vector3(x, h * 0.5, z));
-    colors.push(new Color().setHSL(rng.next() < 0.5 ? 0.02 + rng.range(0, 0.04) : 0.5 + rng.range(-0.04, 0.04), rng.range(0.15, 0.35), rng.range(0.74, 0.96)));
+    colors.push(new Color().setHSL(rng.next() < 0.5 ? 0.02 + rng.range(0, 0.04) : 0.5 + rng.range(-0.04, 0.04), rng.range(0.35, 0.55), rng.range(0.72, 0.92)));
   }
-  const hiGeo = gradientCapsule(0.55, 2.0, 5, 12, '#e8907c', '#86f0d0');
-  const loGeo = gradientCapsule(0.55, 2.0, 2, 7, '#e8907c', '#86f0d0');
+  const hiGeo = gradientCapsule(0.55, 2.0, 5, 12, '#f08080', '#86f0d0');
+  const loGeo = gradientCapsule(0.55, 2.0, 2, 7, '#f08080', '#86f0d0');
   const forestMat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, forestMat, matrices.length);
   const far = new InstancedMesh(loGeo, forestMat, matrices.length);
@@ -428,6 +434,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
+      scatter.update(uniforms.heal.value);
       droop.value += (droopTarget - droop.value) * Math.min(1, dt * (reducedMotion ? 5 : 0.4));
       if (!reducedMotion) motes.rotation.y = seconds * 0.008;
       if (eastOpen !== eastTarget) {
@@ -441,6 +448,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       shaftMat.opacity = 0.22 + mealLevel * 0.3 + (reducedMotion ? 0 : Math.sin(seconds * 1.3) * 0.03);
     },
     applyQuality(p) {
+      scatter.applyQuality(p);
       const limit = Math.round(matrices.length * p.detail);
       if (limit !== forestLimit) {
         forestLimit = limit;
@@ -450,6 +458,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       if (moteGeo.drawRange.count !== moteCount) moteGeo.setDrawRange(0, moteCount);
     },
     primeForWarmup(on) {
+      scatter.primeForWarmup(on);
       priming = on;
       group.visible = on || group.visible;
       if (on) {
@@ -458,6 +467,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       }
     },
     dispose() {
+      scatter.dispose();
       for (const d of disposables) d.dispose();
       near.dispose();
       far.dispose();

@@ -22,6 +22,7 @@ import {
   ConeGeometry,
   DoubleSide,
   IcosahedronGeometry,
+  InstancedBufferAttribute,
   InstancedMesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -36,6 +37,7 @@ import { defenceActive } from '../sim/Pathogens';
 import type { ImmuneOrder, PathogenPatch, RegionId } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import { mergeParts, wobble, type Part } from './GeometryKit';
+import { microbeMaterial, type SharedUniforms } from './Materials';
 
 const MAX_PATCHES = 48;
 const MAX_CELLS = 3 * 4;
@@ -139,14 +141,17 @@ function filmDisc(): BufferGeometry {
   return g;
 }
 
+/** White blood cell (M9): a fluffy ivory puffball; the friendly face is drawn by the microbe shader. */
 function cellGeometry(): BufferGeometry {
-  return mergeParts([
-    { geometry: wobble(new SphereGeometry(0.3, 16, 12), 0.04, 3), color: '#fff6ea', color2: '#f2e2d6', glow: 0.35 },
-    { geometry: new SphereGeometry(0.12, 10, 8), color: '#e8c8d8', glow: 0.5, position: [0.06, 0.07, 0.16] },
-    // Soft pseudopod nubs (squishy, friendly — not weapons).
-    { geometry: new SphereGeometry(0.1, 8, 6), color: '#fffaf2', glow: 0.4, position: [-0.26, -0.05, 0.08] },
-    { geometry: new SphereGeometry(0.09, 8, 6), color: '#fffaf2', glow: 0.4, position: [0.18, -0.08, -0.2] },
-  ]);
+  const parts: Part[] = [{ geometry: wobble(new IcosahedronGeometry(0.3, 2), 0.035, 6), color: '#fffaf4', color2: '#f4ece6', glow: 0.3 }];
+  // Soft fluffy tufts all round (squishy, friendly — not weapons).
+  for (let i = 0; i < 14; i++) {
+    const y = 1 - ((i + 0.5) / 14) * 2;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399;
+    parts.push({ geometry: new IcosahedronGeometry(0.1 + (i % 3) * 0.015, 0), color: '#ffffff', color2: '#f6f0ff', glow: 0.35, position: [Math.cos(a) * r * 0.3, y * 0.3, Math.sin(a) * r * 0.3] });
+  }
+  return mergeParts(parts);
 }
 
 const _o = new Object3D();
@@ -203,7 +208,7 @@ export class PathogenViews {
   private readonly lastRemoved = new Map<string, number>();
   private priming = false;
 
-  constructor(scene: Scene) {
+  constructor(scene: Scene, uniforms: SharedUniforms = { time: { value: 0 }, heal: { value: 1 } }) {
     const bodyMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, emissive: new Color('#ff7a2a'), emissiveIntensity: 0.28 });
     this.kinds = [opportunist(), filament(), biofilm()].map((g, i) => {
       const m = new InstancedMesh(g, bodyMat, MAX_PATCHES);
@@ -233,9 +238,14 @@ export class PathogenViews {
     const filmMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
     this.films = mk(filmDisc(), filmMat, 8, 'mucus-films');
     this.defence = mk(softRing(0.9), ringMat, MAX_HALOS, 'defence-halos');
-    const cellMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: new Color('#fff0e0'), emissiveIntensity: 0.22 });
+    // Fluffy white blood cells with cute faces (M9): the shared microbe program (boot-compiled).
+    const cellMat = microbeMaterial(uniforms, 0.34, { roughness: 0.55, emissive: '#fff0e0', emissiveIntensity: 0.2 });
     this.disposables.push(cellMat);
-    this.cells = mk(cellGeometry(), cellMat, MAX_CELLS, 'immune-cells');
+    const cellGeo = cellGeometry();
+    const cellAnim = new InstancedBufferAttribute(new Float32Array(MAX_CELLS * 4), 4);
+    for (let i = 0; i < MAX_CELLS; i++) cellAnim.setXYZW(i, i * 1.7, 0.9, 1, 0);
+    cellGeo.setAttribute('aAnim', cellAnim);
+    this.cells = mk(cellGeo, cellMat, MAX_CELLS, 'immune-cells');
     this.pulses = mk(softRing(0.82), ringMat, MAX_PULSES, 'recovery-pulses');
     this.disposables.push(ringMat, coatMat, filmMat);
   }

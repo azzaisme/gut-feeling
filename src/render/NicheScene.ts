@@ -40,6 +40,7 @@ import { ACID_ZONES } from '../data/world';
 import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
+import { buildScatter, regionBlocked, streamParts } from './Scatter';
 
 export interface NicheView {
   readonly scene: Scene;
@@ -115,13 +116,22 @@ function domeGeometry(): BufferGeometry {
   return flipFaces(g);
 }
 
+
+/** Niche clearances for decoration (M9): build pads, ramps, the inflow site and the outlet mouth. */
+function nicheBlocked(): (x: number, z: number) => boolean {
+  const rects: { minX: number; maxX: number; minZ: number; maxZ: number }[] = NICHE.pads.map((p) => ({ minX: p.minX, maxX: p.maxX, minZ: p.minZ, maxZ: p.maxZ }));
+  for (const r of NICHE.ramps) rects.push({ minX: Math.min(r.from[0], r.to[0]) - r.width, maxX: Math.max(r.from[0], r.to[0]) + r.width, minZ: Math.min(r.from[2], r.to[2]) - r.width, maxZ: Math.max(r.from[2], r.to[2]) + r.width });
+  rects.push({ minX: NICHE.inlet[0] - 4, maxX: NICHE.inlet[0] + 4, minZ: NICHE.inlet[2] - 4, maxZ: NICHE.inlet[2] + 4 });
+  return regionBlocked(0, 0, rects, [{ angle: 0, half: gateGapHalfAngle() + 0.2 }]);
+}
+
 function tissueParts(): Part[] {
   const parts: Part[] = [];
   const floor = new CircleGeometry(NICHE.radius + 1.2, 96, 0, Math.PI * 2);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#c97563', color2: '#a95a58' });
-  parts.push({ geometry: wallGeometry(), color: '#c86f6a', color2: '#9e4c58', glow: 0.35 });
-  parts.push({ geometry: domeGeometry(), color: '#a95663', color2: '#7f3a4c', glow: 0.25 });
+  parts.push({ geometry: floor, color: '#e57c76', color2: '#c0586a' });
+  parts.push({ geometry: wallGeometry(), color: '#e2737e', color2: '#b04868', glow: 0.35 });
+  parts.push({ geometry: domeGeometry(), color: '#c05a72', color2: '#8a3a58', glow: 0.25 });
   for (const s of NICHE.shelves) {
     const g = new RoundedBoxGeometry(s.size[0], s.size[1], s.size[2], 3, Math.min(0.35, s.size[1] / 2.2));
     parts.push({ geometry: g, color: s.kind === 'shelf' ? '#e6a184' : '#b75d63', color2: s.kind === 'shelf' ? '#cf8172' : '#94485a', position: [...s.position] });
@@ -137,6 +147,8 @@ function tissueParts(): Part[] {
   parts.push({ geometry: flipFaces(tunnel), color: '#b2606a', color2: '#8a4357', glow: 0.5, position: [NICHE.radius + g.tunnelDepth / 2, g.center[1] - 0.4, 0] });
   // Food inlet orifice in the dome.
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  // M9: a shallow luminous stream round the wall band (merged into the tissue mesh).
+  parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked()));
   return parts;
 }
 
@@ -155,17 +167,19 @@ function paintVeins(g: BufferGeometry): void {
 export function buildNicheView(preset: QualityPreset): NicheView {
   const scene = new Scene();
   scene.name = 'niche';
-  scene.background = new Color('#2b1520');
-  scene.fog = new FogExp2('#3d1d28', 0.018);
+  scene.background = new Color('#481a2c');
+  scene.fog = new FogExp2('#64243c', 0.018);
   const uniforms: SharedUniforms = { time: { value: 0 }, heal: { value: 0 } };
   const disposables: { dispose(): void }[] = [];
   const region = new Group();
   region.name = 'niche-region';
   scene.add(region);
+  const scatter = buildScatter(region, uniforms, { name: 'niche', cx: 0, cz: 0, R: NICHE.radius, band: 6.5, blocked: nicheBlocked(), tufts: 34, crystals: 18 }, preset);
 
   // Fixed light set (part of every shader key): one hemisphere + one directional, no shadows.
-  scene.add(new HemisphereLight('#ffd9bd', '#5a2333', 1.9));
-  const sun = new DirectionalLight('#ffe2b0', 1.6);
+  // M9: warmer, more saturated key (amber backlight) and a rose ground bounce.
+  scene.add(new HemisphereLight('#ffc8b8', '#7a2848', 1.3));
+  const sun = new DirectionalLight('#ffb878', 1.35);
   sun.position.set(-6, 26, -14);
   scene.add(sun, sun.target);
 
@@ -277,7 +291,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     dummy.scale.set(rng.range(0.6, 1.1), h / 2.2, rng.range(0.6, 1.1));
     dummy.updateMatrix();
     villi.setMatrixAt(vi, dummy.matrix);
-    villi.setColorAt(vi, tint.setHSL(0.02 + rng.range(-0.02, 0.05), 0.25, rng.range(0.72, 0.95)));
+    villi.setColorAt(vi, tint.setHSL(0.98 + rng.range(-0.02, 0.06), 0.5, rng.range(0.72, 0.92)));
     vi++;
   }
   villi.instanceMatrix.needsUpdate = true;
@@ -374,6 +388,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
         motes.rotation.y = seconds * 0.01;
       }
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
+      scatter.update(uniforms.heal.value);
       fringeDroop.value = 0.75 * (1 - uniforms.heal.value);
       const vc = Math.round(maxVilli * fringeDetail * (0.55 + 0.45 * uniforms.heal.value));
       if (villi.count !== vc) villi.count = vc;
@@ -399,6 +414,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       }
     },
     applyQuality(p) {
+      scatter.applyQuality(p);
       fringeDetail = p.detail;
       const villiCount = Math.round(maxVilli * p.detail * (0.55 + 0.45 * uniforms.heal.value));
       if (villi.count !== villiCount) villi.count = villiCount;
@@ -406,6 +422,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       if (moteGeo.drawRange.count !== moteCount) moteGeo.setDrawRange(0, moteCount);
     },
     dispose() {
+      scatter.dispose();
       for (const d of disposables) d.dispose();
       villi.dispose();
       scene.clear();

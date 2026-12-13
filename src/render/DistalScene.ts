@@ -42,7 +42,7 @@ import {
   type Scene,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { DISTAL, DISTAL_CLEAR, OUTLET_SOCKETS } from '../data/distal';
+import { DISTAL, DISTAL_CLEAR, DISTAL_DECOR_CLEAR, OUTLET_SOCKETS } from '../data/distal';
 import { REGIONS } from '../data/regions';
 import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
@@ -52,6 +52,7 @@ import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
+import { buildScatter, regionBlocked, streamParts } from './Scatter';
 
 const MAX_FLORA = 140;
 const PULSE_BEADS = 7;
@@ -103,21 +104,22 @@ function archPoint(t: number, out: Vector3): Vector3 {
 function tissueParts(): Part[] {
   const [cx, , cz] = DISTAL.center;
   const R = DISTAL.radius;
+
   const hw = DISTAL.corridor.halfWidth;
   const o = DISTAL.outlet;
   const parts: Part[] = [];
   // Floor: dark mauve with sickly patches (the healthy overlay is a separate transparent mesh).
   const floor = new CircleGeometry(R + 1.4, 96);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#5a2c5c', color2: '#36203e', position: [cx, 0, cz] });
+  parts.push({ geometry: floor, color: '#b8587a', color2: '#7a3e6e', position: [cx, 0, cz] });
   const north = mouthHalfAngle(R, hw);
   const south = mouthHalfAngle(R, o.corridor.halfWidth);
-  parts.push({ geometry: hallWall(cx, cz, R, DISTAL.wallHeight, [{ angle: -Math.PI / 2, half: north }, { angle: Math.PI / 2, half: south }]), color: '#542a54', color2: '#2e1c38', glow: 0.32 });
+  parts.push({ geometry: hallWall(cx, cz, R, DISTAL.wallHeight, [{ angle: -Math.PI / 2, half: north }, { angle: Math.PI / 2, half: south }]), color: '#a8486e', color2: '#6a3060', glow: 0.32 });
   const dome = new SphereGeometry(R + 1.8, 72, 18, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (DISTAL.domeHeight - DISTAL.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, DISTAL.wallHeight - 0.6, cz);
   wobble(dome, 0.7, 0.25);
-  parts.push({ geometry: flipFaces(dome), color: '#341a34', color2: '#1e2a26', glow: 0.28 });
+  parts.push({ geometry: flipFaces(dome), color: '#7a3458', color2: '#4a3044', glow: 0.28 });
   // Corridor from the basin's south ring: a tube with a floor strip.
   const z0 = DISTAL.corridor.z0 + 3;
   const z1 = distalNorthMouthZ() + 1;
@@ -126,7 +128,7 @@ function tissueParts(): Part[] {
   parts.push({ geometry: flipFaces(tube), color: '#5a3050', color2: '#3e2440', glow: 0.5, position: [cx, 4.2, (z0 + z1) / 2] });
   const cfloor = new PlaneGeometry(hw * 2 + 1.6, z1 - z0 + 2, 2, 6);
   cfloor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: cfloor, color: '#56304e', color2: '#40243e', position: [cx, 0.005, (z0 + z1) / 2] });
+  parts.push({ geometry: cfloor, color: '#9a4a6a', color2: '#7a3a5e', position: [cx, 0.005, (z0 + z1) / 2] });
   for (const s of DISTAL.shelves) {
     const geo = new RoundedBoxGeometry(s.size[0], s.size[1], s.size[2], 3, Math.min(0.4, s.size[1] / 2.2));
     parts.push({ geometry: geo, color: s.kind === 'shelf' ? '#6a3e62' : '#462640', color2: s.kind === 'shelf' ? '#5a7a5c' : '#2e3a30', position: [...s.position] });
@@ -197,6 +199,9 @@ function tissueParts(): Part[] {
   parts.push({ geometry: new ConeGeometry(0.42, 0.48, 3), color: '#3a1e1a', position: [sp[0], 2.5, sp[2] - 0.12], rotation: [Math.PI, 0, 0] });
   // Stage 5 tease: the neural console pedestal beside the drain (wakes with the Stage 4 gate).
   parts.push({ geometry: wobble(lathe([[0.9, 0], [0.7, 0.4], [0.45, 1.0], [0.6, 1.25], [0.75, 1.3]], 20), 0.05, 3), color: '#7a5a72', color2: '#5a3e56', glow: 0.2, position: [ox + 5, 0, oz - 2.5] });
+  // M9: luminous stream round the wall band (merged into the tissue mesh).
+  const blockedD = regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: north + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
+  parts.push(...streamParts(cx, cz, R - 4.4, [[0, Math.PI * 2]], blockedD));
   return parts;
 }
 
@@ -236,6 +241,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const rng = new Random('distal-cosmetic');
   const [cx, , cz] = DISTAL.center;
   const R = DISTAL.radius;
+  const scatter = buildScatter(group, uniforms, { name: 'distal', cx, cz, R, blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }]), tufts: 44, crystals: 34 }, preset);
   const o = DISTAL.outlet;
 
   const tissueGeo = mergeParts(tissueParts());
@@ -392,7 +398,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const clear = (x: number, z: number) => DISTAL_CLEAR.some((r) => x > r.minX - 0.8 && x < r.maxX + 0.8 && z > r.minZ - 0.8 && z < r.maxZ + 0.8);
   const nHalf = mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.12;
   const sHalf = mouthHalfAngle(R, o.corridor.halfWidth) + 0.12;
-  const flora = new InstancedMesh(gradientCapsule(0.45, 1.6, 2, 6, '#3a1a34', '#9ae0a8'), villusSwayMaterial(uniforms, droop), MAX_FLORA);
+  const flora = new InstancedMesh(gradientCapsule(0.45, 1.6, 2, 6, '#b04a70', '#9ae0a8'), villusSwayMaterial(uniforms, droop), MAX_FLORA);
   flora.name = 'distal-flora';
   flora.boundingSphere = new Sphere(new Vector3(cx, 4, cz), R + 2);
   flora.matrixAutoUpdate = false;
@@ -418,7 +424,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     dummy.scale.set(w, h / 2.5, w);
     dummy.updateMatrix();
     flora.setMatrixAt(nf, dummy.matrix);
-    flora.setColorAt(nf, fcol.setHSL(rng.next() < 0.45 ? 0.36 + rng.range(-0.04, 0.04) : 0.93 + rng.range(-0.03, 0.03), rng.range(0.35, 0.55), rng.range(0.6, 0.82)));
+    flora.setColorAt(nf, fcol.setHSL(rng.next() < 0.45 ? 0.36 + rng.range(-0.04, 0.04) : 0.93 + rng.range(-0.03, 0.03), rng.range(0.5, 0.7), rng.range(0.62, 0.82)));
     nf++;
   }
   flora.count = nf;
@@ -500,6 +506,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
+      scatter.update(uniforms.heal.value);
       const h = uniforms.heal.value;
       droop.value = 1 - h;
       // Foliage density follows healing (spec §12.1): sparse wilted flora → a lush border.
@@ -551,18 +558,21 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       fxMat.opacity = 0.2 + mealLevel * 0.22 + h * 0.1 + consoleLevel * 0.08 + (reducedMotion ? 0 : Math.sin(seconds * 1.1) * 0.03);
     },
     applyQuality(p) {
+      scatter.applyQuality(p);
       floraDetail = Math.max(0.4, p.detail);
       flora.count = Math.round(floraTotal * floraDetail * (0.35 + 0.65 * uniforms.heal.value));
       const moteCount = Math.round(maxMotes * p.detail);
       if (moteGeo.drawRange.count !== moteCount) moteGeo.setDrawRange(0, moteCount);
     },
     primeForWarmup(on) {
+      scatter.primeForWarmup(on);
       priming = on;
       group.visible = on || (group.visible && unlocked);
       heal.visible = on || heal.visible;
       crown.visible = on || crown.visible;
     },
     dispose() {
+      scatter.dispose();
       for (const d of disposables) d.dispose();
       beads.dispose();
       flora.dispose();

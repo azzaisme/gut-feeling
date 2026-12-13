@@ -145,6 +145,22 @@ export function installTestBridge(hook: Record<string, unknown>, session: () => 
       resync();
       return { time: s.sim.state.time, gate4: run.gate4, gate5: run.gate5, log: run.log.map((l) => ({ label: l.label, results: l.results })) };
     },
+    /**
+     * Screenshot fixture only (M9 machines line-up, e2e build): set every buffer of a machine to
+     * `frac` of its capacity and its activity, so idle display machines show their liquid level.
+     */
+    fillMachine(id: string, frac: number, activity = 0.8) {
+      const s = need();
+      const m = s.sim.state.machines[id];
+      const def = m ? MACHINES[m.defId] : undefined;
+      if (!m || !def) return false;
+      for (const p of def.pools) m.buffers[p.id] = p.capacity * (m.capScale ?? 1) * Math.max(0, Math.min(1, frac));
+      if (def.beacon && m.beacon) m.beacon.charge = 100 * frac;
+      m.activity = activity;
+      m.awake = true;
+      resync();
+      return true;
+    },
     /** A legal build spot on a pad nearest a hint point (the test then grows there with real commands). */
     findSpot(defId: string, padId: string, hx: number, hz: number) {
       return findSpot(need().sim.state, defId, padId, [hx, hz]);

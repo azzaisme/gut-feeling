@@ -96,3 +96,19 @@ export const DISTAL_CLEAR: readonly { minX: number; maxX: number; minZ: number; 
   { minX: 101, maxX: 149, minZ: 44, maxZ: 68 }, // floor pads, collector site, sockets
   { minX: 101, maxX: 149, minZ: 64, maxZ: 90 }, // ramps, shelves, drain, outlet channel
 ];
+
+/**
+ * Finer clearances for flat floor decoration (M9 streams and ground scatter, no collision): the
+ * walkway, build pads and shelves, ramps, the collector site, sockets, arch legs and the bubble
+ * pool. DISTAL_CLEAR (above) is deliberately coarse for the tall wall folds and flora.
+ */
+export const DISTAL_DECOR_CLEAR: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[] = [
+  { minX: 119, maxX: 131, minZ: 36, maxZ: 96 }, // north mouth → arch → south mouth walkway
+  ...DISTAL.pads.map((p) => ({ minX: p.minX - 0.6, maxX: p.maxX + 0.6, minZ: p.minZ - 0.6, maxZ: p.maxZ + 0.6 })),
+  { minX: 108.5, maxX: 114.5, minZ: 65, maxZ: 73 }, // ramp onto the south-west shelf
+  { minX: 135.5, maxX: 141.5, minZ: 65, maxZ: 73 }, // ramp onto the south-east shelf
+  { minX: 109, maxX: 117, minZ: 43, maxZ: 51 }, // collector site under the inlet
+  { minX: 105, maxX: 111, minZ: 63, maxZ: 69 }, // west arch leg
+  { minX: 139, maxX: 145, minZ: 63, maxZ: 69 }, // east arch leg
+  ...DISTAL.sockets.map((s) => ({ minX: s.position[0] - 2.2, maxX: s.position[0] + 2.2, minZ: s.position[2] - 2.2, maxZ: s.position[2] + 2.2 })),
+];

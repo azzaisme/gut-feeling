@@ -35,7 +35,7 @@ import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
 import { effectiveValve } from '../sim/Automation';
 import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
-import { machineBodyMaterial, machineSacMaterial, type SharedUniforms } from './Materials';
+import { machineBodyMaterial, machineSacMaterial, microbeMaterial, type SharedUniforms } from './Materials';
 
 export const MAX_PER_MODEL = 160;
 const MAX_BACTERIA = 1600;
@@ -45,18 +45,56 @@ const BACTERIA_PER_COLONY = 30;
 interface Batch {
   mesh: InstancedMesh;
   anim: InstancedBufferAttribute;
+  /** Glass shells only: live liquid (x = level in model metres, < -50 = none; yzw = colour). */
+  fill?: InstancedBufferAttribute;
+  /** Glass shells only: model-space height range of the shell. */
+  minY?: number;
+  maxY?: number;
 }
 
-function makeBatch(geometry: BufferGeometry, material: Material, capacity: number, name: string): Batch {
+/**
+ * Liquid colour per model (M9 glass organisms). `null` = the configured/handled resource colour.
+ * Models without an entry show no liquid.
+ */
+const LIQUID: Readonly<Record<string, string | null>> = {
+  fermenter: '#ff9a1a',
+  vacuole: null,
+  reserveVault: null,
+  collector: '#ffb890',
+  digester: '#ffa868',
+  enzymeGland: '#b98aff',
+  gasVent: '#c4f7ea',
+  mucusGland: '#fff4fc',
+  defensiveColony: '#b8ffb0',
+  nutrientMixer: '#f3e9ff',
+  merger: null,
+  waterRecycler: '#5fe8ff',
+  regulator: '#d8b8ff',
+  adaptiveRegulator: '#d8b8ff',
+  waterSeep: '#5fe8ff',
+  mucusSocket: '#fff4fc',
+};
+const NO_LIQUID = -100;
+/** Beacon lobes, bottom → top (lit colours); amber while cooling down. */
+const BEACON_LOBES = [new Color('#b8ff5a'), new Color('#5fe8ff'), new Color('#c58aff')];
+
+function makeBatch(geometry: BufferGeometry, material: Material, capacity: number, name: string, glass = false): Batch {
   const anim = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
   geometry.setAttribute('aAnim', anim);
+  let fill: InstancedBufferAttribute | undefined;
+  if (glass) {
+    fill = new InstancedBufferAttribute(new Float32Array(capacity * 4).fill(NO_LIQUID), 4);
+    geometry.setAttribute('aFill', fill);
+    geometry.computeBoundingBox();
+  }
   const mesh = new InstancedMesh(geometry, material, capacity);
   mesh.name = name;
   mesh.frustumCulled = false;
   mesh.count = 0;
   // Create instanceColor up front: its presence is part of the shader key (warm-up compiles it).
   mesh.setColorAt(0, new Color(1, 1, 1));
-  return { mesh, anim };
+  const bb = geometry.boundingBox;
+  return glass && bb && fill ? { mesh, anim, fill, minY: bb.min.y, maxY: bb.max.y } : { mesh, anim };
 }
 
 const STATUS_TINT: Record<string, Color> = {
@@ -184,19 +222,50 @@ const COL_DORMANT = new Color('#8c8590');
 const COL_HEALTHY = new Color('#7dffc8');
 const COL_RECOVERING = new Color('#ffd27a');
 const GUILD_LOOK: Readonly<Record<string, { tint: Color; scale: [number, number, number] }>> = {
-  generalist: { tint: new Color('#ffe0a0'), scale: [1, 1, 1] },
-  fibre: { tint: new Color('#9cf07a'), scale: [0.55, 2.1, 0.55] },
-  protein: { tint: new Color('#ff8ac4'), scale: [1.35, 0.8, 1.35] },
-  defensive: { tint: new Color('#e8f8c8'), scale: [1.45, 0.5, 1.05] },
+  generalist: { tint: new Color('#8ff0dc'), scale: [1.1, 1.1, 1.1] },
+  fibre: { tint: new Color('#b4f07a'), scale: [0.8, 1.7, 0.8] },
+  protein: { tint: new Color('#ff9cd0'), scale: [1.3, 0.95, 1.3] },
+  defensive: { tint: new Color('#f2ffe0'), scale: [1.3, 0.8, 1.1] },
 };
 
-const BEACON_LIT = new Color('#efd8ff');
 const BEACON_COOL = new Color('#ffcf8a');
 
 function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0) / 4294967296;
+}
+
+
+const _liq = new Color();
+/** Liquid fill fraction (0–1, real stored contents) and colour for a glass shell. */
+function liquidOf(m: MachineState, def: (typeof MACHINES)[string], key: string, time: number): { f: number; color: Color } {
+  const spec = LIQUID[key];
+  if (spec === undefined || m.maturation <= 0) return { f: 0, color: _liq };
+  let f = 0;
+  if (def.reserve) {
+    const pool = def.reserve.pool;
+    const cap = (def.pools.find((p) => p.id === pool)?.capacity ?? 1) * (m.capScale ?? 1);
+    f = (m.buffers[pool] ?? 0) / cap;
+  } else if (def.pools.length === 0) {
+    f = 0.55;
+  } else {
+    let amt = 0;
+    let cap = 0;
+    for (const p of def.pools) {
+      amt += m.buffers[p.id] ?? 0;
+      cap += p.capacity * (m.capScale ?? 1);
+    }
+    // Sublinear so a working machine with modest buffers still reads as "has liquid".
+    f = cap > 0 ? Math.pow(amt / cap, 0.6) : 0;
+  }
+  if (spec === null) {
+    const r = m.settings.resource ?? def.ports.find((p) => p.resource !== 'config')?.resource;
+    _liq.set(r && r !== 'config' ? RESOURCES[r].color : '#5fe8ff');
+  } else if (key === 'nutrientMixer') {
+    _liq.setHSL((((time * 0.05) % 1) + 1) % 1, 0.6, 0.78);
+  } else _liq.set(spec);
+  return { f: Math.max(0, Math.min(1, f)), color: _liq };
 }
 
 /** A demolished structure shrinking back into the tissue (spec §12.2 demolition effect). */
@@ -231,6 +300,7 @@ export class MachineViews {
   private readonly sac = new Map<string, Batch>();
   private readonly bodyMat: Material;
   private readonly sacMat: Material;
+  private readonly microbeMat: Material;
   private readonly bacteria: Batch;
   private readonly fill: Batch;
   private readonly aperture: Batch;
@@ -267,7 +337,7 @@ export class MachineViews {
       this.group.add(b.mesh);
       this.disposables.push(model.body);
       if (model.sac) {
-        const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`);
+        const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`, true);
         s.mesh.renderOrder = 2;
         this.sac.set(key, s);
         this.group.add(s.mesh);
@@ -275,7 +345,10 @@ export class MachineViews {
       }
     }
     const bact = bacteriumGeometry();
-    this.bacteria = makeBatch(bact, this.bodyMat, MAX_BACTERIA, 'colony-bacteria');
+    // Cute colony microbes (M9): their own small face program, compiled in the boot warm-up.
+    this.microbeMat = microbeMaterial(uniforms, 0.1);
+    this.disposables.push(this.microbeMat);
+    this.bacteria = makeBatch(bact, this.microbeMat, MAX_BACTERIA, 'colony-bacteria');
     this.group.add(this.bacteria.mesh);
     const fillGeo = mergeParts([{ geometry: new SphereGeometry(1, 16, 12), color: '#ffffff', glow: 0.5 }]);
     this.fill = makeBatch(fillGeo, this.bodyMat, MAX_PER_MODEL, 'vacuole-fill');
@@ -406,6 +479,18 @@ export class MachineViews {
         b.mesh.setColorAt(i, _c);
         b.anim.setXYZW(i, phase, activity, m.maturation, mode);
       }
+      // Glass shell liquid: level from the machine's real stored contents, colour from its
+      // product/resource (M9). Empty machines show an empty glass.
+      const sacB = this.sac.get(key);
+      if (sacB?.fill) {
+        const lf = liquidOf(m, def, key, state.time);
+        if (lf.f > 0.01) {
+          const lo = sacB.minY ?? 0;
+          const hi = sacB.maxY ?? 1;
+          const level = key === 'reserveVault' ? 0.35 + 1.9 * lf.f : lo + (hi - lo) * (0.06 + 0.9 * lf.f);
+          sacB.fill.setXYZW(i, level, lf.color.r, lf.color.g, lf.color.b);
+        } else sacB.fill.setX(i, NO_LIQUID);
+      }
       if (m.maturation < 1) {
         this.growing.push({ key, index: i, maturation: m.maturation, rate: 1 / Math.max(0.25, def.maturationSeconds), phase, activity, mode });
       }
@@ -441,10 +526,10 @@ export class MachineViews {
         const perColony = Math.round(BACTERIA_PER_COLONY * this.bacteriaScale);
         const n = Math.min(perColony, Math.round(3 + (c.population / 100) * (perColony - 3)));
         const vit = c.vitality / 100;
-        _c.setRGB(0.55, 0.42, 0.36).lerp(c.dormant ? COL_DORMANT : vit > 0.55 ? COL_HEALTHY : COL_RECOVERING, c.dormant ? 0.4 : 0.35 + vit * 0.65);
-        // Distinct guild silhouettes (spec §6.3, §12.2): fibre filaments, protein capsules, round generalists.
+        // Distinct guild silhouettes and hues (spec §6.3, §12.2); vitality shifts them toward
+        // healthy mint / recovering amber, dormant colonies go grey (plus sleeping faces).
         const guild = GUILD_LOOK[c.guild] ?? GUILD_LOOK.generalist!;
-        _c.lerp(guild.tint, 0.35);
+        _c.copy(guild.tint).lerp(c.dormant ? COL_DORMANT : vit > 0.55 ? COL_HEALTHY : COL_RECOVERING, c.dormant ? 0.75 : 0.15 + (1 - vit) * 0.35);
         for (let k = 0; k < n && bacteria < MAX_BACTERIA; k++) {
           const a = hash(`${m.id}:${k}`) * 6.283;
           const rr = 0.25 + hash(`${m.id}:r${k}`) * 0.85;
@@ -460,19 +545,11 @@ export class MachineViews {
         }
         if (c.feed > 0 && c.vitality >= 45 && !c.dormant) this.harvestSources.push({ x: m.position[0], y: m.position[1] + 0.8, z: m.position[2], rate: c.feed * Math.min(1, c.population / 65) });
       }
-      // Reserve vault: liquid column proportional to actual storage, plus a pale band at the
+      // Reserve vault: the stored liquid is drawn by the glass shell shader (aFill, level on the
+      // same 0.35 + 1.9·f scale as the fill marks); here only the pale band at the
       // emergency-reserve level (spec §12.2 "clear fill marks, reserve level band").
-      if (def.id === 'reserveVault' && fills + 2 <= MAX_PER_MODEL && m.maturation > 0) {
+      if (def.id === 'reserveVault' && fills + 1 <= MAX_PER_MODEL && m.maturation > 0) {
         const cap = (def.pools[0]?.capacity ?? 100) * (m.capScale ?? 1);
-        const f = Math.max(0, Math.min(1, (m.buffers.store ?? 0) / cap));
-        const col = m.settings.resource ? RESOURCES[m.settings.resource].color : '#ffffff';
-        if (f > 0.002) {
-          _m.compose(_p.set(m.position[0], m.position[1] + 0.35 + 0.95 * f, m.position[2]), _q.identity(), _s.set(1.05, 0.95 * f + 0.02, 1.05));
-          this.fill.mesh.setMatrixAt(fills, _m);
-          this.fill.mesh.setColorAt(fills, _c.set(col));
-          this.fill.anim.setXYZW(fills, phase, 0.6, m.maturation, 0);
-          fills++;
-        }
         if (m.settings.reserve > 0) {
           const rf = Math.min(1, m.settings.reserve / cap);
           _m.compose(_p.set(m.position[0], m.position[1] + 0.35 + 1.9 * rf, m.position[2]), _q.identity(), _s.set(1.36, 0.025, 1.36));
@@ -517,30 +594,18 @@ export class MachineViews {
           fills++;
         }
       }
-      // Vacuole fill proportional to actual storage.
-      if (def.reserve && def.id !== 'reserveVault' && fills < MAX_PER_MODEL) {
-        const cap = (def.pools.find((p) => p.id === def.reserve!.pool)?.capacity ?? 1) * (m.capScale ?? 1);
-        const f = Math.max(0, Math.min(1, (m.buffers[def.reserve.pool] ?? 0) / cap));
-        if (f > 0.002) {
-          _p.set(m.position[0], m.position[1] + 0.3 + 0.78 * f, m.position[2]);
-          _m.compose(_p, _q.identity(), _s.set(0.8 * Math.sqrt(f * (2 - f)) + 0.05, 0.78 * f + 0.02, 0.8 * Math.sqrt(f * (2 - f)) + 0.05));
-          this.fill.mesh.setMatrixAt(fills, _m);
-          this.fill.mesh.setColorAt(fills, _c.set(m.settings.resource ? RESOURCES[m.settings.resource].color : '#ffffff'));
-          this.fill.anim.setXYZW(fills, phase, 0.6, m.maturation, 0);
-          fills++;
-        }
-      }
+      // Vacuole fill proportional to actual storage: drawn as the glass shell's liquid (aFill).
       // Immune beacon: three charge lobes light one by one with the real charge (spec §12.2);
       // amber while cooling down after an order.
       if (def.beacon && m.beacon && m.maturation > 0) {
         for (let k = 0; k < 3 && fills < MAX_PER_MODEL; k++) {
           const seg = Math.max(0, Math.min(1, (m.beacon.charge - k * 33.34) / 33.33));
-          const a = m.yaw + k * 2.0944;
-          _p.set(m.position[0] + Math.sin(a) * 0.5, m.position[1] + 2.35 + k * 0.08, m.position[2] + Math.cos(a) * 0.5);
-          const sc = (0.16 + 0.14 * seg) * Math.max(0.3, m.maturation);
-          _m.compose(_p, _q.identity(), _s.set(sc, sc * 1.25, sc));
+          // Stacked inside the glass envelope and lattice cage, bottom → top (M9).
+          _p.set(m.position[0], m.position[1] + 1.3 + k * 0.72, m.position[2]);
+          const sc = (0.2 + 0.18 * seg) * Math.max(0.3, m.maturation);
+          _m.compose(_p, _q.identity(), _s.set(sc * 1.25, sc * 1.05, sc * 1.25));
           this.fill.mesh.setMatrixAt(fills, _m);
-          this.fill.mesh.setColorAt(fills, _c.set('#4a3a5a').lerp(m.beacon.cooldown > 0 ? BEACON_COOL : BEACON_LIT, seg));
+          this.fill.mesh.setColorAt(fills, _c.set('#4a3a5a').lerp(m.beacon.cooldown > 0 ? BEACON_COOL : BEACON_LOBES[k]!, seg));
           this.fill.anim.setXYZW(fills, phase + k, seg, m.maturation, 0);
           fills++;
         }
@@ -635,6 +700,7 @@ export class MachineViews {
     b.mesh.instanceMatrix.needsUpdate = true;
     if (b.mesh.instanceColor) b.mesh.instanceColor.needsUpdate = true;
     b.anim.needsUpdate = true;
+    if (b.fill) b.fill.needsUpdate = true;
   }
 
   /** Forget demolition state (new session / menu): nothing shrinks on a scene rebuild. */
