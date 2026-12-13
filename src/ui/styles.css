@@ -192,6 +192,32 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 #perf-overlay.below-floor { color: #ffe27a; }
 #perf-overlay pre { margin: 0; font: 12px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 
+/* M12: release "Show performance" panel. */
+#stats-panel {
+  position: absolute;
+  top: 4.2rem;
+  right: 0.6rem;
+  z-index: 21;
+  min-width: 12.5rem;
+  max-width: 19rem;
+  background: rgba(20, 8, 14, 0.72);
+  border: 1px solid rgba(255, 214, 190, 0.22);
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.6rem;
+  color: #d8ffe4;
+  font: 11.5px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+#stats-panel[hidden] { display: none; }
+#stats-panel .stats-actions { pointer-events: auto; }
+#stats-panel.below-floor .stats-v#stats-fps { color: #ffe27a; }
+#stats-panel .stats-row { display: flex; gap: 0.6rem; justify-content: space-between; }
+#stats-panel .stats-k { opacity: 0.65; }
+#stats-panel .stats-v { text-align: right; }
+#stats-panel .stats-gpu { overflow-wrap: anywhere; font-size: 10.5px; }
+#stats-panel .stats-actions { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.3rem; }
+#stats-panel .btn-mini { font-size: 11px; padding: 0.15rem 0.5rem; }
+#stats-panel .stats-status { font-size: 11px; color: #b8ffcf; }
+
 /* ---------- M1 HUD ---------- */
 .hud-panel {
   position: absolute;

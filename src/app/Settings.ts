@@ -18,6 +18,8 @@ export interface Settings {
   headBob: boolean;
   /** M11: show the held organic link tool in the lower right (visual only). */
   toolViewModel: boolean;
+  /** M12: corner panel with fps, frame times, tier, draws, triangles and GPU (release builds too). */
+  showPerformance: boolean;
   reducedMotion: boolean;
   /** Volumes 0–1 per bus (spec §13.3 master/music/SFX/neural; §14 ambient bus). */
   masterVolume: number;
@@ -53,6 +55,7 @@ export function defaultSettings(prefersReducedMotion = false): Settings {
     fov: 75,
     headBob: true,
     toolViewModel: true,
+    showPerformance: false,
     reducedMotion: prefersReducedMotion,
     masterVolume: 0.8,
     musicVolume: 0.6,
@@ -89,6 +92,7 @@ export function sanitizeSettings(raw: unknown, defaults: Settings): Settings {
     fov: num(r.fov, 65, 100, defaults.fov),
     headBob: bool(r.headBob, defaults.headBob),
     toolViewModel: bool(r.toolViewModel, defaults.toolViewModel),
+    showPerformance: bool(r.showPerformance, defaults.showPerformance),
     reducedMotion: bool(r.reducedMotion, defaults.reducedMotion),
     masterVolume: num(r.masterVolume, 0, 1, defaults.masterVolume),
     musicVolume: num(r.musicVolume, 0, 1, defaults.musicVolume),

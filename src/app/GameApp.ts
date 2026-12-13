@@ -30,6 +30,7 @@ import { Hud } from '../ui/Hud';
 import { Inspector } from '../ui/Inspector';
 import { AdaptationsPanel } from '../ui/Adaptations';
 import { PerfOverlay, type PerfSnapshot } from '../ui/PerfOverlay';
+import { StatsPanel, gpuRendererString, type StatsValues } from '../ui/StatsPanel';
 import { Screens } from '../ui/Screens';
 import { focusSafely } from '../ui/dom';
 import { CollisionWorld } from '../world/CollisionWorld';
@@ -158,6 +159,10 @@ export class GameApp {
   private readonly screens: Screens;
   private readonly hud: Hud;
   private readonly perfOverlay: PerfOverlay | null;
+  /** M12: release "Show performance" panel (Settings). */
+  private readonly statsPanel: StatsPanel;
+  private readonly statsValues: StatsValues = { fps: 0, frameP50: 0, frameP95: 0, tier: '-', renderScale: 1, dpr: 1, drawCalls: 0, triangles: 0, gpu: 'unknown' };
+  private lastStats = 0;
   private session: Session | null = null;
   private settingsReturn: 'menu' | 'pause' = 'menu';
   private readonly frameTimes = new RollingSamples(600);
@@ -398,6 +403,8 @@ export class GameApp {
       },
     });
     this.perfOverlay = opts.debug ? new PerfOverlay(uiLayer) : null;
+    this.statsPanel = new StatsPanel(uiLayer);
+    this.statsPanel.setVisible(this.settings.get().showPerformance);
     // Audio: unlock on any gesture (Start/Resume included); soft UI clicks; a gentle cue for
     // every rejected action (the toast already says why — critical alerts are always visual).
     const unlock = () => void this.audio.unlock();
@@ -1314,6 +1321,7 @@ export class GameApp {
 
   private applySettings(s: Settings): void {
     this.applyDomSettings(s);
+    this.statsPanel.setVisible(s.showPerformance);
     this.screens.reducedMotion = s.reducedMotion;
     const r = this.renderer;
     if (!r) return;
@@ -1679,11 +1687,37 @@ export class GameApp {
       this.fpsFrames = 0;
       this.fpsWindowStart = now;
     }
+    if (this.statsPanel.visible && now - this.lastStats >= 250) {
+      this.lastStats = now;
+      this.fillStats();
+      this.statsPanel.update(this.statsValues);
+    }
     if (this.perfOverlay && now - this.lastOverlay >= 250) {
       this.lastOverlay = now;
       this.perfOverlay.update(this.perfSnapshot());
     }
   }
+
+  /** Fill the reused stats object in place (called at most 4 Hz while the panel shows). */
+  private fillStats(): void {
+    const v = this.statsValues;
+    const r = this.renderer;
+    v.fps = this.fps;
+    v.frameP50 = this.frameTimes.percentile(50);
+    v.frameP95 = this.frameTimes.percentile(95);
+    if (!r) return;
+    v.tier = r.preset.level;
+    v.renderScale = r.adaptive.scale * r.userScale;
+    v.dpr = r.renderer.getPixelRatio();
+    v.drawCalls = r.renderer.info.render.calls;
+    v.triangles = r.renderer.info.render.triangles;
+    if (v.gpu === 'unknown' && !this.gpuQueried) {
+      this.gpuQueried = true;
+      v.gpu = gpuRendererString(r.renderer.getContext());
+    }
+  }
+
+  private gpuQueried = false;
 
   perfSnapshot(): PerfSnapshot {
     const r = this.renderer;

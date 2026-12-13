@@ -419,6 +419,7 @@ export class Screens {
       row('Quality', quality, 'Low: thinner decoration, pixel ratio 1. High adds a soft bloom. Simulation is identical on every tier.'),
       row('Resolution scale', range('set-res', 0.5, 1, 0.05, s.resolutionScale, pct, 'resolutionScale')),
       row('Adaptive resolution', check('set-adaptive', s.adaptiveResolution, 'adaptiveResolution'), 'Lowers render scale to hold 30 fps.'),
+      row('Show performance', check('set-show-perf', s.showPerformance, 'showPerformance'), 'Corner panel with fps, frame times, tier, draw calls and GPU, plus a Copy stats button for reports.'),
       row('Fullscreen', fsBtn, 'Browsers only allow fullscreen from a click; Esc leaves it.'),
       section('Audio'),
       row('Mute all', check('set-mute', s.muted, 'muted'), 'Genuine silence on every bus. All alerts are also shown on screen.'),
