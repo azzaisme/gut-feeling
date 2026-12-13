@@ -199,3 +199,15 @@ unit tests `RenderQuality.test.ts` (per-tier counts, size caps, Low < Medium < H
 campaign 5, 1280×720): **Low** basin 407 k → **288 k** tris, distal 639 k → **376 k**; **Medium** 820 k → **720 k**,
 956 k → **799 k**; **High** 1.22 M → 1.49 M, 1.48 M → 1.93 M (High spends the headroom; villi LOD in fix 3 takes most of
 it back). Draws and programs unchanged (62/77, 70/85, 73/88; 38).
+
+**Fix 3 — LOD (F10).** Root cause: villi had two buckets 13 : 1 apart in triangles (popping, and up to 490 k tris in
+the near bucket), scatter had no LOD at all, and an `InstancedMesh` draws every instance including those behind
+the camera. Fix: three villus buckets (near 1 496 / **mid 384** / far 112 tris, radii Low 3/10, Medium 7/20,
+High 12/34 m); scatter layers get a far bucket built from the same builder at Low tessellation (Medium/High) and
+tiny layers (sprouts, mushrooms) a draw distance (22 / 32 / 46 m); both re-pack when the camera moved ≥ 2 m or
+turned ≥ 15°, skipping instances outside a widened horizontal view cone (`LodView.ts`: half-FOV + 28°, always keep
+< 4 m). Far buckets get instance colours at creation so the warm-up compiles the play program (the first build
+showed 39 programs; fixed → 38). Evidence: `fix3-lod-villi.jpg` (same look, Medium). Cost (1280×720, campaign 5,
+after fix 2): **Low** basin 288 k → **251 k**, distal 376 k → **350 k**; **Medium** 720 k → **435 k**, 799 k → **578 k**;
+**High** 1.49 M → **926 k**, 1.93 M → **1.19 M**. Draws +1 (Low) / +4–7 (Medium/High: mid + far buckets); programs 38.
+Re-pack CPU: one loop over ≤ 1 000 villi + scatter spots per 2 m / 15°, no per-frame cost.

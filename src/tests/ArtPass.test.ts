@@ -44,12 +44,14 @@ describe('Ground scatter (M9)', () => {
   const make = (preset = QUALITY_PRESETS.medium) => {
     const group = new Group();
     const view = buildScatter(group, uniforms(), { name: 'test', cx, cz, R: DISTAL.radius, blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, []), tufts: 40, crystals: 30 }, preset);
+    // M13: each layer is a near bucket plus (Medium/High) a far LOD bucket.
     const meshes = group.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh);
     return { view, meshes };
   };
-  it('is two instanced draws placed outside paths and pads', () => {
+  it('is two instanced layers (near + far LOD buckets) placed outside paths and pads', () => {
     const { meshes } = make();
-    expect(meshes).toHaveLength(2);
+    expect(meshes.filter((m) => !m.name.endsWith('-far'))).toHaveLength(2);
+    expect(meshes).toHaveLength(4);
     const m = meshes[0]!.instanceMatrix.array;
     for (const mesh of meshes) {
       const arr = mesh.instanceMatrix.array;

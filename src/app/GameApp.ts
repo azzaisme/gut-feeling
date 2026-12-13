@@ -43,6 +43,7 @@ import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
 import { renderAuditOf } from '../render/RenderAudit';
 import { withTessellation } from '../render/GeometryKit';
+import { setLodView } from '../render/LodView';
 import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { FinaleConsole } from '../ui/FinaleConsole';
@@ -118,6 +119,7 @@ const FOG_DISTAL = new Color('#a04e68');
 /** Tone-mapping exposure per region (spec §12.3 "exposure tuned per region without abrupt jumps"). */
 const EXPOSURE = { niche: 0.92, villus: 0.95, basin: 0.98, distal: 0.95 };
 const _fogTarget = new Color();
+const _lodDir = new Vector3();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
 const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
 const PORTAL_VB = new Sphere(new Vector3(BASIN.boundaryX, 3.2, 0), 5.5);
@@ -1618,6 +1620,8 @@ export class GameApp {
     const cam = this.renderer?.camera;
     if (!cam) return;
     const p = cam.position;
+    // M13: the instanced LOD buckets (villi, scatter) cull well behind this view direction.
+    setLodView(cam.getWorldDirection(_lodDir), cam.fov, cam.aspect);
     const here = regionAtPoint(p.x, p.z);
     _proj.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_proj);

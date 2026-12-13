@@ -8,10 +8,11 @@
  *   marked by a negative aGlow that the tissue shader turns into flowing luminous water.
  * Purely decorative: no collision, never on build pads or walkways.
  */
-import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, Vector3, type Group, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, Matrix4, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, Vector3, type Group, type Material } from 'three';
 import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
-import { mergeParts, wobble, type Part, smoothNormals, cylinder, sphere } from './GeometryKit';
+import { LOD_VIEW, REPACK_TURN_COS, inLodCone } from './LodView';
+import { withTessellation, mergeParts, wobble, type Part, smoothNormals, cylinder, sphere } from './GeometryKit';
 import { machineBodyMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -156,14 +157,25 @@ function crystalGeometry(): BufferGeometry {
 }
 
 interface Layer {
+  /** Near bucket (full geometry) and, on Medium/High, a far bucket (Low-tier tessellation). */
   mesh: InstancedMesh;
+  far: InstancedMesh | null;
   anim: InstancedBufferAttribute;
+  animFar: InstancedBufferAttribute | null;
   total: number;
+  /** Per spot: placement matrix, colour and phase (re-packed into the buckets on partition). */
+  mats: Matrix4[];
+  cols: Color[];
+  phase: Float32Array;
+  /** Tiny layers are culled beyond the tier's draw distance; the rest switch to the far LOD. */
+  small: boolean;
 }
 
 export interface ScatterView {
   /** Per frame (cheap: count and a glow write only when healing moved). */
   update(heal: number): void;
+  /** M13 LOD: re-bucket instances around the camera (call when it moved a couple of metres). */
+  setCamera(p: Vector3): void;
   applyQuality(p: QualityPreset): void;
   primeForWarmup(on: boolean): void;
   dispose(): void;
@@ -197,13 +209,28 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
   type Kind = 'tuft' | 'crystal' | 'moss' | 'sprout' | 'mushroom' | 'pebble';
   const SCALE: Record<Kind, [number, number]> = { tuft: [1.4, 2.5], crystal: [1.2, 2.3], moss: [0.8, 1.6], sprout: [0.7, 1.25], mushroom: [0.9, 1.8], pebble: [0.8, 1.6] };
   const HUE: Record<Kind, [number, number]> = { tuft: [0.2, 0.42], crystal: [0.72, 0.84], moss: [0.22, 0.4], sprout: [0.3, 0.55], mushroom: [0.85, 1.05], pebble: [0.02, 0.08] };
-  const make = (geo: BufferGeometry, spots: { x: number; z: number }[], kind: Kind): Layer => {
-    const anim = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4);
-    geo.setAttribute('aAnim', anim);
-    const mesh = new InstancedMesh(geo, mat, Math.max(1, spots.length));
-    mesh.name = `${area.name}-scatter-${kind}`;
-    mesh.matrixAutoUpdate = false;
-    mesh.boundingSphere = new Sphere(new Vector3(area.cx, 1, area.cz), area.R + 2);
+  /** Build a layer from its geometry builder: near = current tessellation, far = Low tier. */
+  const make = (build: () => BufferGeometry, spots: { x: number; z: number }[], kind: Kind): Layer => {
+    const n = Math.max(1, spots.length);
+    const inst = (geo: BufferGeometry, suffix: string) => {
+      const anim = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
+      geo.setAttribute('aAnim', anim);
+      const mesh = new InstancedMesh(geo, mat, n);
+      mesh.name = `${area.name}-scatter-${kind}${suffix}`;
+      mesh.matrixAutoUpdate = false;
+      mesh.boundingSphere = new Sphere(new Vector3(area.cx, 1, area.cz), area.R + 2);
+      mesh.count = 0;
+      // Instance colours exist from the start so the warm-up compiles the same program play uses.
+      mesh.setColorAt(0, _white);
+      group.add(mesh);
+      return { mesh, anim };
+    };
+    const near = inst(build(), '');
+    const farGeo = preset.level === 'low' ? null : withTessellation('low', build);
+    const far = farGeo ? inst(farGeo, '-far') : null;
+    const mats: Matrix4[] = [];
+    const cols: Color[] = [];
+    const phase = new Float32Array(n);
     spots.forEach((p, i) => {
       // M12: every instance differs — a skewed size distribution (many small, few large), separate
       // width/height/depth stretch, a slight lean and a stronger tint/brightness spread — so the
@@ -215,16 +242,19 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
       dummy.rotation.set(rng.range(-0.12, 0.12), rng.range(0, Math.PI * 2), rng.range(-0.12, 0.12));
       dummy.scale.set(s * rng.range(0.8, 1.2), sy, s * rng.range(0.8, 1.2));
       dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
+      mats.push(dummy.matrix.clone());
       // Hue variety: tufts mint↔lime, crystals violet↔orchid; floor layers keep their authored
       // vertex colours with a visible hue/brightness spread.
       col.setHSL(rng.range(HUE[kind][0], HUE[kind][1]) % 1, rng.range(0.3, 0.6), rng.range(0.7, 1));
-      mesh.setColorAt(i, col.lerp(_white, kind === 'tuft' || kind === 'crystal' ? 0.45 : 0.62));
-      anim.setXYZW(i, rng.range(0, 6.28), 0.2, 1, 0);
+      cols.push(col.clone().lerp(_white, kind === 'tuft' || kind === 'crystal' ? 0.45 : 0.62));
+      phase[i] = rng.range(0, 6.28);
     });
-    mesh.count = 0;
-    group.add(mesh);
-    return { mesh, anim, total: spots.length };
+    // Placement written once up front (count 0 until healing shows the layer); partition re-packs.
+    mats.forEach((m, i) => {
+      near.mesh.setMatrixAt(i, m);
+      near.mesh.setColorAt(i, cols[i]!);
+    });
+    return { mesh: near.mesh, anim: near.anim, far: far?.mesh ?? null, animFar: far?.anim ?? null, total: spots.length, mats, cols, phase, small: kind === 'sprout' || kind === 'mushroom' };
   };
   // Crystals first (they like the wall foot), tufts fill the band.
   const crystalSpots = sample(area, rng, area.crystals, 2.2, taken);
@@ -235,58 +265,98 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
     crystalSpots.push(...sample(area, rng, f.crystals ?? 0, 2.0, taken, f.blocked));
     tuftSpots.push(...sample(area, rng, f.tufts ?? 0, 1.4, taken, f.blocked));
   }
-  const crystals = make(crystalGeometry(), crystalSpots, 'crystal');
-  const tufts = make(tuftGeometry(), tuftSpots, 'tuft');
+  const crystals = make(crystalGeometry, crystalSpots, 'crystal');
+  const tufts = make(tuftGeometry, tuftSpots, 'tuft');
   const layers: Layer[] = [tufts, crystals];
   /** Floor layers hidden on Low (min detail) — moss carpets stay (one cheap draw). */
   const extra: { layer: Layer; minDetail: number }[] = [];
   if (f) {
-    const moss = make(mossGeometry(), sample(area, rng, f.moss, 1.6, taken, f.blocked), 'moss');
-    const sprouts = make(sproutGeometry(), sample(area, rng, f.sprouts, 0.9, taken, f.blocked), 'sprout');
-    const mushrooms = make(mushroomGeometry(), sample(area, rng, f.mushrooms, 1.1, taken, f.blocked), 'mushroom');
-    const pebbles = make(pebbleGeometry(), sample(area, rng, f.pebbles, 1.3, taken, f.blocked), 'pebble');
+    const moss = make(mossGeometry, sample(area, rng, f.moss, 1.6, taken, f.blocked), 'moss');
+    const sprouts = make(sproutGeometry, sample(area, rng, f.sprouts, 0.9, taken, f.blocked), 'sprout');
+    const mushrooms = make(mushroomGeometry, sample(area, rng, f.mushrooms, 1.1, taken, f.blocked), 'mushroom');
+    const pebbles = make(pebbleGeometry, sample(area, rng, f.pebbles, 1.3, taken, f.blocked), 'pebble');
     layers.push(moss, sprouts, mushrooms, pebbles);
     extra.push({ layer: sprouts, minDetail: 0.5 }, { layer: mushrooms, minDetail: 0.5 }, { layer: pebbles, minDetail: 0.5 });
   }
   let detail = preset.detail;
+  let level = preset.level;
   let lastHeal = -1;
+  let heal = 0;
   let priming = false;
-  const apply = (heal: number) => {
+  const cam = new Vector3(area.cx, 0, area.cz);
+  const lastDir = new Vector3();
+  /** M13 LOD distances per tier: near bucket radius, draw distance of tiny layers (m). */
+  const LOD = { low: { near: 0, cull: 22 }, medium: { near: 14, cull: 32 }, high: { near: 22, cull: 46 } } as const;
+  const partition = () => {
+    const lod = LOD[level];
     for (const l of layers) {
-      // Sparse while damaged → lush when healed; the quality tier scales the whole layer.
+      // Sparse while damaged → lush when healed; the quality tier scales the whole layer. The
+      // eligible set is a stable prefix of the spots, so healing grows, never reshuffles.
       const off = extra.some((e) => e.layer === l && detail < e.minDetail);
       const n = off ? 0 : Math.round(l.total * Math.max(0.3, detail) * (0.3 + 0.7 * heal));
-      if (l.mesh.count !== n) l.mesh.count = n;
-      l.mesh.visible = n > 0;
-      // Glow follows health (aAnim.y = activity in the shared body shader).
-      for (let i = 0; i < l.total; i++) l.anim.setY(i, 0.1 + 0.9 * heal);
-      l.anim.needsUpdate = true;
+      let a = 0;
+      let b = 0;
+      for (let i = 0; i < n; i++) {
+        const m = l.mats[i]!.elements;
+        const d2 = (m[12]! - cam.x) ** 2 + (m[14]! - cam.z) ** 2;
+        if (l.small && d2 > lod.cull * lod.cull) continue;
+        if (!inLodCone(cam.x, cam.z, m[12]!, m[14]!, d2)) continue;
+        const toFar = l.far !== null && d2 > lod.near * lod.near;
+        const mesh = toFar ? l.far! : l.mesh;
+        const anim = toFar ? l.animFar! : l.anim;
+        const k = toFar ? b++ : a++;
+        mesh.setMatrixAt(k, l.mats[i]!);
+        mesh.setColorAt(k, l.cols[i]!);
+        // Glow follows health (aAnim.y = activity in the shared body shader).
+        anim.setXYZW(k, l.phase[i]!, 0.1 + 0.9 * heal, 1, 0);
+      }
+      for (const [mesh, anim, c] of [[l.mesh, l.anim, a], [l.far, l.animFar, b]] as const) {
+        if (!mesh || !anim) continue;
+        mesh.count = c;
+        mesh.visible = c > 0;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        anim.needsUpdate = true;
+      }
     }
   };
   return {
-    update(heal) {
+    update(h) {
       if (priming) return;
-      if (Math.abs(heal - lastHeal) < 0.03) return;
-      lastHeal = heal;
-      apply(heal);
+      if (Math.abs(h - lastHeal) < 0.03) return;
+      lastHeal = h;
+      heal = h;
+      partition();
+    },
+    setCamera(p) {
+      if (priming) return;
+      const turned = lastDir.dot(LOD_VIEW.dir) < REPACK_TURN_COS || (lastDir.lengthSq() === 0) !== (LOD_VIEW.dir.lengthSq() === 0);
+      if ((p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 < 4 && !turned) return;
+      cam.set(p.x, 0, p.z);
+      lastDir.copy(LOD_VIEW.dir);
+      partition();
     },
     applyQuality(p) {
       detail = p.detail;
+      // The far bucket exists only when built on Medium/High; on Low everything is "near".
+      level = p.level;
       lastHeal = -1;
     },
     primeForWarmup(on) {
       priming = on;
-      if (on) for (const l of layers) {
-        l.mesh.count = Math.min(1, l.total);
-        l.mesh.visible = l.total > 0;
+      if (on) for (const l of layers) for (const m of [l.mesh, l.far]) {
+        if (!m) continue;
+        m.count = Math.min(1, l.total);
+        m.visible = l.total > 0;
       }
       else lastHeal = -1;
     },
     dispose() {
-      for (const l of layers) {
-        l.mesh.geometry.dispose();
-        l.mesh.dispose();
-        l.mesh.removeFromParent();
+      for (const l of layers) for (const m of [l.mesh, l.far]) {
+        if (!m) continue;
+        m.geometry.dispose();
+        m.dispose();
+        m.removeFromParent();
       }
       mat.dispose();
     },

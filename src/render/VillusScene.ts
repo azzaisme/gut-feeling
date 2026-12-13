@@ -452,9 +452,11 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       if (priming) return;
       const v = unlocked && visible;
       if (group.visible !== v) group.visible = v;
-      if (v && cam.distanceToSquared(lastLod) > 4) {
-        partition(cam);
+      if (v && cam.distanceToSquared(lastLod) > 4) partition(cam);
+      if (v) {
+        // Cavern/scatter re-pack only when the camera moved ≥ 2 m or turned (LodView).
         cavern.setCamera(cam);
+        scatter.setCamera(cam);
       }
     },
     animate(seconds, dt, reducedMotion) {

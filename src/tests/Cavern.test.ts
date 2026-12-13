@@ -32,7 +32,7 @@ describe('Cavern dressing (M10)', () => {
     const view = buildCavern(group, uniforms(), area, cavernWindows(area), QUALITY_PRESETS.high);
     view.update(1);
     const meshes = group.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh);
-    expect(meshes).toHaveLength(2);
+    expect(meshes).toHaveLength(3); // M13: near / mid / far LOD buckets
     let n = 0;
     for (const mesh of meshes) {
       const a = mesh.instanceMatrix.array;
@@ -61,7 +61,7 @@ describe('Cavern dressing (M10)', () => {
     const low = count('low');
     const high = count('high');
     expect(low.villi).toBeLessThan(high.villi * 0.5);
-    expect(high.draws).toBe(4);
+    expect(high.draws).toBe(5); // three villus LOD buckets + haze + floaters
     const g = new Group();
     buildCavern(g, uniforms(), area, cavernWindows(area), QUALITY_PRESETS.low);
     expect(g.children.filter((c) => c instanceof Points)).toHaveLength(1);

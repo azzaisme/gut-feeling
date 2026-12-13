@@ -339,7 +339,6 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   group.add(fx);
   disposables.push(fxGeo, fxMat);
 
-  const lastLod = new Vector3(1e9, 0, 0);
 
   // Rising bubbles: inside the chamber and above each bubble pool (one Points draw, CPU-looped).
   const sprite = softSprite();
@@ -419,9 +418,10 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       if (priming) return;
       const v = unlocked && visible;
       if (group.visible !== v) group.visible = v;
-      if (v && cam.distanceToSquared(lastLod) > 4) {
-        lastLod.copy(cam);
+      if (v) {
+        // Cavern/scatter re-pack only when the camera moved ≥ 2 m or turned (LodView).
         cavern.setCamera(cam);
+        scatter.setCamera(cam);
       }
     },
     animate(seconds, dt, reducedMotion) {

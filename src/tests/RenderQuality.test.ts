@@ -43,7 +43,7 @@ describe('M13 normals', () => {
       const s = seamStats(m.geometry);
       // Tissue/landmarks are merged from many parts; allow a handful of coincident part contacts.
       expect(s.seams, m.name).toBeLessThanOrEqual(Math.max(2, s.positions * 0.001));
-      if (/tissue|coral|lattice|frame|moss/.test(m.name)) expect(s.flatShare, m.name).toBeLessThan(0.02);
+      if (/tissue|coral|lattice|frame|moss/.test(m.name)) expect(s.flatShare, m.name).toBeLessThan(0.03); // moss carries 3 octahedron glow dots
     });
     for (const [k, b] of Object.entries(MODEL_BUILDERS)) {
       const s = seamStats(b().body);

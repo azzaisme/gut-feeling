@@ -25,17 +25,19 @@ const forbidden = (x: number, z: number) =>
 const build = (preset = QUALITY_PRESETS.high) => {
   const group = new Group();
   const view = buildScatter(group, uniforms(), { name: 'basin', cx: bx, cz: bz, R: BASIN.radius, blocked: regionBlocked(bx, bz, [], []), tufts: 10, crystals: 6, floor: { blocked: basinFloor, moss: 30, sprouts: 40, mushrooms: 20, pebbles: 18, tufts: 20, crystals: 10 } }, preset);
-  const meshes = group.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh);
-  return { view, meshes };
+  const all = group.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh);
+  // M13: layer order by near bucket; far LOD buckets (Medium/High) counted in `all`.
+  const meshes = all.filter((m) => !m.name.endsWith('-far'));
+  return { view, meshes, all };
 };
 
 describe('Mid-ground floor dressing (M11)', () => {
   it('adds four floor layers (+4 draws) whose instances avoid pads, shelves, sockets, pockets and the chamber', () => {
-    const { view, meshes } = build();
+    const { view, meshes, all } = build();
     view.update(1);
     expect(meshes).toHaveLength(6);
     let n = 0;
-    for (const m of meshes.slice(2)) {
+    for (const m of all.filter((x) => !/tuft|crystal/.test(x.name))) {
       const a = m.instanceMatrix.array;
       for (let i = 0; i < m.count; i++) {
         n++;
@@ -45,11 +47,11 @@ describe('Mid-ground floor dressing (M11)', () => {
     expect(n).toBeGreaterThan(60);
   });
   it('is denser on healthy tissue, thinner on Low (sprouts, mushrooms and pebbles off)', () => {
-    const { view, meshes } = build();
+    const { view, all } = build();
     view.update(0);
-    const sick = meshes.reduce((s, m) => s + m.count, 0);
+    const sick = all.reduce((s, m) => s + m.count, 0);
     view.update(1);
-    const lush = meshes.reduce((s, m) => s + m.count, 0);
+    const lush = all.reduce((s, m) => s + m.count, 0);
     expect(lush).toBeGreaterThan(sick * 2);
     const low = build(QUALITY_PRESETS.low);
     low.view.update(1);

@@ -39,6 +39,7 @@ import {
 } from 'three';
 import { Random } from '../sim/Random';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { LOD_VIEW, REPACK_TURN_COS, inLodCone } from './LodView';
 import { gradientCapsule, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
 import { villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
@@ -319,7 +320,7 @@ interface Villus {
   lit: number;
 }
 
-const LOD_NEAR = 22;
+const LOD_NEAR = 12;
 
 /** Soft bubble sprite: clear centre, bright rim, a small highlight (procedural, 32×32). */
 function bubbleSprite(): DataTexture {
@@ -424,31 +425,37 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
 
   const droop = { value: 0 };
   const hiGeo = wobble(gradientCapsule(0.5, 2.0, 8, 22, '#ffffff', '#ffd2b0', 18), 0.035, 7);
-  const loGeo = gradientCapsule(0.5, 2.0, 3, 8, '#ffffff', '#ffd2b0');
+  // M13: a middle LOD (12 radial × 8 height, wobbled, smooth normals) between the 1 496-tri near
+  // villus and the 112-tri far capsule, so the switch is never a 13 : 1 jump (no popping).
+  const midGeo = wobble(gradientCapsule(0.5, 2.0, 4, 12, '#ffffff', '#ffd2b0', 8), 0.035, 7);
+  const loGeo = smoothNormals(gradientCapsule(0.5, 2.0, 3, 8, '#ffffff', '#ffd2b0'));
   const mat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, mat, villi.length);
+  const mid = new InstancedMesh(midGeo, mat, villi.length);
   const far = new InstancedMesh(loGeo, mat, villi.length);
   near.name = `${area.name}-coral-near`;
+  mid.name = `${area.name}-coral-mid`;
   far.name = `${area.name}-coral-far`;
   const bounds = new Sphere(new Vector3(area.cx, area.wallH / 2, area.cz), area.R + 12);
-  for (const m of [near, far]) {
+  for (const m of [near, mid, far]) {
     m.boundingSphere = bounds.clone();
     m.matrixAutoUpdate = false;
     m.setColorAt(0, new Color(1, 1, 1));
     group.add(m);
   }
-  disposables.push(hiGeo, loGeo, mat);
+  disposables.push(hiGeo, midGeo, loGeo, mat);
 
   const colors: Color[] = villi.map(() => new Color());
   const lushC = new Color();
   const dullC = new Color();
   let heal = -1;
   let limit = Math.round(villi.length * Math.max(0.25, preset.detail));
-  // Near-LOD radius by tier: Low draws almost everything with the cheap capsule.
-  const lodFor = (p: QualityPreset) => (p.level === 'low' ? 7 : p.level === 'medium' ? 14 : LOD_NEAR);
+  // M13 LOD radii by tier [near, mid] (m): near = full ridged villus, mid = 12×8, beyond = capsule.
+  const lodFor = (p: QualityPreset): readonly [number, number] => (p.level === 'low' ? [3, 10] : p.level === 'medium' ? [7, 20] : [LOD_NEAR, 34]);
   let lodNear = lodFor(preset);
   let level = preset.level;
   const cam = new Vector3(area.cx, 0, area.cz);
+  const lastDir = new Vector3();
   const recolor = (h: number) => {
     for (let i = 0; i < villi.length; i++) {
       const v = villi[i]!;
@@ -458,23 +465,26 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
     }
   };
   const partition = () => {
-    let n = 0;
-    let f = 0;
+    const counts = [0, 0, 0];
+    const buckets = [near, mid, far];
+    const [r0, r1] = lodNear;
     for (let i = 0; i < limit; i++) {
       const v = villi[i]!;
       const dx = v.p.x - cam.x;
       const dz = v.p.z - cam.z;
-      const target = dx * dx + dz * dz < lodNear * lodNear ? near : far;
-      const k = target === near ? n++ : f++;
-      target.setMatrixAt(k, v.m);
-      target.setColorAt(k, colors[i]!);
+      const d2 = dx * dx + dz * dz;
+      // M13: villi well behind the camera are not drawn (widened horizontal view cone).
+      if (!inLodCone(cam.x, cam.z, v.p.x, v.p.z, d2)) continue;
+      const b = d2 < r0 * r0 ? 0 : d2 < r1 * r1 ? 1 : 2;
+      const k = counts[b]!++;
+      buckets[b]!.setMatrixAt(k, v.m);
+      buckets[b]!.setColorAt(k, colors[i]!);
     }
-    near.count = n;
-    far.count = f;
-    near.instanceMatrix.needsUpdate = true;
-    far.instanceMatrix.needsUpdate = true;
-    if (near.instanceColor) near.instanceColor.needsUpdate = true;
-    if (far.instanceColor) far.instanceColor.needsUpdate = true;
+    buckets.forEach((m, b) => {
+      m.count = counts[b]!;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    });
   };
   recolor(0);
   partition();
@@ -581,8 +591,10 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
     },
     setCamera(p) {
       if (priming) return;
-      if ((p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 < 4) return;
+      const turned = lastDir.dot(LOD_VIEW.dir) < REPACK_TURN_COS || (lastDir.lengthSq() === 0) !== (LOD_VIEW.dir.lengthSq() === 0);
+      if ((p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 < 4 && !turned) return;
       cam.copy(p);
+      lastDir.copy(LOD_VIEW.dir);
       partition();
     },
     applyQuality(p) {
@@ -593,7 +605,7 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
       floats.visible = p.level !== 'low';
       const l = Math.round(villi.length * Math.max(0.25, p.detail));
       const ln = lodFor(p);
-      if (l !== limit || ln !== lodNear) {
+      if (l !== limit || ln[0] !== lodNear[0] || ln[1] !== lodNear[1]) {
         limit = l;
         lodNear = ln;
         partition();
@@ -603,6 +615,7 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
       priming = on;
       if (on) {
         near.count = Math.max(1, near.count);
+        mid.count = Math.max(1, mid.count);
         far.count = Math.max(1, far.count);
         floats.visible = true;
       } else {
@@ -612,10 +625,10 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
     },
     dispose() {
       for (const d of disposables) d.dispose();
-      near.dispose();
-      far.dispose();
-      near.removeFromParent();
-      far.removeFromParent();
+      for (const m of [near, mid, far]) {
+        m.dispose();
+        m.removeFromParent();
+      }
       hazeMesh.removeFromParent();
       floats.removeFromParent();
     },

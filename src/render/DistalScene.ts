@@ -609,7 +609,10 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       if (priming) return;
       const v = unlocked && visible;
       if (group.visible !== v) group.visible = v;
-      if (v) cavern.setCamera(cam);
+      if (v) {
+        cavern.setCamera(cam);
+        scatter.setCamera(cam);
+      }
     },
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
