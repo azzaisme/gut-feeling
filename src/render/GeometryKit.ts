@@ -86,6 +86,12 @@ export interface MergeOptions {
   drips?: number;
   /** Local y of the floor for drip strands (default 0). */
   dripFloor?: number;
+  /**
+   * Mucus pours (owner: "covered in mucus" like the reference): thick bulging flows of pearly goo
+   * that start high on the model, run down its real surface and pool on the floor. Count, or
+   * { count, thickness } (thickness multiplies the flow radius, default 1).
+   */
+  pours?: number | { count: number; thickness?: number };
 }
 
 export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeometry {
@@ -94,6 +100,10 @@ export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeomet
   const prepared = parts.map(preparePart);
   if (opts.goop) goopify(prepared, opts.goop, faceted);
   if (opts.drips) for (const d of mucusDrips(prepared, opts.drips, faceted, opts.dripFloor ?? 0)) prepared.push(preparePart(d));
+  if (opts.pours) {
+    const p = typeof opts.pours === 'number' ? { count: opts.pours } : opts.pours;
+    for (const d of mucusPours(prepared, p.count, p.thickness ?? 1)) prepared.push(preparePart(d));
+  }
   if (opts.ao) bakeAo(prepared, opts.ao.strength ?? 0.5, opts.ao.ground ?? true);
   const merged = mergeGeometries(prepared, false);
   for (const g of prepared) g.dispose();
@@ -555,7 +565,9 @@ function goopify(parts: BufferGeometry[], amount: number, skip: boolean[] = []):
 }
 
 /** Slime colours for drips/strands (milky yellow-green, matches the shader's mucus film). */
-export const MUCUS_DRIP = { color: '#d2da8e', color2: '#eef2c0' };
+export const MUCUS_DRIP = { color: '#f6ecd2', color2: '#fff4dc' };
+/** aGlow band of the mucus family (pearly goo in the body program: 6 + a faint glow mask). */
+export const MUCUS_GLOW = 6.08;
 
 /** See MergeOptions.drips. Deterministic: candidates are hashed from their positions. */
 function mucusDrips(parts: BufferGeometry[], count: number, skip: boolean[], floor = 0): Part[] {
@@ -583,15 +595,148 @@ function mucusDrips(parts: BufferGeometry[], count: number, skip: boolean[], flo
   for (const c of picked) {
     const len = Math.min((c.y - floor) * 0.6, 0.07 + c.h * 0.28);
     const r = 0.022 + 0.03 * hash3(c.z, c.x, c.h);
-    out.push({ geometry: teardrop(r, len, 10), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1, position: [c.x, c.y - len + 0.01, c.z] });
+    out.push({ geometry: teardrop(r, len, 10), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW, position: [c.x, c.y - len + 0.01, c.z] });
     if (hash3(c.h, c.y, c.x) < 0.38 && c.y - floor < 2.2) {
       // A stretched string of slime down to the floor, sagging slightly outward, with a splat.
       const out2 = Math.hypot(c.x, c.z) || 1;
       const fx = c.x + (c.x / out2) * 0.12, fz = c.z + (c.z / out2) * 0.12;
       const curve = new CatmullRomCurve3([new Vector3(c.x, c.y - len * 0.6, c.z), new Vector3((c.x + fx) / 2, floor + (c.y - floor) * 0.45, (c.z + fz) / 2), new Vector3(fx, floor + 0.03, fz)]);
-      out.push({ geometry: tube(curve, 10, 0.007 + r * 0.12, 5), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1 });
-      out.push({ geometry: mound(0.05 + r, 0.025, { segments: 10 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1, position: [fx, floor, fz] });
+      out.push({ geometry: tube(curve, 10, 0.007 + r * 0.12, 5), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW });
+      out.push({ geometry: mound(0.05 + r, 0.025, { segments: 10 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW, position: [fx, floor, fz] });
     }
   }
   return out;
+}
+
+/**
+ * A tube along `pts` whose radius follows `radius(t)` (t 0→1 along the curve); smooth normals.
+ */
+export function varTube(pts: Vector3[], radius: (t: number) => number, tubular = 32, radial = 10, flatten?: { wide: number; deep: number }): BufferGeometry {
+  const curve = new CatmullRomCurve3(pts, false, 'centripetal');
+  const sg = seg(tubular, 6, curve.getLength());
+  const rd = seg(radial, 6);
+  const g = new TubeGeometry(curve, sg, 1, rd, false);
+  const pos = g.getAttribute('position');
+  const c = new Vector3();
+  for (let i = 0; i <= sg; i++) {
+    const t = i / sg;
+    curve.getPointAt(t, c);
+    const r = radius(t);
+    // Optional flattening against a body around the y axis: shallow outward, wide sideways.
+    const hl = Math.hypot(c.x, c.z) || 1;
+    const ox = c.x / hl, oz = c.z / hl;
+    for (let j = 0; j <= rd; j++) {
+      const k = i * (rd + 1) + j;
+      let dx = pos.getX(k) - c.x, dy = pos.getY(k) - c.y, dz = pos.getZ(k) - c.z;
+      if (flatten) {
+        const along = dx * ox + dz * oz;
+        dx = (dx - ox * along) * flatten.wide + ox * along * flatten.deep;
+        dz = (dz - oz * along) * flatten.wide + oz * along * flatten.deep;
+        dy *= flatten.wide;
+      }
+      pos.setXYZ(k, c.x + dx * r, c.y + dy * r, c.z + dz * r);
+    }
+  }
+  return smoothNormals(g);
+}
+
+/** See MergeOptions.pours. The model's outer silhouette is sampled (angle × height bins) so a
+ *  pour hugs the body, falls straight off overhangs, then spreads into a fat puddle on the floor. */
+function mucusPours(parts: BufferGeometry[], count: number, thickness: number, maxStartY = Infinity): Part[] {
+  const A = 24, Y = 24;
+  let H = 0;
+  for (const g of parts) {
+    g.computeBoundingBox();
+    H = Math.max(H, g.boundingBox!.max.y);
+  }
+  if (H < 0.3) return [];
+  const sil = new Float32Array(A * Y);
+  for (const g of parts) {
+    const glow = g.getAttribute('aGlow');
+    if (glow && glow.getX(0) >= 5.5) continue; // not other mucus
+    const pos = g.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (y < 0 || y > H) continue;
+      const a = Math.floor(((Math.atan2(z, x) / (Math.PI * 2) + 1) % 1) * A) % A;
+      const yb = Math.min(Y - 1, Math.floor((y / H) * Y));
+      const r = Math.hypot(x, z);
+      if (r > sil[yb * A + a]!) sil[yb * A + a] = r;
+    }
+  }
+  const radiusAt = (a: number, y: number): number => {
+    const ab = Math.floor(((a / (Math.PI * 2) + 1) % 1) * A) % A;
+    const yb = Math.min(Y - 1, Math.max(0, Math.floor((y / H) * Y)));
+    return Math.max(sil[yb * A + ab]!, sil[yb * A + ((ab + 1) % A)]!, sil[yb * A + ((ab + A - 1) % A)]!);
+  };
+  const out: Part[] = [];
+  const baseR = Math.max(0.06, Math.min(0.2, H * 0.085)) * thickness;
+  for (let n = 0; n < count; n++) {
+    const h0 = hash3(n * 1.7, H, count);
+    let a = (n / count) * Math.PI * 2 + (h0 - 0.5) * 0.9;
+    // Start where the body is (high up, 55–85 % of the height).
+    let y = Math.min(maxStartY, H * (0.55 + 0.3 * hash3(n, h0, 2.1)));
+    let r = radiusAt(a, y);
+    for (let tries = 0; r < 0.05 && tries < 8; tries++) {
+      y *= 0.85;
+      r = radiusAt(a, y);
+    }
+    if (r < 0.05) continue;
+    const thick = baseR * (0.75 + 0.6 * hash3(h0, n, 4.4));
+    const pts: Vector3[] = [];
+    let lastR = r;
+    const steps = 9;
+    for (let k = 0; k <= steps; k++) {
+      const yy = y * (1 - k / steps);
+      a += (hash3(n, k, 7.7) - 0.5) * 0.06;
+      const rr = radiusAt(a, yy);
+      // Falls straight off an overhang (never tucks back under), hugs the body otherwise.
+      lastR = Math.max(rr, k === 0 ? rr : lastR * 0.97);
+      const out2 = lastR + thick * 0.35;
+      pts.push(new Vector3(Math.cos(a) * out2, Math.max(thick * 0.5, yy), Math.sin(a) * out2));
+    }
+    // Spread across the floor.
+    const spread = 0.25 + 0.4 * hash3(n, 3.3, h0);
+    const fr = lastR + thick * 0.35 + spread;
+    pts.push(new Vector3(Math.cos(a) * fr, thick * 0.35, Math.sin(a) * fr));
+    // Emerges thin from the surface, swells with lumpy bulges as it runs down, fattest at the floor.
+    const radius = (t: number) => thick * (0.75 + 0.12 * Math.sin(t * 13 + n) * Math.sin(t * 5 + n * 2.1) + 0.55 * t * t) * Math.min(1, 0.15 + t * 5.5);
+    out.push({ geometry: varTube(pts, radius, 24, 10, { wide: 1.7, deep: 0.6 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW });
+    // A puddle where it lands.
+    out.push({ geometry: mound(thick * 2.8 + 0.1, thick * 0.9, { bump: thick * 0.15, freq: 9, seed: n, segments: 16 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW, position: [pts[pts.length - 1]!.x, 0, pts[pts.length - 1]!.z] });
+  }
+  return out;
+}
+
+/**
+ * Add mucus pours to an already merged model: the silhouette is sampled from `surfaces` (e.g. the
+ * opaque body *and* its glass shell, so slime runs down a dome, not off sparse cage struts) and the
+ * pours are merged into `body` (same attributes, same draw).
+ */
+export function addMucusPours(body: BufferGeometry, surfaces: BufferGeometry[], count: number, thickness = 1, collar?: { y: number; r: number }): BufferGeometry {
+  const raw = mucusPours(surfaces, count, thickness, collar ? collar.y + 0.05 : Infinity);
+  if (collar) raw.push(...mucusCollar(collar.y, collar.r, thickness));
+  const parts = raw.map(preparePart);
+  if (!parts.length) return body;
+  const merged = mergeGeometries([body, ...parts], false);
+  for (const g of parts) g.dispose();
+  if (!merged) return body;
+  body.dispose();
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  return merged;
+}
+
+/** A lumpy ring of goo oozing out where a glass dome sits on its body (closed, bulging loop). */
+function mucusCollar(y: number, r: number, thickness: number): Part[] {
+  const t = Math.max(0.06, Math.min(0.16, r * 0.12)) * thickness;
+  const n = 40;
+  const pts: Vector3[] = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const rr = r + t * (0.3 + 0.25 * Math.sin(a * 5 + 0.7));
+    pts.push(new Vector3(Math.cos(a) * rr, y - t * (0.2 + 0.35 * Math.max(0, Math.sin(a * 3 + 1.3))), Math.sin(a) * rr));
+  }
+  const ring = varTube(pts, (u) => t * (0.9 + 0.15 * Math.sin(u * 31) * Math.sin(u * 11 + 1)), 64, 10);
+  return [{ geometry: ring, color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW }];
 }

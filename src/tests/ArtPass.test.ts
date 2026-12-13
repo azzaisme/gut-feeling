@@ -81,14 +81,17 @@ describe('Glass machines and microbes (M9)', () => {
       const tris = (m.body.getAttribute('position').count + (m.sac?.getAttribute('position').count ?? 0)) / 3;
       // M12 (owner: "increase the polygon count for everything"): tessellation roughly doubled;
       // hero glass machines with filigree frames may reach 30,000, every other model < 20,000.
-      expect(tris, key).toBeLessThan(['fermenter', 'immuneBeacon', 'mucusGland'].includes(key) ? 30000 : 20000);
+      // Mucus mass: + 4 thick pours (tube, start blob, floor puddle) + 7 drips per model, the mucus
+      // gland a 9-pour curtain → heroes < 42,000, others < 26,000.
+      expect(tris, key).toBeLessThan(['fermenter', 'immuneBeacon', 'mucusGland'].includes(key) ? 42000 : 26000);
       total += tris;
     }
     // M8 total 49,718; M9 allowed ~15 %; M11 frames raise the ceiling to 72,000 (one instanced
     // draw per model either way — the cost is vertices, recorded in PERFORMANCE.md §15).
     // M12: doubled tessellation → ceiling 260,000 (M12 total ≈ 241 k). Mucus pass: + 7 hanging drips/strings
     // per model (≈ 1 k tris each model) → ceiling 300,000 (total ≈ 292 k at authored detail).
-    expect(total).toBeLessThan(300000);
+    // Mucus mass pass (pours + drips): total ≈ 433 k at authored detail (Medium ×0.75, Low ×0.5).
+    expect(total).toBeLessThan(450000);
     // M10: microbes are drawn big (half as many per colony), so the blob is smooth but still
     // bounded; the face stays a shader.
     expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(800);

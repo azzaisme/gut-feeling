@@ -352,3 +352,26 @@ animated drip-trail loop). On SwiftShader Low frames are still ≈ 11 % slower (
 walk; boot unchanged at ≈ 4.2 s). Tests that were already at 75–98 % of their time limits on software GL got more
 headroom (m7 audio/settings 60 → 120 s, m8-memory 300 → 420 s), and the m8 import test no longer compares the
 wall-clock "(just now / 1 min ago)" suffix of the slot label.
+
+## Mucus mass pass (owner: "I didn't mean a texture or shader … things need to be covered in mucus", like the reference)
+
+Mucus is now **geometry**, built through the shared kit and merged into each machine's own draw:
+- **Pours** (`addMucusPours`): thick, bulging flows of goo, flattened against the body (1.7× wide, 0.6× deep),
+  that emerge from the surface 55–85 % up, follow the model's real silhouette (angle × height bins), fall straight
+  off overhangs and spread into a fat puddle on the floor. Glass machines keep their domes clean (as in the
+  reference): a lumpy **goo collar** oozes out where the dome sits and the flows run from there to the floor. The
+  mucus gland pours a curtain (9 flows, 1.5× thick). Counts follow the tier: Low 2 pours / 4 drips, Medium 3 / 5,
+  High 4 / 7 (+ the gland's curtain).
+- **Mucus family** in the shared body program (aGlow band 6–7, `FAMILY.mucus`): creamy-ivory goo, warm light
+  soaking through the thin edges, slow flow streaks, wet glints from any angle, roughness 0.04 — opaque because it is
+  thick. No new shader program (38 stay). Hanging drips/strings and the floor **slime slicks** (a scatter layer, +1
+  draw per region) use it too.
+- The painted shader slime from the previous pass is toned back to a faint wet film; the old flat goo-puddle batch is
+  removed (−1 draw; every pour lands in its own puddle). A first try with a thin translucent mantle read as a
+  plastic bag and was dropped; pours sampled from the glass dome showed through it as white spikes and were moved
+  to the collar; arch pours produced a mid-air spike (the arch is not centred on its own axis) and were removed.
+Evidence: `mucus-mass-basin.jpg`, `mucus-mass-distal-hero.jpg`, `mucus-mass-fermenter.jpg`; unit test "every
+machine model carries real mucus geometry reaching the floor". Cost vs the M13 final build at the owner's
+viewpoints: Low 272 k / 367 k → **313 k / 421 k** triangles, Medium 502 k / 623 k → **585 k / 721 k**, High 999 k /
+1.26 M → 1.19 M / 1.51 M (≈ 3–4 k triangles per machine at Medium); draws ±1; programs 38. Model budget test:
+heroes < 42 k, others < 26 k, total < 450 k at authored detail.

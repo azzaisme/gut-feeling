@@ -23,7 +23,7 @@ import {
   Vector3,
 } from 'three';
 import { RESOURCES } from '../data/resources';
-import { mound, smoothNormals, seg, mergeParts, wobble, type Part, capsule, cone, cylinder, latheOf, sphere, torus, tube } from './GeometryKit';
+import { addMucusPours, tessellationScale, seg, mergeParts, wobble, type Part, capsule, cone, cylinder, latheOf, sphere, torus, tube } from './GeometryKit';
 
 export interface MachineModel {
   body: BufferGeometry;
@@ -41,7 +41,32 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
 
 /** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
 /** M13: opaque machine bodies get baked sphere-occluder AO + ground contact; gloop: blobby swell + melted base. */
-const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {}, goop: GOOP, drips: DRIPS });
+// Mucus amount follows the tier tessellation: Low 2 pours / 4 drips, Medium 3 / 5, High 4 / 7.
+const tierCount = (n: number) => Math.max(1, Math.round(n * Math.min(1, tessellationScale() / 1.25 + 0.15)));
+const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {}, goop: GOOP, drips: tierCount(DRIPS) });
+/** Thick mucus pours per machine (reference: things covered in goo); the mucus gland pours a curtain. */
+export const POURS = 4;
+const POUR_OVERRIDES: Record<string, { count: number; thickness: number }> = { mucusGland: { count: 9, thickness: 1.5 } };
+/** Wraps a model builder: pours sampled from body + glass shell, merged into the body. */
+function withMucus(key: string, build: () => MachineModel): () => MachineModel {
+  return () => {
+    const m = build();
+    const o = POUR_OVERRIDES[key] ?? { count: POURS, thickness: 1 };
+    // Glass machines keep their domes clean (like the reference): a goo collar oozes out where the
+    // dome sits and runs from there down the body to the floor. Opaque machines pour from high up.
+    let collar: { y: number; r: number } | undefined;
+    if (m.sac) {
+      m.sac.computeBoundingBox();
+      const yb = m.sac.boundingBox!.min.y + 0.04;
+      const pos = m.sac.getAttribute('position');
+      let r = 0;
+      for (let i = 0; i < pos.count; i++) if (Math.abs(pos.getY(i) - yb) < 0.08) r = Math.max(r, Math.hypot(pos.getX(i), pos.getZ(i)));
+      if (yb > 0.15 && r > 0.15) collar = { y: yb, r };
+    }
+    m.body = addMucusPours(m.body, [m.body], tierCount(o.count), o.thickness, collar);
+    return m;
+  };
+}
 /** Mucus drips per machine body (hanging from overhangs; some string down to the floor). */
 export const DRIPS = 7;
 /** Gloop amount for machine bodies (fraction of each part's radius). */
@@ -729,7 +754,7 @@ export function apertureGeometry(): BufferGeometry {
   return mergeParts([{ geometry: torus(0.3, 0.09, 16, 40), color: '#ffffff', glow: 0.7 }]);
 }
 
-export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
+const RAW_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
   reserveVault,
   nutrientMixer,
   regulator,
@@ -763,6 +788,8 @@ export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
   waterSeep,
 };
 
+export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = Object.fromEntries(Object.entries(RAW_BUILDERS).map(([k, b]) => [k, withMucus(k, b)]));
+
 /** A single cute rounded bacterium for colony clusters (instanced). */
 export function bacteriumGeometry(): BufferGeometry {
   // Kept low-poly (performance beats visuals): hundreds of these are drawn at once.
@@ -794,21 +821,4 @@ export function pathogenGeometry(): BufferGeometry {
     parts.push({ geometry: cone(0.07, 0.55, 10), color: '#d9792f', glow: 0.8, position: [Math.cos(a) * 0.5, y, Math.sin(a) * 0.5], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
   }
   return mergeParts(parts);
-}
-
-/**
- * Gloop puddle under a machine (unit radius, ~4 cm thick): a glossy jelly pool with a lobed,
- * wobbly outline, drawn by the machine body program (wet clearcoat), one instanced batch.
- */
-export function gooPuddleGeometry(): BufferGeometry {
-  const g = mound(1, 0.045, { edge: 1.6, bump: 0.008, freq: 6, segments: 48 });
-  const pos = g.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), z = pos.getZ(i);
-    const a = Math.atan2(z, x);
-    const k = 1 + 0.16 * Math.sin(a * 3 + 0.7) + 0.09 * Math.sin(a * 5 + 2.1) + 0.05 * Math.sin(a * 9);
-    pos.setXYZ(i, x * k, pos.getY(i), z * k);
-  }
-  smoothNormals(g);
-  return mergeParts([{ geometry: g, color: '#7a1430', color2: '#a62848', glow: 0.03 }]);
 }

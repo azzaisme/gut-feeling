@@ -34,6 +34,11 @@
 > program (glossy film everywhere, thick yellow-green slime blotches, pooled undersides, slow drip trails, glistening
 > highlights, milky smears on glass), mucus pools on the floor, slime drips and floor-reaching strings baked into
 > machines, the chamber cage and the arch. Crops: `docs/screenshots/m13-audit/mucus-*.jpg`.
+>
+> **Follow-up 3 (owner: "not a texture or shader … covered in mucus" like the reference)** — mucus as geometry:
+> thick goo pours following each machine's silhouette into floor puddles, goo collars under glass domes, a pouring
+> curtain on the mucus gland, pearly floor slicks; a mucus material family in the shared program (no new shader).
+> Medium triangles +16 % vs M13 (585 k / 721 k). Crops: `docs/screenshots/m13-audit/mucus-mass-*.jpg`.
 
 Current milestone: **M13 Global render & geometry audit** (branch `claude/m13-render-audit`, built on M12). M12, M11, M10, M9 and M8 evidence follow the M13 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container

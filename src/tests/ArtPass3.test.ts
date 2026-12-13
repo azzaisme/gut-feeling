@@ -35,7 +35,7 @@ describe('Mid-ground floor dressing (M11)', () => {
   it('adds four floor layers (+4 draws) whose instances avoid pads, shelves, sockets, pockets and the chamber', () => {
     const { view, meshes, all } = build();
     view.update(1);
-    expect(meshes).toHaveLength(6);
+    expect(meshes).toHaveLength(7); // + mucus slicks (owner: covered in mucus, like the reference)
     let n = 0;
     for (const m of all.filter((x) => !/tuft|crystal/.test(x.name))) {
       const a = m.instanceMatrix.array;
@@ -55,7 +55,8 @@ describe('Mid-ground floor dressing (M11)', () => {
     expect(lush).toBeGreaterThan(sick * 2);
     const low = build(QUALITY_PRESETS.low);
     low.view.update(1);
-    expect(low.meshes.slice(3).every((m) => m.count === 0)).toBe(true);
+    expect(low.meshes.slice(3, 6).every((m) => m.count === 0)).toBe(true);
+    expect(low.meshes[6]!.count).toBeGreaterThan(0); // mucus slicks stay on Low
     expect(low.meshes[2]!.count).toBeGreaterThan(0); // moss carpets stay on Low
     expect(low.meshes.reduce((s, m) => s + m.count, 0)).toBeLessThan(lush * 0.5);
   });

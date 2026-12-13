@@ -192,3 +192,24 @@ describe('M13 baked AO', async () => {
     expect(top).toBeGreaterThan(0.95);
   });
 });
+
+describe('Mucus mass (owner: covered in mucus, like the reference)', async () => {
+  const { MODEL_BUILDERS: MB } = await import('../render/MachineModels');
+  it('every machine model carries real mucus geometry (pours/drips/collar in the mucus aGlow band) reaching the floor', () => {
+    for (const [k, b] of Object.entries(MB)) {
+      const body = b().body;
+      body.computeBoundingBox();
+      if (body.boundingBox!.max.y < 0.3) continue; // flat floor fittings (drains): nothing to pour from
+      const glow = body.getAttribute('aGlow');
+      const pos = body.getAttribute('position');
+      let mucus = 0, onFloor = 0;
+      for (let i = 0; i < glow.count; i++) {
+        if (glow.getX(i) < 5.5) continue;
+        mucus++;
+        if (pos.getY(i) < 0.06) onFloor++;
+      }
+      expect(mucus, k).toBeGreaterThan(300);
+      expect(onFloor, k).toBeGreaterThan(20);
+    }
+  });
+});

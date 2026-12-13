@@ -34,7 +34,7 @@ import type { MachineState, Vec3 } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
 import { effectiveValve } from '../sim/Automation';
-import { MODEL_BUILDERS, gooPuddleGeometry, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
+import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
 import { withTessellation, type TessTier } from './GeometryKit';
 import { machineBodyMaterial, machineSacMaterial, microbeMaterial, type SharedUniforms } from './Materials';
 
@@ -216,6 +216,7 @@ const _qTilt = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3();
 const _up = new Vector3(0, 1, 0);
+
 const _dir = new Vector3();
 const _c = new Color();
 const _pw: Vec3 = [0, 0, 0];
@@ -326,8 +327,7 @@ export class MachineViews {
   private readonly microbeMat: Material;
   private readonly bacteria: Batch;
   private readonly fill: Batch;
-  /** Gloop: a glossy jelly puddle under every structure (one instanced draw, body program). */
-  private readonly puddles: Batch;
+
   private readonly aperture: Batch;
   private readonly portsOut: Batch;
   private readonly portsIn: Batch;
@@ -409,10 +409,7 @@ export class MachineViews {
     this.shadows.frustumCulled = false;
     this.shadows.renderOrder = 1;
     this.group.add(this.shadows);
-    const puddleGeo = gooPuddleGeometry();
-    this.puddles = makeBatch(puddleGeo, this.bodyMat, MAX_PER_MODEL * 4, 'goo-puddles');
-    this.group.add(this.puddles.mesh);
-    this.disposables.push(puddleGeo);
+
     this.disposables.push(disc, shadowGeo, shadowMat);
 
     // Status icons (billboards).
@@ -488,7 +485,7 @@ export class MachineViews {
 
   /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
   primeForWarmup(on: boolean): void {
-    const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.puddles, this.aperture, this.portsOut, this.portsIn];
+    const all = [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.aperture, this.portsOut, this.portsIn];
     for (const b of all) b.mesh.count = on ? 1 : 0;
     this.shadows.count = on ? 1 : 0;
     this.icons.count = on ? 1 : 0;
@@ -519,7 +516,6 @@ export class MachineViews {
     let outs = 0;
     let ins = 0;
     let shadows = 0;
-    let puddles = 0;
     let icons = 0;
     this.bounds.clear();
     const connected = new Set<string>();
@@ -593,14 +589,6 @@ export class MachineViews {
         const r = Math.max(def.footprint[0], def.footprint[1]) * 1.25;
         _m.compose(_p.set(m.position[0], m.position[1] + 0.02, m.position[2]), _q.identity(), _s.set(r, 1, r));
         this.shadows.setMatrixAt(shadows++, _m);
-        // Gloop puddle: a little smaller than the shadow, rotated per machine so outlines differ.
-        if (puddles < this.puddles.mesh.instanceMatrix.count && !m.fixed) {
-          const ph = hash(`${m.id}:goo`);
-          _m.compose(_p.set(m.position[0], m.position[1] + 0.004, m.position[2]), _q.setFromAxisAngle(_up, ph * 6.283), _s.set(r * 0.56, 1, r * 0.52));
-          this.puddles.mesh.setMatrixAt(puddles, _m);
-          this.puddles.anim.setXYZW(puddles, ph * 6.283, 0.25, 1, 0);
-          puddles++;
-        }
       }
       // Status icon.
       const icon = m.fixed ? 0 : iconIndex(m);
@@ -778,7 +766,6 @@ export class MachineViews {
     this.finish(this.aperture, apertures);
     this.finish(this.portsOut, outs);
     this.finish(this.portsIn, ins);
-    this.finish(this.puddles, puddles);
     this.shadows.count = shadows;
     this.shadows.instanceMatrix.needsUpdate = true;
     this.icons.count = icons;
@@ -852,7 +839,7 @@ export class MachineViews {
   }
 
   dispose(): void {
-    for (const b of [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.puddles, this.aperture, this.portsOut, this.portsIn]) b.mesh.dispose();
+    for (const b of [...this.body.values(), ...this.sac.values(), this.bacteria, this.fill, this.aperture, this.portsOut, this.portsIn]) b.mesh.dispose();
     this.shadows.dispose();
     this.icons.dispose();
     for (const d of this.disposables) d.dispose();

@@ -12,7 +12,7 @@ import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, Matrix4, Tube
 import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
 import { LOD_VIEW, REPACK_TURN_COS, inLodCone } from './LodView';
-import { mound, mushroomCap, teardrop, withTessellation, mergeParts, wobble, type Part, smoothNormals, cylinder } from './GeometryKit';
+import { MUCUS_DRIP, MUCUS_GLOW, mound, mushroomCap, teardrop, withTessellation, mergeParts, wobble, type Part, smoothNormals, cylinder } from './GeometryKit';
 import { machineBodyMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -44,6 +44,22 @@ function mossGeometry(): BufferGeometry {
   for (const [x, z, r] of bumps) parts.push({ geometry: mound(r, r * 0.62, { bump: r * 0.1, freq: 14, seed: x * 7, segments: 16 }), color: '#94b856', color2: '#628c46', glow: 0.08, position: [x, 0.07, z] });
   for (const [x, z, c] of [[0.3, -0.1, '#8ff8ff'], [-0.35, 0.15, '#d8ff8a'], [0.6, 0.35, '#ffb8f0']] as const) parts.push({ geometry: new OctahedronGeometry(0.05, 0), color: c, glow: 1, position: [x, 0.16, z] });
   return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
+}
+
+/** Mucus slick: a thin translucent jelly sheet with a lobed, rolled edge and a few thicker blobs. */
+function slimeSheetGeometry(): BufferGeometry {
+  const g = mound(1, 0.06, { edge: 1.8, bump: 0.012, freq: 4, segments: 40 });
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const k = 1 + 0.22 * Math.sin(a * 3 + 0.4) + 0.12 * Math.sin(a * 5 + 1.9) + 0.06 * Math.sin(a * 11);
+    pos.setXYZ(i, x * k * 1.3, pos.getY(i), z * k);
+  }
+  smoothNormals(g);
+  const parts: Part[] = [{ geometry: g, color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW }];
+  for (const [x, z, r] of [[0.35, 0.2, 0.16], [-0.5, -0.1, 0.12], [0.1, -0.45, 0.1]] as const) parts.push({ geometry: mound(r, r * 0.7, { segments: 16 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: MUCUS_GLOW, position: [x, 0.03, z] });
+  return mergeParts(parts);
 }
 
 /** Glowing bulb sprouts: five thin stalks of different heights with luminous bulbs (≈ 110 triangles). */
@@ -206,16 +222,16 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
   const taken: { x: number; z: number }[] = [];
   const dummy = new Object3D();
   const col = new Color();
-  type Kind = 'tuft' | 'crystal' | 'moss' | 'sprout' | 'mushroom' | 'pebble';
-  const SCALE: Record<Kind, [number, number]> = { tuft: [1.4, 2.5], crystal: [1.2, 2.3], moss: [0.8, 1.6], sprout: [0.7, 1.25], mushroom: [0.9, 1.8], pebble: [0.8, 1.6] };
-  const HUE: Record<Kind, [number, number]> = { tuft: [0.2, 0.42], crystal: [0.72, 0.84], moss: [0.22, 0.4], sprout: [0.3, 0.55], mushroom: [0.85, 1.05], pebble: [0.02, 0.08] };
+  type Kind = 'tuft' | 'crystal' | 'moss' | 'sprout' | 'mushroom' | 'pebble' | 'slime';
+  const SCALE: Record<Kind, [number, number]> = { tuft: [1.4, 2.5], crystal: [1.2, 2.3], moss: [0.8, 1.6], sprout: [0.7, 1.25], mushroom: [0.9, 1.8], pebble: [0.8, 1.6], slime: [1.2, 2.6] };
+  const HUE: Record<Kind, [number, number]> = { tuft: [0.2, 0.42], crystal: [0.72, 0.84], moss: [0.22, 0.4], sprout: [0.3, 0.55], mushroom: [0.85, 1.05], pebble: [0.02, 0.08], slime: [0.1, 0.14] };
   /** Build a layer from its geometry builder: near = current tessellation, far = Low tier. */
-  const make = (build: () => BufferGeometry, spots: { x: number; z: number }[], kind: Kind): Layer => {
+  const make = (build: () => BufferGeometry, spots: { x: number; z: number }[], kind: Kind, material: Material = mat): Layer => {
     const n = Math.max(1, spots.length);
     const inst = (geo: BufferGeometry, suffix: string) => {
       const anim = new InstancedBufferAttribute(new Float32Array(n * 4), 4);
       geo.setAttribute('aAnim', anim);
-      const mesh = new InstancedMesh(geo, mat, n);
+      const mesh = new InstancedMesh(geo, material, n);
       mesh.name = `${area.name}-scatter-${kind}${suffix}`;
       mesh.matrixAutoUpdate = false;
       mesh.boundingSphere = new Sphere(new Vector3(area.cx, 1, area.cz), area.R + 2);
@@ -275,7 +291,10 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
     const sprouts = make(sproutGeometry, sample(area, rng, f.sprouts, 0.9, taken, f.blocked), 'sprout');
     const mushrooms = make(mushroomGeometry, sample(area, rng, f.mushrooms, 1.1, taken, f.blocked), 'mushroom');
     const pebbles = make(pebbleGeometry, sample(area, rng, f.pebbles, 1.3, taken, f.blocked), 'pebble');
-    layers.push(moss, sprouts, mushrooms, pebbles);
+    // Mucus slicks (owner: "things need to be covered in mucus", like the reference): translucent
+    // pearly goo slicks pooled across the floor between machines and paths (mucus family, +1 draw).
+    const slime = make(slimeSheetGeometry, sample(area, rng, Math.round(f.moss * 1.3), 2.2, taken, f.blocked), 'slime');
+    layers.push(moss, sprouts, mushrooms, pebbles, slime);
     extra.push({ layer: sprouts, minDetail: 0.5 }, { layer: mushrooms, minDetail: 0.5 }, { layer: pebbles, minDetail: 0.5 });
   }
   let detail = preset.detail;

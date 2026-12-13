@@ -113,11 +113,12 @@ function mucusGlsl(amount: string, extra = ''): string {
   }
   muTrail *= muSteep;
 #endif
-  float mucusK = clamp(${MUCUS.base.toFixed(2)} + 0.55 * smoothstep(0.35, 0.8, muBlob) + 0.45 * muDown + 0.9 * muTrail, 0.0, 1.0) * (${amount});
+  float mucusK = clamp(${MUCUS.base.toFixed(2)} + 0.55 * smoothstep(0.35, 0.8, muBlob) + 0.45 * muDown + 0.25 * muTrail, 0.0, 1.0) * (${amount});
   vec3 muCol = vec3(${r.toFixed(2)}, ${g.toFixed(2)}, ${b.toFixed(2)});
   // Thin film everywhere = clear and glossy (no colour); thick slime = yellow-green, semi-opaque.
   float muThick = smoothstep(0.45, 0.85, mucusK);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + muCol * 0.55, muThick * 0.8);
+  // (Owner: mucus is geometry, not paint — the film only tints faintly where it is thick.)
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.8 + muCol * 0.2, muThick * 0.25);
   roughnessFactor = mix(roughnessFactor, 0.05, mucusK);
   // Glistening: tight highlights from a light above the viewer's shoulder (reads as wet slime from
   // every angle), broader tinted sheen around them, and a slimy fresnel edge.
@@ -216,7 +217,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         vesselK = 0.0;
         // Gloop: slick wet patches pooled on the floor (darker, more saturated, mirror-glossy).
         wetK = floorK * smoothstep(0.34, 0.6, gfNoise(vWorld.xz * 0.16 + 3.7) * 0.7 + gfNoise(vWorld.xz * 0.5 - 1.3) * 0.3) * (0.55 + 0.45 * healHere);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.62, 0.5) + vec3(0.2, 0.21, 0.1), wetK); // mucus pools
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.66, 0.72), wetK);
         // Floors lean rose/mauve (not orange) like the art target's wet tissue.
         float fl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(fl), diffuseColor.rgb, 0.7) * vec3(0.84, 0.64, 0.82), floorK);
@@ -418,9 +419,29 @@ diffuseColor.a = clamp(diffuseColor.a + streak * 0.35, 0.0, 0.97);
 // M11 organic frames (lattice, filigree cages, root legs): parts with aGlow >= 2 are drawn as
 // glossy, honey-like translucent "caramel" (fake transmission: glowing thin edges, a warm inner
 // light, a sharp wet highlight) instead of plastic. The remaining aGlow (minus 2) is the usual mask.
-float metalK = step(3.5, vGlow);
-float frameK = step(1.5, vGlow) * (1.0 - metalK);
-float glowV = vGlow - 2.0 * frameK - 4.0 * metalK;
+// aGlow bands: 0–1 flesh · 2–3 caramel/pearl frame · 4–5 metal · 6–7 mucus mass.
+float mucK = step(5.5, vGlow);
+float metalK = step(3.5, vGlow) * (1.0 - mucK);
+float frameK = step(1.5, vGlow) * (1.0 - metalK) * (1.0 - mucK);
+float glowV = vGlow - 2.0 * frameK - 4.0 * metalK - 6.0 * mucK;
+#ifndef GF_SAC
+if (mucK > 0.5) {
+  // ---- Mucus mass (pours, drips, floor slicks; owner: "covered in mucus" like the reference):
+  // thick pearly ivory goo — creamy body, warm light soaking through its rounded edges, a soft
+  // inner glow and sharp wet glints. Opaque (it is thick), glossy (roughness below).
+  vec3 muCream = vec3(0.95, 0.88, 0.66);
+  float muSoak = pow(rimM, 1.6);
+  // Flow streaks: faint lines running down the goo (it is moving), slowly sliding.
+  float muFlow = smoothstep(0.55, 0.95, 0.5 + 0.5 * sin((vWorld.x * 2.3 + vWorld.z * 1.7) * 9.0 + gfNoise(vec2(vWorld.y * 2.0 - uTime * 0.3, vWorld.x + vWorld.z)) * 4.0));
+  diffuseColor.rgb = mix(diffuseColor.rgb, muCream, 0.62) * (0.8 + 0.12 * facing + 0.1 * muFlow);
+  // Light soaking through thick translucent goo: warm amber at the thin edges, a faint inner glow.
+  totalEmissiveRadiance += vec3(1.0, 0.82, 0.5) * (0.1 + 0.5 * muSoak) + vec3(1.0, 0.98, 0.94) * glint * 0.6;
+  // Wet glisten from any viewpoint: a tight highlight from a light above the viewer's shoulder.
+  vec3 muL2 = normalize((viewMatrix * vec4(-0.3, 1.0, 0.25, 0.0)).xyz);
+  float muH2 = max(dot(normal, normalize(muL2 + normalize(vViewPosition))), 0.0);
+  totalEmissiveRadiance += vec3(1.0, 0.99, 0.95) * (pow(muH2, 70.0) * 0.9 + pow(muH2, 12.0) * 0.08);
+}
+#endif
 #ifndef GF_SAC
 if (frameK > 0.5) {
   vec3 fc = diffuseColor.rgb;
@@ -446,7 +467,7 @@ totalEmissiveRadiance += glowCol;
 #ifndef GF_SAC
 // Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
 // Gloop: gummy gel — light soaks through the thin edges and a faint glow fills the body.
-totalEmissiveRadiance += (diffuseColor.rgb * (0.05 + rimM * rimM * 0.42) * (modeF > 1.5 ? 0.25 : 1.0) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK) * (1.0 - metalK);
+totalEmissiveRadiance += (diffuseColor.rgb * (0.05 + rimM * rimM * 0.42) * (modeF > 1.5 ? 0.25 : 1.0) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK) * (1.0 - metalK) * (1.0 - mucK);
 #endif
 #ifdef GF_FACE
 // ---- M12 jelly microbes: soft translucent body (light wraps round the edge, a lighter jelly core
@@ -485,7 +506,7 @@ ${mucusGlsl('0.6', 'diffuseColor.a = clamp(diffuseColor.a + mucusK * 0.22, 0.0, 
 #elif defined(GF_FACE)
 ${mucusGlsl('0.55')}
 #else
-${mucusGlsl('1.0 - 0.5 * metalK')}
+${mucusGlsl('(1.0 - 0.5 * metalK) * (1.0 - mucK)')}
 #endif
 ${WORLD_PULSE_GLSL}
 ${KEEP_HUE_GLSL}`;
@@ -513,15 +534,16 @@ export function setGloopTier(level: 'low' | 'medium' | 'high'): void {
 /** Low: the mucus coat drops its animated drip-trail loop (cheaper fragment cost on the iGPU tier). */
 const mucusDefines = (): Record<string, string> => (coatOn ? {} : { GF_MUCUS_LITE: '' });
 const coat = (c: { coat: number; coatRoughness: number }) => ({ clearcoat: coatOn ? c.coat : 0, clearcoatRoughness: c.coatRoughness });
-export const FAMILY = { flesh: { roughness: 0.45, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
+export const FAMILY = { flesh: { roughness: 0.45, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 }, mucus: { roughness: 0.04, metalness: 0 } } as const;
 const MACHINE_FAMILY_ROUGHNESS = `#include <roughnessmap_fragment>
 #ifndef GF_SAC
 roughnessFactor = mix(roughnessFactor, ${FAMILY.frame.roughness.toFixed(2)}, step(1.5, vGlow) * (1.0 - step(3.5, vGlow)));
-roughnessFactor = mix(roughnessFactor, ${FAMILY.metal.roughness.toFixed(2)}, step(3.5, vGlow));
+roughnessFactor = mix(roughnessFactor, ${FAMILY.metal.roughness.toFixed(2)}, step(3.5, vGlow) * (1.0 - step(5.5, vGlow)));
+roughnessFactor = mix(roughnessFactor, ${FAMILY.mucus.roughness.toFixed(2)}, step(5.5, vGlow));
 #endif`;
 const MACHINE_FAMILY_METALNESS = `#include <metalnessmap_fragment>
 #ifndef GF_SAC
-metalnessFactor = mix(metalnessFactor, ${FAMILY.metal.metalness.toFixed(2)}, step(3.5, vGlow));
+metalnessFactor = mix(metalnessFactor, ${FAMILY.metal.metalness.toFixed(2)}, step(3.5, vGlow) * (1.0 - step(5.5, vGlow)));
 #endif`;
 
 type MachineVariant = 'body' | 'sac' | 'face';
