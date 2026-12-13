@@ -1,4 +1,4 @@
-import { ACESFilmicToneMapping, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Vector2, WebGLRenderer, type Scene } from 'three';
+import { NeutralToneMapping, PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Vector2, WebGLRenderer, type Scene } from 'three';
 import { AdaptiveResolution, type ScaleChange } from './AdaptiveResolution';
 import { QUALITY_PRESETS, effectivePixelRatio, type QualityLevel, type QualityPreset } from './QualityPresets';
 import { PostFX } from './PostFX';
@@ -50,7 +50,9 @@ export class GameRenderer {
     }
     this.renderer = renderer;
     renderer.outputColorSpace = SRGBColorSpace;
-    renderer.toneMapping = ACESFilmicToneMapping;
+    // M13 (RENDER_AUDIT F5): Khronos PBR Neutral keeps base colours below ~0.8 as authored and
+    // compresses only highlights, preserving hue (ACES pushed amber/lime emissives to pale yellow).
+    renderer.toneMapping = NeutralToneMapping;
     renderer.toneMappingExposure = 1.0;
     renderer.shadowMap.type = PCFShadowMap;
     // Counted per frame (scene + post passes), reset in render().

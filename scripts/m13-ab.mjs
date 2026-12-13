@@ -7,11 +7,14 @@ import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
 const arg = (k, d) => process.argv.find((a) => a.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
-const base = 'http://127.0.0.1:4173/';
+const base = arg('base', 'http://127.0.0.1:4173/');
+const settle = Number(arg('settle', '24'));
 const quality = arg('quality', 'high');
 const out = arg('out', 'docs/screenshots/m13-audit');
 const scale = Number(arg('scale', '1'));
 const variants = JSON.parse(arg('variants', '{"current":{}}'));
+// Tweaks are stateful: every variant is applied on top of this reset (the build's defaults).
+const reset = JSON.parse(arg('reset', '{"exposureScale":1}'));
 const VIEWS = {
   basin: [[146, 12], [130, 1, -2]],
   distal: [[128.5, 46], [110, 0.5, 62]],
@@ -45,9 +48,13 @@ for (const v of views) {
     window.__gf.test.teleport(p[0], 0, p[1], 0);
     window.__gf.test.lookAt(l[0], l[1], l[2]);
   }, VIEWS[v]);
-  await frames(8);
-  for (const [name, tw] of Object.entries(variants)) {
-    await page.evaluate((t) => window.__gf.renderTweak(t), tw);
+  // Transient arrival effects (discovery beams, region fades) must settle before A/B captures.
+  await frames(settle);
+  const list = Object.entries(variants);
+  // The first variant is captured again at the end to show the content did not drift meanwhile.
+  if (list.length > 1) list.push([`${list[0][0]}-again`, list[0][1]]);
+  for (const [name, tw] of list) {
+    await page.evaluate((t) => window.__gf.renderTweak(t), { ...reset, ...tw });
     await frames(6);
     await page.screenshot({ path: `${out}/${quality}-${v}-${name}.png` });
     console.log(`saved ${out}/${quality}-${v}-${name}.png`);

@@ -48,9 +48,9 @@ export class PostFX {
   private readonly composite: ShaderMaterial;
   private readonly size = new Vector2();
   /** Bloom strength (restrained; raised slightly during the ending). */
-  intensity = 0.62;
+  intensity = 0.34;
   /** Bloom soft-knee threshold on display luma (lo, hi). */
-  readonly knee = new Vector2(0.55, 0.93);
+  readonly knee = new Vector2(0.82, 1.0);
   /** M13 A/B: -1 = tier default, else force the FXAA amount. */
   fxaaOverride = -1;
 
@@ -59,6 +59,12 @@ export class PostFX {
     // M11: depth as a texture (same render, no extra pass) for the High distance haze.
     this.sceneRT.depthTexture = new DepthTexture(1, 1);
     this.sceneRT.texture.colorSpace = SRGBColorSpace;
+    // M13 (RENDER_AUDIT F3): the shaders already write sRGB-encoded display values (XR-flag path
+    // below), so store them in plain RGBA8 — an SRGB8_ALPHA8 target would encode them a second time
+    // (halving 8-bit precision near white: banding in glows) and decode on read. The colour space
+    // stays sRGB only for the program key; internalFormat decides the storage (texture + MSAA
+    // renderbuffer alike, so the resolve formats match).
+    this.sceneRT.texture.internalFormat = 'RGBA8';
     // three.js keeps tone mapping + output colour space for XR targets; mark ours the same way so
     // the scene's programs are identical to the direct-to-screen path (no recompiles per tier).
     (this.sceneRT as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
@@ -67,7 +73,7 @@ export class PostFX {
     this.c = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.d = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.bright = new ShaderMaterial({
-      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uKnee: { value: new Vector2(0.55, 0.93) } },
+      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uKnee: { value: new Vector2(0.82, 1.0) } },
       vertexShader: VERT,
       fragmentShader: `uniform sampler2D tSrc; uniform vec2 uTexel; uniform vec2 uKnee; varying vec2 vUv;
         void main() {
@@ -75,9 +81,12 @@ export class PostFX {
           vec3 c = texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb
                  + texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
           c *= 0.25;
-          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          // M13: threshold on the brightest channel, not luma — a saturated amber/lime glow blooms
+          // in its own hue while the rose fog/haze/walls (max channel < ~0.8) stay out of it.
+          float l = max(c.r, max(c.g, c.b));
           // uKnee (lo, hi): the bloom threshold; (-2, -1) passes everything (haze downsample).
           float k = smoothstep(uKnee.x, uKnee.y, l);
+          k *= k;
           gl_FragColor = vec4(c * k, 1.0);
         }`,
       depthTest: false,
@@ -191,15 +200,6 @@ export class PostFX {
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     this.resize(renderer);
     const prev = renderer.getRenderTarget();
-    // M12 MSAA: three.js allocates the multisampled colour renderbuffer of an XR-flagged target as
-    // linear RGBA8 while the resolve texture is SRGB8_ALPHA8, and the resolve blit then fails. So
-    // allocate it un-flagged (both sRGB), then restore the flag the scene programs rely on.
-    if (this.sceneRT.samples > 0) {
-      const xr = this.sceneRT as unknown as { isXRRenderTarget: boolean };
-      xr.isXRRenderTarget = false;
-      renderer.initRenderTarget(this.sceneRT);
-      xr.isXRRenderTarget = true;
-    }
     renderer.setRenderTarget(this.sceneRT);
     renderer.render(scene, camera);
     this.bright.uniforms.tSrc!.value = this.sceneRT.texture;

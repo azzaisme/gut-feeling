@@ -117,7 +117,9 @@ const FOG_VILLUS = new Color('#a85462');
 const FOG_BASIN = new Color('#b0605e');
 const FOG_DISTAL = new Color('#a04e68');
 /** Tone-mapping exposure per region (spec §12.3 "exposure tuned per region without abrupt jumps"). */
-const EXPOSURE = { niche: 0.92, villus: 0.95, basin: 0.98, distal: 0.95 };
+// M13: Neutral tone mapping has no ACES pre-gain (×1/0.6), so the per-region exposures are ×1.15
+// of the M12 values (A/B in RENDER_AUDIT: mid-tones match, highlights keep their hue).
+const EXPOSURE = { niche: 1.06, villus: 1.09, basin: 1.13, distal: 1.09 };
 const _fogTarget = new Color();
 const _lodDir = new Vector3();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */

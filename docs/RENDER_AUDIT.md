@@ -73,14 +73,17 @@ same mismatch is why M12 had to toggle the XR flag around `initRenderTarget` (th
 the resolve texture was SRGB8_ALPHA8). No pass applies tone mapping twice (the post ShaderMaterials contain no
 `tonemapping_fragment`/`colorspace_fragment`; the composite writes display values straight to the canvas).
 
-### F4 Bloom washes the image out (root cause of "washed-out emissives")
+### F4 Bloom threshold sits inside the fog/haze range (correction made during the audit)
 The bloom threshold is a soft knee from **0.55 to 0.93 of display luma** on the tone-mapped image. The rose fog,
 the haze band, the wet-floor grazing reflection and the pink walls sit at display luma ≈ 0.5–0.7, so large areas of
-*non-emissive* surface pass the threshold; the blurred result is screen-blended back at 0.62 (High) / 0.47
-(Medium). Evidence (`audit-bloom-tonemap-basin.jpg`, same frame): with bloom the amber fermenter dome turns
-pink-white and a violet light column appears over it; without bloom the dome is amber. Image stats, basin hero
-High: mean saturation **0.44 → 0.49** without bloom, clipped share 6.8 % → 5.4 %. M12 raised the High bloom to 0.62
-to make glows "read" — that treated the symptom (emissives look weak) and caused the washout.
+*non-emissive* surface pass the threshold and are screen-blended back at 0.62 (High) / 0.47 (Medium): a uniform
+milky lift. Settled-frame A/B on the real M12 build (`m13-ab.mjs --settle=24` against a worktree build of the audit
+commit): distal hero mean saturation **0.54 without bloom → 0.50 with it**, mean luma +0.07. M12 raised the High
+bloom to 0.62 to make glows "read" — the symptom (emissives look weak) actually comes from F5/F6.
+*Correction:* the first A/B (`audit-bloom-tonemap-basin.jpg`) attributed the violet column and pink wash over the
+basin dome to bloom. Repeated captures showed that column in M12 **with bloom off** too and in ≈ 40 % of frames
+with the simulation paused: it is a time-animated additive effect in the basin view (F11), not bloom. All later
+A/Bs wait 24 frames after a teleport and capture the first variant again at the end to detect drift.
 
 ### F5 Tone mapping desaturates and hue-shifts emissives
 three.js `ACESFilmicToneMapping` (fitted RRT+ODT with a 1/0.6 pre-exposure) pushes bright saturated colours toward
@@ -139,8 +142,9 @@ No `flatShading` flag is set anywhere; no negative scales are used; `flipFaces` 
 
 ### F11 Transparent overdraw
 20–28 transparent meshes per view: additive haze cards and shafts, motes/bubbles (points), mucus films, glass shells
-(DoubleSide), pads. In the basin hero view an additive shaft column and the bloom of the pink fog wash the whole
-lower-right third (`before-high-basinHero.jpg`).
+(DoubleSide), pads. In the basin hero view a time-animated additive effect periodically draws a violet column over the dome and
+washes the lower-right third (`before-high-basinHero.jpg`; present with bloom off, not driven by simulation time;
+not yet attributed to a single mesh — listed as a remaining gap).
 
 ### F12 Ambient occlusion / contact
 No AO of any kind. Machines get one soft contact disc each (`MachineViews`); colonies' microbes, scatter and
@@ -211,3 +215,15 @@ showed 39 programs; fixed → 38). Evidence: `fix3-lod-villi.jpg` (same look, Me
 after fix 2): **Low** basin 288 k → **251 k**, distal 376 k → **350 k**; **Medium** 720 k → **435 k**, 799 k → **578 k**;
 **High** 1.49 M → **926 k**, 1.93 M → **1.19 M**. Draws +1 (Low) / +4–7 (Medium/High: mid + far buckets); programs 38.
 Re-pack CPU: one loop over ≤ 1 000 villi + scatter spots per 2 m / 15°, no per-frame cost.
+
+**Fix 4 — tone mapping, exposure, bloom, scene-target colour space (F3, F4, F5).** Root causes: ACES (with its
+1/0.6 pre-gain) desaturated/hue-shifted bright emissives; the bloom knee (0.55–0.93 display luma) included the
+fog/haze/walls, lifting the whole image; the sRGB-format scene target double-encoded and lost highlight precision.
+Fix: `NeutralToneMapping` (three 0.187) with region exposures ×1.15 to match mid-tones (A/B 1.0/1.15/1.25 →
+1.15); bloom threshold on the **brightest channel** with knee 0.82–1.0 (squared), so only genuinely bright
+emissives bloom and in their own hue; strength 0.62 → **0.34** (Medium ×0.75); scene target `internalFormat =
+'RGBA8'` (single encode, same program keys, M12's MSAA re-init workaround removed). No pass applies tone mapping
+or colour conversion twice (post shaders are raw `ShaderMaterial`s writing display values). Evidence (settled
+frames, M12 worktree build vs this build, High): `fix4-tonemap-bloom-basin.jpg`, `fix4-tonemap-bloom-distal.jpg`;
+basin hero saturation 0.49 → **0.56**, distal hero 0.50 → **0.53**, mean luma −0.04 (less milky lift). Cost: 0
+draws, 0 triangles, programs 38 (tone mapping is part of every program key; all compiled at boot as before).
