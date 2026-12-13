@@ -1065,11 +1065,15 @@ export class GameApp {
     return p;
   }
 
-  /** Called between ticks: autosave when the policy says so, never mid-transaction. */
+  /**
+   * Called from the frame loop after the tick loop, i.e. between ticks: commands are atomic and only
+   * applied at the start of a tick, so a snapshot here never holds half a transaction (queued,
+   * unapplied commands are not part of the state). Waits while a previous write is in flight.
+   */
   private maybeAutosave(s: Session): void {
     const store = this.store;
     if (!store) return;
-    const boundary = !store.busy && s.sim.queue.size === 0;
+    const boundary = !store.busy;
     const reason = this.autosave.due(s.sim.state, boundary);
     if (reason) this.autosaveNow(reason);
   }

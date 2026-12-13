@@ -31,8 +31,11 @@ async function toMenu(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__gf?.state() === 'MENU', null, { timeout: 30_000 });
 }
 
-async function enterFromIntro(page: Page): Promise<void> {
+async function enterFromIntro(page: Page, frozen = false): Promise<void> {
   await expect(page.locator('[data-screen="intro"]')).toBeVisible();
+  // Frozen: no wall-clock tick ever runs (the clock stops before the world is entered), so scripted
+  // runs start from exactly the same state on fast and slow machines.
+  if (frozen) await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.getByRole('button', { name: 'Skip story' }).click();
   await page.getByRole('button', { name: 'Click to enter the niche' }).click();
   await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
@@ -179,7 +182,7 @@ test('autosave every 60 sim s and on menu exit; Continue only with a valid save;
   const errors = collectErrors(page);
   await toMenu(page);
   await page.getByRole('button', { name: 'New Game' }).click();
-  await enterFromIntro(page);
+  await enterFromIntro(page, true);
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await savesIdle(page);
   expect((await saves(page)).autosaves).toBe(0);
@@ -266,7 +269,7 @@ test('storage full: a manual save and an autosave report the failure, nothing pr
   });
   await toMenu(page);
   await page.getByRole('button', { name: 'New Game' }).click();
-  await enterFromIntro(page);
+  await enterFromIntro(page, true);
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.evaluate(() => window.__gf.test.runTicks(40));
   await pause(page);
@@ -320,7 +323,7 @@ test('export downloads a JSON save; import rejects invalid files without overwri
   const errors = collectErrors(page);
   await toMenu(page);
   await page.getByRole('button', { name: 'New Game' }).click();
-  await enterFromIntro(page);
+  await enterFromIntro(page, true);
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.evaluate(() => window.__gf.test.runTicks(4 * 20));
   await pause(page);
@@ -390,7 +393,7 @@ test('final test saved mid-test resumes its exact phase after a reload; the pers
   const errors = collectErrors(page);
   await toMenu(page);
   await page.getByRole('button', { name: 'New Game' }).click();
-  await enterFromIntro(page);
+  await enterFromIntro(page, true);
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   const prep = await page.evaluate(() => window.__gf.test.runReferenceFinalePrep(true));
   expect(prep.gate5).not.toBeNull();
@@ -447,7 +450,7 @@ test('WebGL context loss: pause, autosave right away, restore/reload prompt; rel
   const errors = collectErrors(page);
   await toMenu(page);
   await page.getByRole('button', { name: 'New Game' }).click();
-  await enterFromIntro(page);
+  await enterFromIntro(page, true);
   await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.evaluate(() => window.__gf.test.runTicks(4 * 37));
   await settle(page, 2);
