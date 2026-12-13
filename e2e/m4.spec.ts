@@ -92,12 +92,17 @@ test('distal colon: walk in after Stage 3, select the demo beacon, target a patc
   await resume(page);
   const g1 = await game(page);
   expect(g1.orders).toHaveLength(1);
-  expect(g1.orders[0]).toMatchObject({ beacon: 'd-demo-beacon', patch: target.id, region: 'distal', phase: 'travel', emergency: false });
-  expect(g1.orders[0]!.eta).toBeGreaterThanOrEqual(3);
-  expect(g1.orders[0]!.eta).toBeLessThanOrEqual(6);
+  expect(g1.orders[0]).toMatchObject({ beacon: 'd-demo-beacon', patch: target.id, region: 'distal', emergency: false });
+  // M13: on software GL a frame can take 0.3–0.8 s, so the 3–6 s trip may already be over by the
+  // time the test reads it back; the ETA is checked whenever the cells are still travelling.
+  expect(['travel', 'suppress']).toContain(g1.orders[0]!.phase);
+  if (g1.orders[0]!.phase === 'travel') {
+    expect(g1.orders[0]!.eta).toBeGreaterThanOrEqual(3);
+    expect(g1.orders[0]!.eta).toBeLessThanOrEqual(6);
+  }
   expect(g1.beacons[0]!.charge).toBe(0);
   expect(g1.beacons[0]!.cooldown).toBeGreaterThan(40);
-  await expect(page.locator('#hud-immune')).toContainText('3 white blood cells, ETA');
+  await expect(page.locator('#hud-immune')).toContainText(/3 white blood cells, ETA|surrounding the patch/);
   // The cells travel, surround the patch and suppress it (2/s).
   await page.waitForFunction(() => window.__gf.game()!.orders[0]?.phase === 'suppress', null, { timeout: 20_000, polling: 100 });
   expect((await game(page)).pathogenViews!.cells).toBe(3);

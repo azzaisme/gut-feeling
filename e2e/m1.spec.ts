@@ -126,7 +126,7 @@ test('Stage 1 gate opens from gameplay predicates; starter factory screenshot', 
 });
 
 test('tools: build ghost, rotate, invalid/valid place, catalogue, inspector, demolish refund, undo', async ({ page }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000); // M13: Low (GPU-detected default on software GL) adds an FXAA composite pass — slower on SwiftShader
   const errors = collectErrors(page);
   await newGame(page);
   await page.evaluate(() => {
