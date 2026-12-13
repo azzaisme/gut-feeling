@@ -139,6 +139,8 @@ test('keyboard can drive the menus (no mouse)', async ({ page }) => {
   await toMenu(page);
   await expect(page.getByRole('button', { name: 'New Game' })).toBeFocused();
   await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Load' })).toBeFocused();
+  await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');

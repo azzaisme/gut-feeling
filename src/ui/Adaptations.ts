@@ -6,7 +6,7 @@
 import { ADAPTATIONS, ADAPTATION_RESET_STAGE } from '../data/upgrades';
 import { purchaseProblem, resetProblem, resetRefund } from '../sim/Adaptations';
 import type { WorldState } from '../sim/WorldState';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 export interface AdaptationsCallbacks {
   onPurchase(id: string): void;
@@ -40,7 +40,7 @@ export class AdaptationsPanel {
     this.confirming = null;
     this.root.hidden = false;
     this.render(s);
-    this.root.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('button'));
   }
 
   close(): void {

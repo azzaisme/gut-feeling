@@ -30,6 +30,7 @@ import { Inspector } from '../ui/Inspector';
 import { AdaptationsPanel } from '../ui/Adaptations';
 import { PerfOverlay, type PerfSnapshot } from '../ui/PerfOverlay';
 import { Screens } from '../ui/Screens';
+import { focusSafely } from '../ui/dom';
 import { CollisionWorld } from '../world/CollisionWorld';
 import { buildWorldCollision, type WorldGates } from '../world/WorldLayout';
 import { NeuralLog } from '../ui/NeuralLog';
@@ -41,7 +42,9 @@ import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { FinaleConsole } from '../ui/FinaleConsole';
 import { EndingDirector, endingWarmupMesh } from './Ending';
-import { decodeSave, encodeSave } from '../sim/SaveCodec';
+import { SaveStore, MANUAL_SLOTS, RESUMABLE_SLOTS, ALL_SLOTS, SLOT_LABELS, exportFileName, migrateLegacy, type ManualSlot, type SlotId, type SaveResult } from '../persistence/SaveStore';
+import { AutosavePolicy, type AutosaveReason } from '../persistence/Autosave';
+import { ago, playtime, type SlotAction, type SlotsMode } from '../ui/SlotsScreen';
 import { finaleActive, retryFromCheckpoint } from '../sim/Finale';
 import { viableGuilds } from '../sim/Colonies';
 import { TRAVEL_NODES } from '../data/world';
@@ -68,12 +71,15 @@ export interface Session {
   sim: Simulation;
   controller: PlayerController;
   gameplay: Gameplay;
-  /** Immutable pre-test checkpoint (spec §11.1), kept across retries; M8 persists it in its own slot. */
+  /** Immutable pre-test checkpoint (spec §11.1), kept across retries and in its own save slot. */
   checkpoint: string | null;
+  /** The manual slot this run belongs to (chosen at New Game, or the slot it was loaded from / last saved to). */
+  slot: ManualSlot | null;
+  /** Last successful manual save: simulated time and wall-clock ISO time. */
+  lastManual: { time: number; at: string; slot: ManualSlot } | null;
+  /** Last autosave attempt. */
+  lastAuto: { at: string; ok: boolean; reason: AutosaveReason; message: string | null } | null;
 }
-
-/** Browser key of the won ecosystem (spec §11.1 "save winning state"); M8 replaces it with slots. */
-const ECOSYSTEM_KEY = 'gut-feeling.ecosystem.v7';
 
 const SPAWN = new Vector3(...NICHE.spawn);
 /** Where the last glowing microbe floats in the menu scene (beside the withered starter colony). */
@@ -168,8 +174,17 @@ export class GameApp {
   private readonly console: FinaleConsole;
   private ending: EndingDirector | null = null;
   private creditsReturn: 'menu' | 'results' = 'menu';
-  /** The won ecosystem, encoded (also written to browser storage when available). */
-  private winningSave: string | null = null;
+  /** Local saves (spec §16): IndexedDB → localStorage → memory; opened during boot. */
+  private store: SaveStore | null = null;
+  private readonly autosave = new AutosavePolicy();
+  /** Slot chosen for the next New Game. */
+  private pendingSlot: ManualSlot | null = null;
+  private slotsReturn: 'menu' | 'pause' = 'menu';
+  private slotsMode: SlotsMode = 'load';
+  private continueSlot: SlotId | null = null;
+  private menuRefreshSeq = 0;
+  /** Counts for tests/diagnostics (read-only hook). */
+  private readonly saveStats = { autosaves: 0, autosaveFailures: 0, manual: 0, manualFailures: 0, lastReason: '' as string, contextLostSaved: null as boolean | null };
   /** Test bridge only: when false the frame loop does not advance the simulation (runTicks does). */
   autoTick = true;
   /** Sound (spec §14): created lazily on the first user gesture. */
@@ -200,10 +215,7 @@ export class GameApp {
     root.append(uiLayer);
     this.hud = new Hud(uiLayer);
     this.screens = new Screens(uiLayer, {
-      onNewGame: () => {
-        this.screens.storyOnly = false;
-        this.go('INTRO');
-      },
+      onNewGame: () => void this.newGame(),
       onStory: () => {
         // Replay the pre-story without starting a run (stays in MENU state).
         this.screens.storyOnly = true;
@@ -228,13 +240,13 @@ export class GameApp {
         const r = rebind(this.settings.get().bindings, action, code, swap);
         if (r.ok) this.settings.update({ bindings: r.bindings });
         this.screens.renderSettings(this.settings.get(), this.settings.lastError);
-        if (r.ok) document.getElementById(`key-${action}`)?.focus({ preventScroll: true });
+        if (r.ok) focusSafely(document.getElementById(`key-${action}`));
         return r;
       },
       onResetKeys: () => {
         this.settings.update({ bindings: defaultBindings() });
         this.screens.renderSettings(this.settings.get(), this.settings.lastError);
-        document.getElementById('btn-reset-keys')?.focus({ preventScroll: true });
+        focusSafely(document.getElementById('btn-reset-keys'));
       },
       onToggleFullscreen: () => void this.toggleFullscreen(),
       onCredits: () => {
@@ -242,10 +254,13 @@ export class GameApp {
         this.screens.show('credits');
       },
       onCloseCredits: () => this.screens.show(this.creditsReturn),
-      onMainMenu: () => this.go('MENU'),
+      onMainMenu: () => this.leaveToMenu(),
       onRetryBoot: () => void this.retry(),
       onReload: () => window.location.reload(),
-      onContinue: () => this.continueEcosystemFromMenu(),
+      onContinue: () => void this.continueLatest(),
+      onOpenSlots: (mode) => void this.openSlots(mode),
+      onSlotAction: (mode, action, slot, file) => void this.slotAction(mode, action, slot, file),
+      onCloseSlots: () => this.closeSlots(),
       onRetryFinale: () => this.retryFinale(),
       onReturnToBuilding: () => this.returnToBuilding(),
       onContinueEcosystem: () => this.continueEcosystem(),
@@ -481,6 +496,9 @@ export class GameApp {
       this.pathogenViews.primeForWarmup(false);
       this.showMenuWorld();
 
+      this.screens.setBootProgress(0.92, 'Opening saves…');
+      await this.openStore();
+
       this.screens.setBootProgress(1, 'Ready');
       console.info(renderer.profileLine('boot'));
       this.lastFrame = 0;
@@ -574,8 +592,8 @@ export class GameApp {
         this.ending = null;
         this.session = null; // the previous run stops ticking and is released
         this.showMenuWorld();
-        this.screens.setContinue(this.savedEcosystem() !== null);
         this.screens.show('menu');
+        void this.refreshContinue();
         break;
       case 'RESULTS':
         this.screens.show('results');
@@ -588,6 +606,7 @@ export class GameApp {
         break;
       case 'INTRO':
         this.startSession();
+        if (this.session) this.session.slot = this.pendingSlot;
         this.intro.t = 0;
         if (this.renderer) {
           this.intro.from.copy(this.renderer.camera.position);
@@ -606,6 +625,7 @@ export class GameApp {
         this.renderer?.adaptive.resetWindow();
         break;
       case 'PAUSED':
+        this.updatePauseSaveInfo();
         this.screens.show('pause');
         break;
       default:
@@ -620,12 +640,19 @@ export class GameApp {
   private startSession(from?: { state: WorldState; spawn?: { position: Vector3; yaw: number; pitch?: number }; checkpoint?: string | null }): void {
     const state = from?.state ?? createNewGame(`run-${Date.now().toString(36)}`);
     const sim = new Simulation(state);
-    this.setWorldCollision({ nicheOpen: false, villusEastOpen: false, basinSouthOpen: false });
+    // Collision follows the gates already open in this state (a loaded or restored world), so the
+    // player stands on every region the save has opened.
+    const open = state.progress.openGates;
+    this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
     let spawn = SPAWN;
     let yaw: number = NICHE.spawnYaw;
     if (from?.spawn) {
       spawn = from.spawn.position;
       yaw = from.spawn.yaw;
+    } else if (from && state.player) {
+      // A save resumes exactly where the engineer stood (validated: finite, inside an open region).
+      spawn = new Vector3(...state.player.position);
+      yaw = state.player.yaw;
     } else if (from) {
       const node = TRAVEL_NODES.find((n) => n.id === state.progress.lastSafeNode) ?? TRAVEL_NODES[0]!;
       spawn = new Vector3(...node.position);
@@ -636,6 +663,7 @@ export class GameApp {
     this.hud.resetSession(state);
     const controller = new PlayerController(this.collision, spawn, yaw);
     if (from?.spawn?.pitch !== undefined) controller.pitch = from.spawn.pitch;
+    else if (from && !from.spawn && state.player) controller.pitch = state.player.pitch;
     const world = this.world;
     if (!world || !this.villus || !this.basin || !this.distal || !this.pathogenViews || !this.machineViews || !this.membraneViews || !this.toolViews) throw new Error('views not ready');
     const gameplay = new Gameplay({
@@ -659,7 +687,8 @@ export class GameApp {
       openConsole: () => this.openPanel('console'),
     });
     gameplay.onGatesChanged = (open) => this.setWorldCollision({ nicheOpen: open.includes('niche-outlet'), villusEastOpen: open.includes('villus-east'), basinSouthOpen: open.includes('basin-south') });
-    this.session = { sim, controller, gameplay, checkpoint: from?.checkpoint ?? null };
+    this.session = { sim, controller, gameplay, checkpoint: from?.checkpoint ?? null, slot: null, lastManual: null, lastAuto: null };
+    this.autosave.reset(state);
     gameplay.keyName = (a) => keyLabel(this.settings.get().bindings[a][0]);
     this.audioObserver.reset();
     this.sprintLatched = false;
@@ -696,6 +725,11 @@ export class GameApp {
     if (!s || s.sim.checkpoint === null) return;
     s.checkpoint = s.sim.checkpoint;
     s.sim.checkpoint = null;
+    // The independent pre-test checkpoint slot (spec §16): survives a reload, used by Retry.
+    const text = s.checkpoint;
+    void this.store?.saveText('checkpoint', text).then((r) => {
+      if (!r.ok) this.hud.showToast(`Pre-test checkpoint not stored: ${r.message}`, true, this.elapsed);
+    });
   }
 
   /** Called every frame while a session exists: route the test's outcome to the right screen. */
@@ -708,38 +742,12 @@ export class GameApp {
     if (state === 'PLAYING' && finaleActive(st)) this.go('FINALE');
     if (state !== 'FINALE') return;
     if (st.finale.status === 'won') {
-      this.saveWinningState();
+      this.autosaveNow('finale-result');
       this.beginEnding();
     } else if (st.finale.status === 'failed') {
+      this.autosaveNow('finale-result');
       this.showResults();
     }
-  }
-
-  private saveWinningState(): void {
-    const s = this.session?.sim.state;
-    if (!s) return;
-    this.winningSave = encodeSave(s, new Date().toISOString());
-    try {
-      window.localStorage.setItem(ECOSYSTEM_KEY, this.winningSave);
-    } catch (err) {
-      // Storage denied or full: keep the in-memory copy; never pretend it was saved (spec §16).
-      console.warn('[gut-feeling] the won ecosystem could not be stored in this browser:', err);
-    }
-  }
-
-  /** A valid saved ecosystem (validated by SaveCodec), or null. */
-  private savedEcosystem(): string | null {
-    let text = this.winningSave;
-    if (!text) {
-      try {
-        text = window.localStorage.getItem(ECOSYSTEM_KEY);
-      } catch {
-        text = null;
-      }
-    }
-    if (!text) return null;
-    const r = decodeSave(text);
-    return r.ok ? text : null;
   }
 
   private beginEnding(): void {
@@ -782,6 +790,7 @@ export class GameApp {
         { label: 'Interventions during the final test', value: String(r.interventions) },
       ],
       achievement: r.success && s.finale.minimalIntervention ? `Hands off: the ecosystem passed with ${r.interventions} intervention${r.interventions === 1 ? '' : 's'} (≤ ${FINALE.minimalInterventions}).` : null,
+      canRetry: !!this.session?.checkpoint,
     };
     this.screens.renderResults(data);
     this.go('RESULTS');
@@ -793,7 +802,9 @@ export class GameApp {
     if (!s || !s.checkpoint) return;
     const restored = retryFromCheckpoint(s.checkpoint, s.sim.state);
     const position = s.controller.getFeet(new Vector3());
+    const keep = { slot: s.slot, lastManual: s.lastManual, lastAuto: s.lastAuto };
     this.startSession({ state: restored, spawn: { position, yaw: s.controller.yaw, pitch: s.controller.pitch }, checkpoint: s.checkpoint });
+    if (this.session) Object.assign(this.session, keep);
     void this.enterWorld();
   }
 
@@ -813,18 +824,284 @@ export class GameApp {
     void this.enterWorld();
   }
 
-  /** Main menu → Continue: rebuild a session from the saved won ecosystem. */
-  private continueEcosystemFromMenu(): void {
-    const text = this.savedEcosystem();
-    if (!text) return;
-    const r = decodeSave(text);
-    if (!r.ok) {
-      this.screens.setContinue(false);
+  // ---------------------------------------------------------------- persistence (spec §16)
+  private async openStore(): Promise<void> {
+    if (this.store) return;
+    let idb: IDBFactory | null = null;
+    try {
+      idb = typeof indexedDB !== 'undefined' ? indexedDB : null;
+    } catch {
+      idb = null; // some sandboxed iframes throw on access
+    }
+    const ls = () => {
+      try {
+        return window.localStorage;
+      } catch {
+        return null;
+      }
+    };
+    this.store = await SaveStore.open({ indexedDB: idb, localStorage: ls });
+    console.info(`[gut-feeling] saves: ${this.store.kind}${this.store.openNote ? ` (${this.store.openNote})` : ''}`);
+    try {
+      const m = await migrateLegacy(this.store, ls());
+      if (m === 'migrated') console.info('[gut-feeling] moved the earlier won-ecosystem save into the Autosave slot');
+    } catch (err) {
+      console.warn('[gut-feeling] legacy save migration skipped:', err);
+    }
+  }
+
+  /** Main menu Continue: shown only when a save fully validates (newest first). */
+  private async refreshContinue(): Promise<void> {
+    const seq = ++this.menuRefreshSeq;
+    const store = this.store;
+    if (!store) {
+      this.screens.setContinue(null);
       return;
     }
-    this.startSession({ state: r.state });
-    this.session?.gameplay.command({ type: 'BeginSandbox' }, true);
-    void this.enterWorld();
+    await store.whenIdle();
+    const latest = await store.latestValid();
+    if (seq !== this.menuRefreshSeq || this.sm.state !== 'MENU') return;
+    this.continueSlot = latest?.slot ?? null;
+    this.screens.setContinue(latest ? { label: SLOT_LABELS[latest.slot], meta: latest.meta } : null);
+  }
+
+  /** New Game: a fresh player starts at once in Slot 1; otherwise choose a slot (confirm overwrite). */
+  private async newGame(): Promise<void> {
+    if (this.sm.state !== 'MENU') return;
+    this.screens.storyOnly = false;
+    const infos = this.store ? await this.store.list(RESUMABLE_SLOTS) : [];
+    if (this.sm.state !== 'MENU') return;
+    if (!infos.some((i) => i.meta)) {
+      this.pendingSlot = 'slot1';
+      this.go('INTRO');
+      return;
+    }
+    await this.openSlots('new');
+  }
+
+  private async continueLatest(): Promise<void> {
+    const slot = this.continueSlot;
+    if (!slot || this.sm.state !== 'MENU') return;
+    await this.loadSlot(slot);
+  }
+
+  private async openSlots(mode: SlotsMode): Promise<void> {
+    const st = this.sm.state;
+    if (st !== 'MENU' && st !== 'PAUSED') return;
+    this.slotsReturn = st === 'PAUSED' ? 'pause' : 'menu';
+    this.slotsMode = mode;
+    this.screens.slots.setStatus(null);
+    await this.renderSlots();
+    if (this.sm.state === st) this.screens.show('slots');
+  }
+
+  private async renderSlots(): Promise<void> {
+    const store = this.store;
+    const slots = store ? await store.list(ALL_SLOTS) : ALL_SLOTS.map((slot) => ({ slot, label: SLOT_LABELS[slot], meta: null }));
+    const inRun = this.slotsReturn === 'pause' && !!this.session;
+    this.screens.renderSlots({ mode: this.slotsMode, slots, current: inRun ? (this.session?.slot ?? null) : null, persistent: store?.persistent ?? false, note: store?.openNote ?? null, inRun });
+  }
+
+  private closeSlots(): void {
+    if (this.screens.visible !== 'slots') return;
+    if (this.slotsReturn === 'pause') {
+      this.updatePauseSaveInfo();
+      this.screens.show('pause');
+    } else {
+      this.screens.show('menu');
+      void this.refreshContinue();
+    }
+  }
+
+  private async slotAction(_mode: SlotsMode, action: SlotAction, slot: SlotId, file?: File): Promise<void> {
+    const store = this.store;
+    if (!store) return;
+    const status = (text: string, bad = false) => this.screens.slots.setStatus(text, bad);
+    switch (action) {
+      case 'new':
+        if (this.sm.state !== 'MENU' || !(MANUAL_SLOTS as readonly string[]).includes(slot)) return;
+        this.pendingSlot = slot as ManualSlot;
+        this.go('INTRO');
+        return;
+      case 'save': {
+        const s = this.session;
+        if (!s || !(MANUAL_SLOTS as readonly string[]).includes(slot)) return;
+        status('Saving…');
+        const r = await this.manualSave(slot as ManualSlot);
+        await this.renderSlots();
+        status(r.ok ? `Saved to ${SLOT_LABELS[slot]} at ${new Date(r.meta.savedAt).toLocaleTimeString()}.` : `${SLOT_LABELS[slot]}: ${r.message}`, !r.ok);
+        return;
+      }
+      case 'load':
+        status('Loading…');
+        await this.loadSlot(slot);
+        return;
+      case 'export': {
+        const text = await store.rawText(slot);
+        if (!text) {
+          status(`${SLOT_LABELS[slot]} is empty.`, true);
+          return;
+        }
+        const meta = (await store.list([slot]))[0]?.meta ?? null;
+        const ok = this.download(exportFileName(slot, meta), text);
+        status(ok ? `Exported ${SLOT_LABELS[slot]} as ${exportFileName(slot, meta)} (check your downloads).` : 'Export failed: this page is not allowed to download files.', !ok);
+        return;
+      }
+      case 'import': {
+        if (!file) return;
+        status('Checking the file…');
+        const r = await store.importFile(slot, file);
+        await this.renderSlots();
+        status(r.ok ? `Imported into ${SLOT_LABELS[slot]}: Stage ${r.meta.stage}, ${playtime(r.meta.playtime)} played.` : `Import ${r.message}. ${SLOT_LABELS[slot]} is unchanged.`, !r.ok);
+        return;
+      }
+      case 'delete': {
+        const ok = await store.remove(slot);
+        if (ok && this.session?.slot === slot) this.session.slot = null;
+        await this.renderSlots();
+        status(ok ? `${SLOT_LABELS[slot]} deleted.` : `Could not delete ${SLOT_LABELS[slot]}.`, !ok);
+        return;
+      }
+    }
+  }
+
+  /** Start a browser download of `text` (Export Save). False when the page may not download. */
+  private download(name: string, text: string): boolean {
+    try {
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      return true;
+    } catch (err) {
+      console.warn('[gut-feeling] export failed:', err);
+      return false;
+    }
+  }
+
+  /** Load and validate a slot, then resume it exactly (state, pose, finale phase, checkpoint). */
+  private async loadSlot(slot: SlotId): Promise<void> {
+    const store = this.store;
+    const from = this.sm.state;
+    if (!store || (from !== 'MENU' && from !== 'PAUSED')) return;
+    const r = await store.load(slot);
+    if (this.sm.state !== from) return;
+    if (!r.ok) {
+      if (this.screens.visible === 'slots') this.screens.slots.setStatus(`${r.message}. Nothing was changed.`, true);
+      else void this.refreshContinue();
+      return;
+    }
+    const checkpoint = await store.checkpointFor(r.state);
+    if (this.sm.state !== from) return;
+    this.startSession({ state: r.state, checkpoint });
+    const s = this.session;
+    if (!s) return;
+    s.slot = (MANUAL_SLOTS as readonly string[]).includes(slot) ? (slot as ManualSlot) : null;
+    if (s.slot) s.lastManual = { time: r.state.time, at: r.meta.savedAt, slot: s.slot };
+    const f = r.state.finale.status;
+    if (f === 'failed' || (f === 'won' && !r.state.sandbox.active)) {
+      // Saved at the final test's result: show that result again (Retry / Continue ecosystem).
+      this.showResults();
+      return;
+    }
+    await this.enterWorld();
+  }
+
+  /** Write the player's pose into the state right before it is encoded (never read by the sim). */
+  private poseInto(s: Session): void {
+    const f = s.controller.getFeet(new Vector3());
+    if (![f.x, f.y, f.z, s.controller.yaw, s.controller.pitch].every(Number.isFinite)) return;
+    const region = regionAtPoint(f.x, f.z);
+    s.sim.state.player = s.sim.state.regions[region]?.unlocked ? { position: [f.x, f.y, f.z], yaw: s.controller.yaw, pitch: Math.max(-1.55, Math.min(1.55, s.controller.pitch)) } : null;
+  }
+
+  private async manualSave(slot: ManualSlot): Promise<SaveResult> {
+    const s = this.session;
+    const store = this.store;
+    if (!s || !store) return { ok: false, reason: 'denied', message: 'no game to save' };
+    this.poseInto(s);
+    const r = await store.save(slot, s.sim.state);
+    if (r.ok) {
+      this.saveStats.manual++;
+      s.slot = slot;
+      s.lastManual = { time: r.meta.playtime, at: r.meta.savedAt, slot };
+    } else {
+      this.saveStats.manualFailures++;
+      console.warn(`[gut-feeling] save to ${slot} failed: ${r.message}`);
+    }
+    return r;
+  }
+
+  /**
+   * Autosave now (spec §16: interval, stage, finale start/result, menu exit, context loss). The
+   * snapshot is encoded synchronously at a tick boundary; the write completes asynchronously.
+   */
+  private autosaveNow(reason: AutosaveReason): Promise<SaveResult> | null {
+    const s = this.session;
+    const store = this.store;
+    if (!s || !store) return null;
+    this.poseInto(s);
+    this.autosave.taken(s.sim.state);
+    this.saveStats.lastReason = reason;
+    const p = store.save('autosave', s.sim.state);
+    void p.then((r) => {
+      s.lastAuto = { at: r.ok ? r.meta.savedAt : new Date().toISOString(), ok: r.ok, reason, message: r.ok ? null : r.message };
+      if (r.ok) {
+        this.saveStats.autosaves++;
+        if (reason === 'stage' || reason === 'finale-start') this.hud.showToast('Autosaved', false, this.elapsed);
+      } else {
+        this.saveStats.autosaveFailures++;
+        console.warn(`[gut-feeling] autosave (${reason}) failed: ${r.message}`);
+        if (this.session === s) this.hud.showToast(`Autosave failed — ${r.message}`, true, this.elapsed);
+      }
+      if (this.sm.state === 'PAUSED' && this.session === s) this.updatePauseSaveInfo();
+    });
+    return p;
+  }
+
+  /**
+   * Called from the frame loop after the tick loop, i.e. between ticks: commands are atomic and only
+   * applied at the start of a tick, so a snapshot here never holds half a transaction (queued,
+   * unapplied commands are not part of the state). Waits while a previous write is in flight.
+   */
+  private maybeAutosave(s: Session): void {
+    const store = this.store;
+    if (!store) return;
+    const boundary = !store.busy;
+    const reason = this.autosave.due(s.sim.state, boundary);
+    if (reason) this.autosaveNow(reason);
+  }
+
+  /** Main menu from pause or results: autosave the run (manual menu exit), then leave. */
+  private leaveToMenu(): void {
+    const st = this.sm.state;
+    // A mid-test exit is saved too: the final test resumes in its exact phase.
+    if (this.session && (st === 'PAUSED' || st === 'RESULTS')) this.autosaveNow('menu-exit');
+    this.go('MENU');
+  }
+
+  /** Pause screen: last saved times and the main-menu confirmation text. */
+  private updatePauseSaveInfo(): void {
+    const s = this.session;
+    if (!s) return;
+    const parts: string[] = [];
+    if (s.lastManual) parts.push(`Last saved to ${SLOT_LABELS[s.lastManual.slot]} ${ago(s.lastManual.at)}`);
+    else parts.push('Not saved to a slot yet');
+    if (s.lastAuto) parts.push(s.lastAuto.ok ? `autosave ${ago(s.lastAuto.at)}` : `last autosave failed (${s.lastAuto.message ?? 'unknown error'})`);
+    if (this.store && !this.store.persistent) parts.push('this browser cannot keep saves after the tab closes — use Save → Export');
+    this.screens.setPauseSaved(`${parts.join(' · ')}.`);
+    const since = s.lastManual ? s.sim.state.time - s.lastManual.time : s.sim.state.time;
+    this.screens.setMenuConfirm(
+      s.lastManual && since < 1
+        ? 'Return to the main menu? Everything is saved.'
+        : `Return to the main menu? ${s.lastManual ? `Your last manual save was ${playtime(since)} of play ago` : 'This run is not in a save slot'}; leaving writes it to the Autosave slot (Continue resumes it).`,
+    );
   }
 
   /** Static world collision; sealed membranes disappear (and the corridor opens) as gates open. */
@@ -908,6 +1185,8 @@ export class GameApp {
     const target = from === 'INTRO' ? 'PLAYING' : this.playState();
     if (ok) {
       this.go(target);
+      // New Game: the chosen slot holds the run from its first moment (overwrite was confirmed).
+      if (from === 'INTRO' && this.session?.slot) void this.manualSave(this.session.slot);
     } else {
       const msg = 'The browser did not capture the mouse. Click again — browsers refuse for about a second after Esc.';
       if (from === 'INTRO') this.screens.showIntroNotice(msg);
@@ -915,6 +1194,12 @@ export class GameApp {
         if (from === 'PANEL' || from === 'RESULTS' || from === 'MENU') {
           if (from !== 'PANEL') this.go(target);
           this.go('PAUSED');
+        }
+        // Already PAUSED (e.g. a save loaded from the pause menu's slot list): show the pause
+        // screen with its Resume button, never leave another screen up without a way forward.
+        if (this.screens.visible !== 'pause') {
+          this.updatePauseSaveInfo();
+          this.screens.show('pause');
         }
         this.screens.setPauseNotice(msg);
       }
@@ -967,6 +1252,7 @@ export class GameApp {
     // Here Esc only navigates back inside menus, so it is never handled twice.
     const screen = this.screens.visible;
     if (screen === 'settings') this.closeSettings();
+    else if (screen === 'slots') this.closeSlots();
     else if (screen === 'credits') this.screens.show(this.creditsReturn);
     else if (screen === 'ending') this.finishEnding();
     else if (screen === 'intro') {
@@ -1047,7 +1333,20 @@ export class GameApp {
   // ---------------------------------------------------------------- context loss
   private onContextLost(): void {
     this.pauseIfPlaying();
+    this.screens.setContextText('The browser reset the graphics context. The game is paused; waiting for it to come back…');
     this.screens.setContextLost(true);
+    // Preserve the latest state (spec §15.3): an autosave right now, reported on the overlay.
+    const st = this.sm.state;
+    if (this.session && st !== 'ENDING' && st !== 'MENU' && st !== 'INTRO') {
+      void this.autosaveNow('context-lost')?.then((r) => {
+        this.saveStats.contextLostSaved = r.ok;
+        this.screens.setContextText(
+          r.ok
+            ? 'The browser reset the graphics context. The game is paused and your progress was saved to the Autosave slot. Waiting for the picture to come back…'
+            : `The browser reset the graphics context. The game is paused. Autosave failed (${r.message}) — your last successful save is kept.`,
+        );
+      });
+    }
   }
 
   private onContextRestored(): void {
@@ -1080,6 +1379,7 @@ export class GameApp {
           this.tickTimes.push(performance.now() - ts);
         }
       }
+      if (session && this.sm.ticking) this.maybeAutosave(session);
       if (session && (CONTROL_STATES.has(state) || state === 'PANEL')) session.gameplay.afterTicks(dt, this.elapsed);
       if (session) this.watchFinale();
 
@@ -1481,7 +1781,7 @@ export class GameApp {
         const c = this.session?.controller;
         if (!c) return null;
         const f = c.getFeet(new Vector3());
-        return { x: f.x, y: f.y, z: f.z, grounded: c.grounded, yaw: c.yaw, pitch: c.pitch };
+        return { x: f.x, y: f.y, z: f.z, grounded: c.grounded, yaw: c.yaw, pitch: c.pitch, speed: c.horizontalSpeed };
       },
       pointerLocked: () => this.input?.isLocked ?? false,
       /** Samples the canvas right after the next render (test read-back; not for timing runs). */
@@ -1494,6 +1794,16 @@ export class GameApp {
         let ok = 0;
         for (let i = 0; i < n; i++) if (this.audio.cue(cue as CueId, { detune: 0 })) ok++;
         return ok;
+      },
+      /** Save system state (spec §16 evidence): backend, slot of this run, last saves, counters. */
+      saves: () => {
+        const s = this.session;
+        return { kind: this.store?.kind ?? 'none', persistent: this.store?.persistent ?? false, busy: this.store?.busy ?? false, note: this.store?.openNote ?? null, slot: s?.slot ?? null, lastManual: s?.lastManual ?? null, lastAuto: s?.lastAuto ?? null, continueSlot: this.continueSlot, ...this.saveStats };
+      },
+      /** GPU resources alive in the renderer (memory checks across new game / load cycles). */
+      gpu: () => {
+        const info = this.renderer?.renderer.info;
+        return { geometries: info?.memory.geometries ?? 0, textures: info?.memory.textures ?? 0, programs: info?.programs?.length ?? 0, audioVoices: this.audio.stats().voices };
       },
       /** Current settings (persisted separately from saves). */
       settings: () => ({ ...this.settings.get(), bindings: { ...this.settings.get().bindings } }),

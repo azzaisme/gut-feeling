@@ -33,7 +33,10 @@ describe('StateMachine', () => {
     expect(canTransition('FINALE', 'RESULTS')).toBe(true);
     expect(canTransition('RESULTS', 'SANDBOX')).toBe(true);
     expect(canTransition('RESULTS', 'MENU')).toBe(true);
-    expect(canTransition('MENU', 'FINALE')).toBe(false);
+    // M8: a loaded save resumes a running final test or its results directly from the menu.
+    expect(canTransition('MENU', 'FINALE')).toBe(true);
+    expect(canTransition('MENU', 'RESULTS')).toBe(true);
+    expect(canTransition('MENU', 'ENDING')).toBe(false);
     expect(canTransition('PAUSED', 'MENU')).toBe(true);
     expect(canTransition('ERROR', 'BOOT')).toBe(true);
     // M6: win → ending tour → results; failure → retry (FINALE) or return to building (PLAYING).

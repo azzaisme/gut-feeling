@@ -348,3 +348,34 @@ post FX). ZIP 308.3 KiB.
 
 **Not measured:** real integrated-GPU frame rate (no GPU in the container); High tier with bloom on
 real hardware.
+
+## 12. M8 measurements (2026-12-12)
+
+Environment: container, Intel Xeon ×4, Chromium 158 headless, **SwiftShader** (no GPU) — frame times
+show relative cost only; **real integrated-GPU frame rates remain unmeasured**.
+
+**10-minute stress soak** (`node scripts/soak.mjs http://127.0.0.1:4173/ low 600`, e2e build, Low,
+1280×720): Stage 1–5 reference campaign, stress layout + densify → 281 structures, 247 links,
+12 patches, 2 immune orders; real-time play across five viewpoints in all four regions; a Save →
+Load cycle every 2 min.
+
+| Measure | Result |
+|---|---|
+| Console errors | 0 |
+| Tick p95 (rolling, all regions simulated) | 4.1–7.6 ms (budget 8 ms) |
+| Draw calls | 72–102 by viewpoint (M7 stress: 74–94) |
+| Programs | 35 throughout (no compile during play or after loads) |
+| Geometries / textures | 100 → 119 / 8 → 10 during the first tour of viewpoints, then flat |
+| JS heap after GC | 55.2–56.7 MB from the first load on (no trend) |
+| Save / load | 4/4 exact; 3.3–4.9 s per cycle through the UI incl. a 1.1 s pointer-lock wait |
+
+**Repeated new game / load** (`e2e/m8-memory.spec.ts`, 10 cycles of New Game → 30 sim s → Main menu
+→ Continue → Main menu, forced GC): geometries 90, textures 7, programs 35 in every cycle; heap
+49.0 → 49.9 MB (plateau).
+
+**Save cost**: a Stage 5 factory encodes to ~115 KiB; a stress-scene save (281 structures) writes,
+reads back and validates within the cycle times above. Autosave encodes synchronously at a tick
+boundary (SaveCodec: 0.8 ms encode / 4.7 ms decode+validate for the reference Stage 5 state, M6).
+
+**Bundle**: JS 1,138.97 kB (321.04 kB gzip, +25 kB over M7 for persistence + slot UI), CSS 21.21 kB;
+ZIP 316.5 KiB.

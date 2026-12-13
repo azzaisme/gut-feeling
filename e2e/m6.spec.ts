@@ -27,9 +27,10 @@ async function newGame(page: Page): Promise<void> {
   await page.waitForFunction(() => window.__gf?.state() === 'MENU', null, { timeout: 30_000 });
   await page.getByRole('button', { name: 'New Game' }).click();
   await page.getByRole('button', { name: 'Skip story' }).click();
+  // Freeze before entering: no wall-clock tick runs, so the scripted factory is identical on any machine.
+  await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.getByRole('button', { name: 'Click to enter the niche' }).click();
   await page.waitForFunction(() => window.__gf.state() === 'PLAYING');
-  await page.evaluate(() => window.__gf.test.setAutoTick(false));
   await page.mouse.move(640, 360);
 }
 

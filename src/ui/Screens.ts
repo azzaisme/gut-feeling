@@ -2,9 +2,12 @@ import type { Settings, SubtitleSize } from '../app/Settings';
 import { QUALITY_PRESETS, type QualityLevel } from '../render/QualityPresets';
 import { ACTIONS, ACTION_LABELS, keyLabel, type RebindResult } from '../player/Keybinds';
 import type { Action } from '../player/Input';
-import { button, el, setText } from './dom';
+import { button, el, setText, focusSafely } from './dom';
+import { SlotsScreen, STORAGE_NOTICE, describeMeta, type SlotAction, type SlotsMode, type SlotsView } from './SlotsScreen';
+import type { SlotId } from '../persistence/SaveStore';
+import type { SlotMeta } from '../persistence/Backends';
 
-export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credits' | 'error' | 'results' | 'ending' | 'none';
+export type ScreenId = 'boot' | 'menu' | 'intro' | 'pause' | 'settings' | 'credits' | 'error' | 'results' | 'ending' | 'slots' | 'none';
 
 export interface ScreenCallbacks {
   onNewGame(): void;
@@ -25,8 +28,12 @@ export interface ScreenCallbacks {
   onMainMenu(): void;
   onRetryBoot(): void;
   onReload(): void;
-  /** Menu: continue the saved post-game ecosystem (only shown when a valid save exists). */
+  /** Menu: resume the newest valid save (only shown when one exists). */
   onContinue(): void;
+  /** Open the slots screen (menu Load, pause Save / Load). */
+  onOpenSlots(mode: SlotsMode): void;
+  onSlotAction(mode: SlotsMode, action: SlotAction, slot: SlotId, file?: File): void;
+  onCloseSlots(): void;
   /** Results: Retry from checkpoint / Return to Building (failure), Continue ecosystem (success). */
   onRetryFinale(): void;
   onReturnToBuilding(): void;
@@ -42,6 +49,8 @@ export interface ResultsData {
   metrics: { label: string; value: number; target: string; ok: boolean }[];
   stats: { label: string; value: string }[];
   achievement: string | null;
+  /** False when the pre-test checkpoint is not in this browser (e.g. an imported mid-test save). */
+  canRetry: boolean;
 }
 
 /** Abstract host silhouettes for the ending's final shot (spec §11.2): walking outside, sharing a meal. Original SVG. */
@@ -114,6 +123,11 @@ export class Screens {
   private endingTitle!: HTMLElement;
   private endingSkip!: HTMLButtonElement;
   private endingPanel!: HTMLElement;
+  private continueInfo!: HTMLElement;
+  private pauseSaved!: HTMLElement;
+  private confirmText!: HTMLElement;
+  private contextText!: HTMLElement;
+  readonly slots: SlotsScreen;
 
   constructor(parent: HTMLElement, private readonly cb: ScreenCallbacks) {
     this.root = el('div', { id: 'screens' });
@@ -127,6 +141,8 @@ export class Screens {
     this.add('error', this.buildError());
     this.add('results', this.buildResults());
     this.add('ending', this.buildEnding());
+    this.slots = new SlotsScreen({ onSlotAction: (m, a, sl, f) => this.cb.onSlotAction(m, a, sl, f), onCloseSlots: () => this.cb.onCloseSlots() });
+    this.add('slots', this.slots.root);
     this.contextOverlay = this.buildContextLost();
     parent.append(this.contextOverlay);
   }
@@ -156,7 +172,7 @@ export class Screens {
     // Keyboard focus lands on the first control of the panel (keyboard-navigable menus).
     const panel = this.panels.get(id);
     const first = panel?.querySelector<HTMLElement>('button:not([hidden]), select, input');
-    first?.focus({ preventScroll: true });
+    focusSafely(first);
   }
 
   // ---------- boot ----------
@@ -187,19 +203,31 @@ export class Screens {
       el(
         'nav',
         { class: 'menu-buttons' },
-        (this.continueBtn = button('Continue ecosystem', () => this.cb.onContinue(), { id: 'btn-continue', class: 'btn btn-primary', hidden: true })),
+        (this.continueBtn = button('Continue', () => this.cb.onContinue(), { id: 'btn-continue', class: 'btn btn-primary', hidden: true })),
         button('New Game', () => this.cb.onNewGame(), { id: 'btn-new-game' }),
+        button('Load', () => this.cb.onOpenSlots('load'), { id: 'btn-load' }),
         button('Settings', () => this.cb.onOpenSettings(), { id: 'btn-settings' }),
         button('Credits', () => this.cb.onCredits(), { id: 'btn-credits' }),
         button('Story', () => this.cb.onStory(), { id: 'btn-story' }),
       ),
-      el('p', { class: 'fineprint' }, 'Save slots arrive in a later build; Continue appears once a won ecosystem is saved in this browser.'),
+      (this.continueInfo = el('p', { class: 'fineprint continue-info', id: 'continue-info', hidden: true })),
+      el('p', { class: 'fineprint', id: 'menu-storage-notice' }, STORAGE_NOTICE),
     );
   }
 
-  /** Show Continue only for a valid save (spec §13.1). */
-  setContinue(available: boolean): void {
-    this.continueBtn.hidden = !available;
+  /** Show Continue only for a valid save (spec §13.1), with what it resumes. */
+  setContinue(info: { label: string; meta: SlotMeta } | null): void {
+    const focusNew = this.current === 'menu' && document.activeElement === this.continueBtn && !info;
+    this.continueBtn.hidden = !info;
+    this.continueInfo.hidden = !info;
+    setText(this.continueInfo, info ? `Continue: ${info.label} — ${describeMeta(info.meta)}` : '');
+    if (this.current === 'menu' && info && document.activeElement?.id === 'btn-new-game') focusSafely(this.continueBtn);
+    if (focusNew) focusSafely(document.getElementById('btn-new-game'));
+  }
+
+  /** Render the slots screen (it stays the visible screen; call show('slots') to open it). */
+  renderSlots(v: SlotsView): void {
+    this.slots.render(v);
   }
 
   // ---------- intro ----------
@@ -256,7 +284,7 @@ export class Screens {
     this.introStoryBack.hidden = !this.storyOnly || !last;
     this.introBack.hidden = this.storyOnly && last;
     this.introSkip.hidden = last;
-    if (last) (this.storyOnly ? this.introStoryBack : this.introEnter).focus({ preventScroll: true });
+    if (last) focusSafely((this.storyOnly ? this.introStoryBack : this.introEnter));
     else this.introTimer = window.setTimeout(() => this.advanceIntro(), 4500);
   }
 
@@ -278,7 +306,7 @@ export class Screens {
     this.confirmRow = el(
       'div',
       { class: 'confirm-row' },
-      el('p', {}, 'Return to the main menu? This run has no save yet and will end.'),
+      (this.confirmText = el('p', { id: 'confirm-menu-text' }, 'Return to the main menu?')),
       button('Yes, main menu', () => this.cb.onMainMenu(), { id: 'btn-confirm-menu' }),
       button('Cancel', () => {
         this.confirmRow.hidden = true;
@@ -293,16 +321,29 @@ export class Screens {
         'nav',
         { class: 'menu-buttons' },
         button('Resume', () => this.cb.onResume(), { id: 'btn-resume', class: 'btn btn-primary' }),
+        button('Save', () => this.cb.onOpenSlots('save'), { id: 'btn-pause-save' }),
+        button('Load', () => this.cb.onOpenSlots('load'), { id: 'btn-pause-load' }),
         button('Settings', () => this.cb.onOpenSettings(), { id: 'btn-pause-settings' }),
         button('Main menu', () => {
           this.confirmRow.hidden = false;
-          this.confirmRow.querySelector('button')?.focus();
+          focusSafely(this.confirmRow.querySelector('button'));
         }, { id: 'btn-main-menu' }),
       ),
       this.confirmRow,
       this.pauseNotice,
+      (this.pauseSaved = el('p', { class: 'fineprint', id: 'pause-saved', role: 'status' }, '')),
       el('p', { class: 'fineprint' }, 'The simulation is frozen while paused.'),
     );
+  }
+
+  /** "Last saved …" line on the pause screen. */
+  setPauseSaved(text: string): void {
+    setText(this.pauseSaved, text);
+  }
+
+  /** Text of the Main menu confirmation (unsaved-progress warning). */
+  setMenuConfirm(text: string): void {
+    setText(this.confirmText, text);
   }
 
   setPauseNotice(text: string | null): void {
@@ -403,7 +444,7 @@ export class Screens {
     );
     this.settingsError.hidden = !storageError;
     if (storageError) setText(this.settingsError, `Settings could not be stored: ${storageError}`);
-    if (focusedId) document.getElementById(focusedId)?.focus({ preventScroll: true });
+    if (focusedId) focusSafely(document.getElementById(focusedId));
   }
 
   private keyNotice!: HTMLElement;
@@ -477,11 +518,11 @@ export class Screens {
     }, { id: 'btn-key-swap', class: 'btn btn-mini' });
     const cancel = button('Cancel', () => {
       this.showKeyNotice('Unchanged.');
-      document.getElementById(`key-${action}`)?.focus({ preventScroll: true });
+      focusSafely(document.getElementById(`key-${action}`));
     }, { id: 'btn-key-cancel', class: 'btn btn-mini' });
     this.keyNotice.replaceChildren(el('span', { id: 'key-conflict' }, r.message), ' ', swap, ' ', cancel);
     this.keyNotice.hidden = false;
-    swap.focus({ preventScroll: true });
+    focusSafely(swap);
   };
 
   private showKeyNotice(text: string): void {
@@ -501,9 +542,9 @@ export class Screens {
       { class: 'panel panel-center panel-credits', 'aria-label': 'Credits' },
       el('h2', {}, 'Credits'),
       el('p', {}, 'GUT FEELING — an original first-person biological factory game.'),
-      el('p', {}, 'Design, code and procedural art: the Gut Feeling team.'),
+      el('p', {}, 'Design, code, procedural art and audio: the Gut Feeling team.'),
       el('h3', {}, 'Assets'),
-      el('p', {}, 'Every model, texture, shader, icon, silhouette and scene is original and generated in code (procedural geometry, canvas-drawn glyphs, inline SVG). No third-party art, fonts or audio are bundled; resource glyphs use system fonts. The full register is in ASSETS.md.'),
+      el('p', {}, 'Every model, texture, shader, icon, silhouette, scene, sound and piece of music is original and generated in code (procedural geometry, canvas-drawn glyphs, inline SVG, Web Audio synthesis). No third-party art, fonts or audio are bundled; resource glyphs use system fonts. The full register is in ASSETS.md.'),
       el('h3', {}, 'Software'),
       el('p', {}, 'three.js (MIT licence), Vite (MIT), TypeScript (Apache 2.0).'),
       el('p', { class: 'disclaimer', id: 'credits-disclaimer' }, 'A stylised fictional digestive ecosystem; not medical advice.'),
@@ -540,12 +581,14 @@ export class Screens {
         ),
       );
     } else {
-      parts.push(el('p', { class: 'fineprint' }, 'Retry restores the exact moment you pressed Begin (world, Biomass, AP and the host’s rhythm). Return to Building keeps the world as it is now, ends the test’s conditions and lets you strengthen the factory before trying again — as often as you like.'));
+      parts.push(el('p', { class: 'fineprint' }, d.canRetry ? 'Retry restores the exact moment you pressed Begin (world, Biomass, AP and the host’s rhythm). Return to Building keeps the world as it is now, ends the test’s conditions and lets you strengthen the factory before trying again — as often as you like.' : 'The pre-test checkpoint for this run is not stored in this browser (it is kept per browser, not inside save files), so Retry is unavailable. Return to Building keeps the world as it is now; strengthen the factory and Begin again at the console.'));
+      const retry = button('Retry from checkpoint', () => this.cb.onRetryFinale(), { id: 'btn-retry-finale', class: 'btn btn-primary' });
+      retry.hidden = !d.canRetry;
       parts.push(
         el(
           'nav',
           { class: 'menu-row' },
-          button('Retry from checkpoint', () => this.cb.onRetryFinale(), { id: 'btn-retry-finale', class: 'btn btn-primary' }),
+          retry,
           button('Return to Building', () => this.cb.onReturnToBuilding(), { id: 'btn-return-building' }),
           button('Main menu', () => this.cb.onMainMenu(), { id: 'btn-results-menu' }),
         ),
@@ -596,11 +639,16 @@ export class Screens {
       'section',
       { id: 'context-lost', class: 'overlay', role: 'alertdialog', 'aria-label': 'Graphics context lost' },
       el('h2', {}, 'Graphics paused'),
-      el('p', {}, 'The browser reset the graphics context. The game is paused and nothing was lost; waiting for it to come back…'),
+      (this.contextText = el('p', { id: 'context-lost-text' }, 'The browser reset the graphics context. The game is paused; waiting for it to come back…')),
+      el('p', { class: 'fineprint' }, 'If the picture does not return in a few seconds, reload the page and choose Continue.'),
       button('Reload page', () => this.cb.onReload(), { id: 'btn-context-reload' }),
     );
     o.hidden = true;
     return o;
+  }
+
+  setContextText(text: string): void {
+    setText(this.contextText, text);
   }
 
   setContextLost(lost: boolean): void {

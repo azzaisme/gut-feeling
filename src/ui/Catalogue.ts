@@ -9,7 +9,7 @@ import { REGIONS } from '../data/regions';
 import { RESOURCES } from '../data/resources';
 import type { ResourceId } from '../sim/types';
 import type { Blueprint } from '../sim/WorldState';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 export interface CatalogueCallbacks {
   onBuild(defId: string): void;
@@ -81,7 +81,7 @@ export class Catalogue {
     this.root.hidden = false;
     this.blueprints = blueprints;
     this.render(stage, biomass);
-    this.root.querySelector<HTMLElement>('.cat-build:not([disabled])')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('.cat-build:not([disabled])'));
   }
 
   close(): void {

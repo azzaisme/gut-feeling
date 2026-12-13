@@ -17,7 +17,7 @@ import { REGIONS, anchorById } from '../data/regions';
 import { EVENTS } from '../data/events';
 import { ADAPTATIONS } from '../data/upgrades';
 import { DIRECTOR_LINES } from '../data/dialogue';
-import { TRAVEL_NODES } from '../data/world';
+import { TRAVEL_NODES, regionAtPoint } from '../data/world';
 import { SANDBOX_GOALS, FINALE } from '../data/finale';
 import { SIM, ENVIRONMENT } from '../data/balance';
 import { REGION_IDS, type RegionId } from './types';
@@ -49,9 +49,15 @@ export type DecodeResult = { ok: true; state: WorldState; meta: SaveMeta; savedA
 
 /**
  * Migrations: `MIGRATIONS[v]` upgrades a raw state of version v to v + 1. Version 7 is the first
- * persisted format (saves arrive with M8); older in-memory versions were never written to disk.
+ * format ever written to disk (the won ecosystem); older in-memory versions were never persisted.
+ * v7 → v8 adds the player pose (`player`, null = spawn at the last safe travel node).
  */
-export const MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {};
+export const MIGRATIONS: Readonly<Record<number, (raw: Record<string, unknown>) => Record<string, unknown>>> = {
+  7: (raw) => ({ ...raw, player: null }),
+};
+
+/** Oldest save version this build can still read (through MIGRATIONS). */
+export const OLDEST_READABLE_VERSION = 7;
 
 export function saveMeta(state: Readonly<WorldState>): SaveMeta {
   return { stage: state.stage, time: state.time, biomass: Math.round(state.biomass * 10) / 10, finale: state.finale.status, sandbox: state.sandbox.active };
@@ -402,7 +408,7 @@ function finaleAttempt(v: unknown, path: string): void {
   str(a.weakest, `${path}.weakest`, 200);
 }
 
-const TOP_KEYS = ['version', 'seed', 'tick', 'time', 'rng', 'nextId', 'stage', 'biomass', 'adaptationPoints', 'regions', 'machines', 'links', 'patches', 'pathogen', 'immune', 'ledger', 'host', 'opening', 'director', 'progress', 'undo', 'stats', 'blueprints', 'adaptations', 'finale', 'sandbox'] as const;
+const TOP_KEYS = ['version', 'seed', 'tick', 'time', 'rng', 'nextId', 'stage', 'biomass', 'adaptationPoints', 'regions', 'machines', 'links', 'patches', 'pathogen', 'immune', 'ledger', 'host', 'opening', 'director', 'progress', 'undo', 'stats', 'blueprints', 'adaptations', 'finale', 'sandbox', 'player'] as const;
 
 /** Full validation of a candidate state. Returns null when valid, else the first problem. */
 export function validateState(v: unknown): string | null {
@@ -707,4 +713,15 @@ function checkState(v: unknown): void {
   arr(sb.completed, 'state.sandbox.completed', 10_000, (x, p) => oneOf(x, p, SANDBOX_GOALS.map((g) => g.id)));
   nullable(sb.startedAt, 'state.sandbox.startedAt', (x, p) => num(x, p, 0, time));
   if (active && wonAt === null) fail('state.sandbox.active', 'the sandbox opens only after the final test is won');
+
+  // Player pose (v8): finite, inside the world, in an open region.
+  nullable(s.player, 'state.player', (x, p) => {
+    const pl = obj(x, p, ['position', 'yaw', 'pitch']);
+    arr(pl.position, `${p}.position`, 3, (c, cp) => num(c, cp, -400, 400));
+    if ((pl.position as unknown[]).length !== 3) fail(`${p}.position`, 'expected [x, y, z]');
+    num(pl.yaw, `${p}.yaw`, -1e4, 1e4);
+    num(pl.pitch, `${p}.pitch`, -1.6, 1.6);
+    const [px, , pz] = pl.position as number[];
+    if (!unlocked(regionAtPoint(px!, pz!))) fail(`${p}.position`, 'inside a region that is not open yet');
+  });
 }

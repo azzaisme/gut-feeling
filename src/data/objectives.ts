@@ -181,7 +181,7 @@ export const GUIDE_STEPS: readonly GuideStepDef[] = [
   { id: 'stage3', text: 'Produce 35 SCFA and hold basin pressure below 60 for 90 s', hint: 'Keep the vents clear. Tab shows exactly what raises or relieves the pressure.' },
   { id: 'reachDistal', text: 'Walk through the south ring into the distal colon', hint: 'South from the basin’s domed chamber. The distal colon is the most damaged region yet.' },
   { id: 'distalCollector', text: 'Grow a collector on the distal inflow socket', hint: 'Under the rose beam by the north mouth. Every site now gets 1.2 food and 0.75 water per second.' },
-  { id: 'markPatch', text: 'Mark a pathogen patch for immune support', hint: 'Press E on the precharged demo beacon (west pad) and pick a ✹ patch — or select it on the map (M). Recharge it with Enzyme + Sugar.' },
+  { id: 'markPatch', text: 'Mark a pathogen patch for immune support', hint: 'Press E on the precharged gifted beacon (west pad) and pick a ✹ patch — or select it on the map (M). Recharge it with Enzyme + Sugar.' },
   { id: 'mucusGland', text: 'Grow a mucus gland and feed the mucus repair socket', hint: 'Lipid + SCFA + Water → Mucus. The socket under the healing arch spreads a protective film and coats patches.' },
   { id: 'defensiveColony', text: 'Grow a fed defensive colony within 10 m of a patch', hint: 'Sugar + Mucus + Water. While fed it crowds out every patch within 10 m of its root — the long-term answer.' },
   { id: 'stage4', text: 'Both colon regions: barrier ≥ 65 and pathogens ≤ 25 for 90 s', hint: 'Mucus and SCFA heal the barrier; defensive colonies, coats and immune orders shrink patches. Tab shows every cause.' },
@@ -190,5 +190,5 @@ export const GUIDE_STEPS: readonly GuideStepDef[] = [
   { id: 'mixedFeed', text: 'Store mixed nutrient: mixer → vault (or vacuole)', hint: 'Stage 5 needs 30 water and 30 mixed nutrient held in storage at once.' },
   { id: 'regulator', text: 'Teach a valve when to open: grow a regulator and pick a preset', hint: 'Regulators watch a buffer and open or close routing valves in their region — “Fill reserve first” is a good start. Tab shows the dotted neural lines.' },
   { id: 'stage5', text: 'All regions R ≥ 65, three guilds viable, 30 water + 30 mixed stored — 15 s', hint: 'Every region needs a fed, viable colony. A fibre, a protein and a generalist colony must each be viable somewhere.' },
-  { id: 'ready', text: 'The final-test console in the Waste Outlet is awake', hint: 'Check the readiness list at the neural console. The six-minute final test arrives in the next build; keep building meanwhile — the adaptive regulator is unlocked.' },
+  { id: 'ready', text: 'Begin the final test at the neural console in the Waste Outlet', hint: 'Press E at the crown of light in the Waste Outlet. Fill your vaults and vacuoles first, and teach an adaptive regulator to release reserves on a dry forecast. A healthy factory passes the six minutes without clicks.' },
 ];

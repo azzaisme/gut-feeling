@@ -3,7 +3,18 @@ import { REGION_IDS, type EntityId, type FoodLedger, type ImmuneOrder, type Link
 import { ENVIRONMENT, SIM } from '../data/balance';
 import { REGIONS } from '../data/regions';
 
-export const WORLD_STATE_VERSION = 7;
+export const WORLD_STATE_VERSION = 8;
+
+/**
+ * Where the engineer stood when the state was saved (v8, spec §16 "resume"): written by the app
+ * right before a save is encoded and used only to place the player on load. The simulation never
+ * reads it, so it cannot change any outcome. `null` = spawn at the last safe travel node.
+ */
+export interface PlayerPose {
+  position: [number, number, number];
+  yaw: number;
+  pitch: number;
+}
 
 /**
  * Conservation counters (spec §7.1, §18.1). For every resource r at all times:
@@ -302,6 +313,8 @@ export interface WorldState {
   adaptations: string[];
   finale: FinaleState;
   sandbox: SandboxState;
+  /** Player pose at save time (v8); never read by the simulation. */
+  player: PlayerPose | null;
 }
 
 export type { ImmuneOrder };
@@ -387,6 +400,7 @@ export function createWorldState(seed = 'gut-feeling'): WorldState {
     adaptations: [],
     finale: initialFinale(),
     sandbox: { active: false, goal: 0, held: 0, grace: 0, lastResultAt: 0, completed: [], startedAt: null },
+    player: null,
   };
 }
 

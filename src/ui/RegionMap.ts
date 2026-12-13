@@ -20,7 +20,7 @@ import { quietSupply, seepsIn, intakeSites } from '../sim/HostDirector';
 import { globalHealth, storedIn } from '../sim/Progression';
 import { REGION_IDS, type RegionId } from '../sim/types';
 import type { WorldState } from '../sim/WorldState';
-import { button, el } from './dom';
+import { button, el, focusSafely } from './dom';
 
 export interface RegionMapCallbacks {
   onClose(): void;
@@ -142,7 +142,7 @@ export class RegionMap {
     this.root.hidden = false;
     this.targetBeacon = targetBeacon;
     this.render(state, player, yaw);
-    this.root.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
+    focusSafely(this.root.querySelector<HTMLElement>('button'));
   }
 
   close(): void {
