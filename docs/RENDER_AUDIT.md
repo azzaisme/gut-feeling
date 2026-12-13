@@ -176,3 +176,13 @@ Settings default to Medium for everyone; the GPU string is read only for the sta
 
 ## Fix log
 (root cause → fix → evidence → cost; filled per commit)
+
+**Fix 1 — normals (F8).** Root cause: wall/alcove builders emitted triangle soups and `wobble()` recomputed
+normals per index, so soups got facet normals and every UV-seam column became a hard seam. Fix: `smoothNormals()`
+in `GeometryKit` (welds by quantised position, area-weighted, 60° crease so real rims stay sharp) replaces
+`computeVertexNormals` in `wobble` and in every wall/alcove/stream/bank builder (Niche/Villus/Basin/Distal scenes,
+Cavern, Scatter). Evidence (`seamStats`, unit test `RenderQuality.test.ts`): region tissue seams 2 455–3 450 → 4–16
+positions (merged-part contacts), flat-shaded share 3–4 % → 0.6–0.9 %; villus near LOD 31 → 0; arch lattice 1 124 → 0;
+chamber frame 113 → 0; fermenter 88 → 0, enzymeGland 158 → 36 (octahedron gems, intentional), moss 3 → 0; crops
+`fix1-normals-villi.jpg`, `fix1-normals-wall.jpg`. Cost: 0 draws, 0 triangles, 0 programs; boot +≈ 0.3 s CPU in
+Node for all four regions (one Map pass per mesh).

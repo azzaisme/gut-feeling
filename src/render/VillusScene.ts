@@ -42,7 +42,7 @@ import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
 import { mouthHalfAngle } from '../world/WorldLayout';
-import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from './GeometryKit';
+import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
@@ -92,7 +92,7 @@ function hallWall(cx: number, cz: number, R: number, H: number, gaps: readonly {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 

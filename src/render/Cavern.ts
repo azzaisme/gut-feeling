@@ -39,7 +39,7 @@ import {
 } from 'three';
 import { Random } from '../sim/Random';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { gradientCapsule, mergeParts, wobble, type Part } from './GeometryKit';
+import { gradientCapsule, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
 import { villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -157,7 +157,7 @@ function orientInward(g: BufferGeometry, axis: (p: Vector3) => Vector3): void {
       pos.setXYZ(i + 2, b.x, b.y, b.z);
     }
   }
-  g.computeVertexNormals();
+  smoothNormals(g);
 }
 
 /** Alcove tissue (local frame: z = depth outward from the wall, x across, y up). */

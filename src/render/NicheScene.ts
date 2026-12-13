@@ -36,7 +36,7 @@ import { NICHE } from '../data/niche';
 import { Random } from '../sim/Random';
 import type { WorldState } from '../sim/WorldState';
 import { gateGapHalfAngle, rampBox } from '../world/NicheLayout';
-import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from './GeometryKit';
+import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
 import { ACID_ZONES } from '../data/world';
 import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
@@ -105,7 +105,7 @@ function wallGeometry(): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 

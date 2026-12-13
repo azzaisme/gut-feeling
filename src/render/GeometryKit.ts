@@ -108,7 +108,7 @@ export function wobble(g: BufferGeometry, amount: number, freq = 1.3, seed = 0):
     const n = Math.sin(x * freq + seed) * Math.cos(z * freq * 1.3 - seed) * Math.sin(y * freq * 0.8 + seed * 0.5);
     pos.setXYZ(i, x + nor.getX(i) * n * amount, y + nor.getY(i) * n * amount, z + nor.getZ(i) * n * amount);
   }
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 
@@ -137,4 +137,122 @@ export function gradientCapsule(radius: number, length: number, capSegments: num
   }
   g.setAttribute('color', new BufferAttribute(col, 3));
   return g;
+}
+
+/**
+ * M13 smooth vertex normals that ignore how the vertices were split. `computeVertexNormals` only
+ * averages faces that share an *index*: on a non-indexed triangle soup it returns face normals
+ * (flat facets), and on indexed three.js primitives it leaves a hard seam wherever the UV seam
+ * duplicates a vertex (sphere/lathe/cylinder u = 0 ↔ 1 column, poles). This welds by position
+ * instead: every vertex gets the area-weighted sum of the face normals of all vertices at the same
+ * position whose own normal lies within `creaseDeg` of it — UV seams vanish, real creases (a
+ * cylinder cap edge, a fold sharper than the crease angle) stay sharp. Index, UVs and every other
+ * attribute are kept as they are.
+ */
+export function smoothNormals(g: BufferGeometry, creaseDeg = 60): BufferGeometry {
+  const pos = g.getAttribute('position');
+  const n = pos.count;
+  const idx = g.index;
+  const acc = new Float32Array(n * 3);
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), ab = new Vector3(), ac = new Vector3();
+  const tri = idx ? idx.count : n;
+  for (let t = 0; t + 2 < tri; t += 3) {
+    const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+    a.fromBufferAttribute(pos, i0);
+    b.fromBufferAttribute(pos, i1);
+    c.fromBufferAttribute(pos, i2);
+    ab.subVectors(b, a);
+    ac.subVectors(c, a);
+    ab.cross(ac); // area-weighted face normal
+    for (const i of [i0, i1, i2]) {
+      acc[i * 3] = acc[i * 3]! + ab.x;
+      acc[i * 3 + 1] = acc[i * 3 + 1]! + ab.y;
+      acc[i * 3 + 2] = acc[i * 3 + 2]! + ab.z;
+    }
+  }
+  // Group vertices by quantised position.
+  const groups = new Map<string, number[]>();
+  const q = 1e4;
+  for (let i = 0; i < n; i++) {
+    const key = `${Math.round(pos.getX(i) * q)},${Math.round(pos.getY(i) * q)},${Math.round(pos.getZ(i) * q)}`;
+    const list = groups.get(key);
+    if (list) list.push(i);
+    else groups.set(key, [i]);
+  }
+  const cosC = Math.cos((creaseDeg * Math.PI) / 180);
+  const out = new Float32Array(n * 3);
+  const unit = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const x = acc[i * 3]!, y = acc[i * 3 + 1]!, z = acc[i * 3 + 2]!;
+    const l = Math.hypot(x, y, z) || 1;
+    unit[i * 3] = x / l;
+    unit[i * 3 + 1] = y / l;
+    unit[i * 3 + 2] = z / l;
+  }
+  for (const list of groups.values()) {
+    for (const i of list) {
+      let x = 0, y = 0, z = 0;
+      for (const j of list) {
+        const d = unit[i * 3]! * unit[j * 3]! + unit[i * 3 + 1]! * unit[j * 3 + 1]! + unit[i * 3 + 2]! * unit[j * 3 + 2]!;
+        if (j === i || d >= cosC) {
+          x += acc[j * 3]!;
+          y += acc[j * 3 + 1]!;
+          z += acc[j * 3 + 2]!;
+        }
+      }
+      const l = Math.hypot(x, y, z) || 1;
+      out[i * 3] = x / l;
+      out[i * 3 + 1] = y / l;
+      out[i * 3 + 2] = z / l;
+    }
+  }
+  g.setAttribute('normal', new BufferAttribute(out, 3));
+  return g;
+}
+
+/**
+ * M13 audit/test metric: among vertices that share a position, how many disagree on the normal by
+ * more than `minDeg` but less than `creaseDeg` (an unintended shading seam — a real crease is
+ * sharper than the crease angle). Also reports the share of triangles that are flat-shaded
+ * (all three corners carry the face normal exactly, i.e. computeVertexNormals on a soup).
+ */
+export function seamStats(g: BufferGeometry, minDeg = 8, creaseDeg = 60): { positions: number; seams: number; flatShare: number } {
+  const pos = g.getAttribute('position');
+  const nor = g.getAttribute('normal');
+  const q = 1e4;
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < pos.count; i++) {
+    const key = `${Math.round(pos.getX(i) * q)},${Math.round(pos.getY(i) * q)},${Math.round(pos.getZ(i) * q)}`;
+    const l = groups.get(key);
+    if (l) l.push(i);
+    else groups.set(key, [i]);
+  }
+  const cMin = Math.cos((minDeg * Math.PI) / 180);
+  const cMax = Math.cos((creaseDeg * Math.PI) / 180);
+  let seams = 0;
+  for (const list of groups.values()) {
+    let bad = false;
+    for (let a = 0; a < list.length && !bad; a++)
+      for (let b = a + 1; b < list.length; b++) {
+        const i = list[a]!, j = list[b]!;
+        const d = nor.getX(i) * nor.getX(j) + nor.getY(i) * nor.getY(j) + nor.getZ(i) * nor.getZ(j);
+        if (d < cMin && d > cMax) {
+          bad = true;
+          break;
+        }
+      }
+    if (bad) seams++;
+  }
+  // Flat share: triangles whose three normals are identical (and the mesh is a soup).
+  let flat = 0;
+  let tris = 0;
+  const idx = g.index;
+  const count = idx ? idx.count : pos.count;
+  for (let t = 0; t + 2 < count; t += 3) {
+    const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
+    tris++;
+    const same = (i: number, j: number) => Math.abs(nor.getX(i) - nor.getX(j)) + Math.abs(nor.getY(i) - nor.getY(j)) + Math.abs(nor.getZ(i) - nor.getZ(j)) < 1e-6;
+    if (same(i0, i1) && same(i1, i2)) flat++;
+  }
+  return { positions: groups.size, seams, flatShare: tris ? flat / tris : 0 };
 }

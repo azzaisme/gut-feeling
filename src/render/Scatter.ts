@@ -11,7 +11,7 @@
 import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, SphereGeometry, Vector3, type Group, type Material } from 'three';
 import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
-import { mergeParts, wobble, type Part } from './GeometryKit';
+import { mergeParts, wobble, type Part, smoothNormals } from './GeometryKit';
 import { machineBodyMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 
@@ -107,7 +107,7 @@ export function poolParts(name: string, cx: number, cz: number, R: number, block
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
     g.setAttribute('aGlow', new BufferAttribute(new Float32Array(glow), 1));
-    g.computeVertexNormals();
+    smoothNormals(g);
     parts.push({ geometry: g, color: '#ffffff' });
   }
   return parts;
@@ -357,7 +357,7 @@ function bank(pts: Vector3[], width: number, sgn: number): BufferGeometry {
       pos.setXYZ(v, x, yy, z);
     }
   }
-  g.computeVertexNormals();
+  smoothNormals(g);
   return g;
 }
 
@@ -395,7 +395,7 @@ function ribbon(pts: Vector3[], width: number, y: number): BufferGeometry {
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('aGlow', new BufferAttribute(new Float32Array(glow), 1));
-  g.computeVertexNormals();
+  smoothNormals(g);
   // Make sure normals face up whatever the winding came out as.
   const nor = g.getAttribute('normal');
   let flip = false;
@@ -412,7 +412,7 @@ function ribbon(pts: Vector3[], width: number, y: number): BufferGeometry {
         }
       }
     }
-    g.computeVertexNormals();
+    smoothNormals(g);
   }
   return g;
 }
