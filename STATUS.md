@@ -1,6 +1,6 @@
 # STATUS
 
-Current milestone: **M8 Ship** (branch `claude/m8-ship`, built on M7).
+Current milestone: **M9 Art pass** (branch `claude/m9-art-pass`, built on M8). M8 evidence follows the M9 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
 1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
@@ -18,7 +18,70 @@ named. M7 … M0 sections further down are kept as history.
 | M5 Automation | **Implemented and tested** |
 | M6 Full campaign | **Implemented and tested** |
 | M7 Presentation | **Implemented and tested** |
+| M9 Art pass (owner-requested, after M8) | **Implemented and tested in this container** (see *M9 art pass*); real-GPU frame rate not measured |
 | M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M9 art pass (2026-12-13, owner reference `docs/reference/art-target.png`)
+
+Restyle toward the owner's art target in their priority order, under the hard rule that performance beats
+visuals. All evidence below is from commands run in this container on 2026-12-13 (same tools as M8;
+SwiftShader software WebGL — no GPU).
+
+**What changed**
+1. *Glassy glowing machines* — the translucent sac batches are now one shared glass-organism program:
+   fresnel rim, a wet glint, and an emissive inner liquid whose **level comes from the machine's real stored
+   contents** and whose colour comes from its product/resource (per-instance `aFill`, written at 4 Hz), with
+   rising bubbles (faster when working, dim when dormant). Empty machines show an empty glass. Fermenter = big
+   amber glass dome under a 7-arch lattice on root legs; vacuole/reserve vault = clear bladders with cyan (or
+   resource-coloured) liquid, cradle ribs, the vault's fill marks and reserve band kept; enzyme gland = violet
+   crystal crown in a glass vesicle over coral pods; immune beacon = three charge lobes **stacked** in a glass
+   envelope and lattice cage (each lights with real charge, amber while cooling down); mucus gland = pearly
+   glossy lobe cluster; defensive colony = glass shield crest with a clover emblem; digester = three glass
+   stomach segments in muscular rings; gas vent = glass fountain stem with ribs; collector, merger, recycler,
+   mixer, regulators keep their glass sacs. Opaque bodies are glossier and more saturated with a warm rim.
+   Links are clear glass tubes with a glowing **bead chain** travelling with the real flow (empty links still
+   dashed, colour-blind stripes unchanged). Silhouettes, ports, status icons, germination/working/blocked
+   (red flash)/dormant/demolition animations are unchanged.
+2. *Palette & lighting* — tissue shader: damaged tissue dull mauve-brown, healed tissue saturated coral/rose
+   (healthy/unhealthy contrast kept), large soft mottling, wetter sheen, warm amber rim/vein glow; basin and
+   distal base colours moved from near-black plum to rose/coral; warmer hemisphere + amber key (same fixed
+   light set); rose haze fog per region; tone-mapping exposure eases per region (no jumps; left to the ending
+   tour while it runs); glowing cyan streams in every region's wall band; coral villi with mint tips.
+3. *Cute microbes* — colony bacteria are chubby blobs with shader-drawn faces (eyes with highlights, blush,
+   a mouth that smiles with feed and goes flat when hungry, **closed eyes when dormant**); guild hues
+   mint/lime/pink/ivory; white blood cells are fluffy puffballs with faces; pathogens stay spiky plum/orange
+   with no faces. Ground scatter: moss tufts with glowing bulb sprouts and violet crystal clusters (instanced,
+   density by tier and by regional healing: sparse and dim when damaged, lush when healed).
+HUD restyle: not done (optional). No player health bar.
+
+**Screenshots** (`node scripts/screenshot-m9.mjs` on the M9 e2e build and, with `--prefix=m9-before-`, on the
+M8 commit's e2e build; `node scripts/compose-m9.mjs`): per region unhealthy + healthy
+`docs/screenshots/m9-{niche,villus,basin,distal}-{unhealthy,healthy}.png` and `m9-before-…` pairs; machines
+line-up `m9-machines-{west,east,lineup}.png` (+ before); `m9-microbes.png` (+ before), `m9-immune-cells.png`;
+side-by-side sheets `m9-compare-*.jpg`; reference comparison `m9-vs-reference.jpg`. The line-up uses a
+screenshot-only e2e fixture (`fillMachine`) to give idle display machines a liquid level; the M8 build has no
+such hook, so its line-up shows empty machines. The before set has no immune-cell shot (the M8 debug hook
+does not expose patch positions; `m8-immune-dispatch.png` is the M8 equivalent).
+
+**Performance (docs/PERFORMANCE.md §13)** — stress scene (281 structures, 247 links), M8 vs M9 same session:
+draw calls Low 85/94/74 → 87/92/76, Medium 83/94/74 → 87/94/76 (worst +4.8 %, budget +10 %); triangles
++5.7 … +8.4 % (budget +20 %); programs 35 → 36 (the microbe-face program, compiled in the boot warm-up; every
+e2e "no compile during play" check passes). SwiftShader frame times overlap within noise (Low · niche paired
+A/B medians M8 150/200/200 ms vs M9 183/183/383 ms; CPU p95 a few ms higher in M9 runs). Cut after
+measuring: glass shells on the distributor and splitter (+2 draws, Medium · basin was +9.6 %).
+
+| Command (2026-12-13) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **21 files, 297 tests passed** (M8 290 + `ArtPass.test.ts` 7: streams marked and off paths/pads, scatter two draws off paths and pads, denser with healing, thinner on Low, model triangle caps, glass `aFill` on every shell, three fixed program keys) |
+| `npm run test:e2e` | **36 passed** (13.4 min), no assertion changed; `m8-memory` geo 91 / tex 7 / prog 36 flat over 10 cycles, heap 50.8 → 51.4 MB |
+| `npm run build` | JS **1,171.87 kB (332.57 kB gzip)** (+33 kB over M8), CSS 21.21 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **327.6 KiB** (1,165.8 KiB extracted), check ok |
+| `opengame check . --build --json` (CLI 0.13.19 via npx, no login/deploy) | `ok: true`, **0 findings**, 3 files / 1,193,733 bytes |
+
+**Not achieved / not verifiable here**: real integrated-GPU frame rate (needs hardware — the 30 fps floor is
+still unproven on a real laptop, as in M8); the HUD icon hotbar (optional) was not done; the art is an
+approximation of the reference (no refraction, volumetric light or depth of field, by design).
 
 ## M8 acceptance (spec §17 M8: “Extracted ZIP launches, no fatal console errors, complete gameplay test, all known defects and test evidence documented”)
 

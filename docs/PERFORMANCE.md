@@ -379,3 +379,63 @@ boundary (SaveCodec: 0.8 ms encode / 4.7 ms decode+validate for the reference St
 
 **Bundle**: JS 1,138.97 kB (321.04 kB gzip, +25 kB over M7 for persistence + slot UI), CSS 21.21 kB;
 ZIP 316.5 KiB.
+
+## 13. M9 art pass measurements (2026-12-13)
+
+Same stress scene as §11 (`node scripts/measure-perf.mjs <url> <tier> 10 --stress=150 --campaign5 --links=250 --view=<v>`,
+e2e build): 281 structures, 247 links, 12 patches, two immune orders. The pre-M9 commit (`e2a9831`, M8) was
+built and served on another port **in the same session**, so both builds ran on the same container.
+1280×720, DPR 1, adaptive off, **SwiftShader on 4 Xeon cores** — frame times are function-only evidence;
+real integrated-GPU frame rates remain unmeasured (no GPU in the container).
+
+| Tier · view | Build | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
+|---|---|---|---|---|---|---|---|---|
+| Low · basin | M8 | 85 | 209,308 | 35 | 18.6 ms | 6.4 ms | 150 / 333 ms | 48.1 MB |
+| Low · basin | **M9** | **87 (+2.4 %)** | 221,314 (+5.7 %) | 36 | 14.1 ms | 3.7 ms | 167 / 433 ms | 54.2 MB |
+| Low · distal | M8 | 94 | 184,858 | 35 | 14.6 ms | 5.4 ms | 150 / 633 ms | 48.1 MB |
+| Low · distal | **M9** | **92 (−2.1 %)** | 197,702 (+7.0 %) | 36 | 18.8 ms | 5.4 ms | 150 / 350 ms | 54.2 MB |
+| Low · niche | M8 | 74 | 190,102 | 35 | 11.8 ms | 5.3 ms | 167 / 650 ms | 45.2 MB |
+| Low · niche | **M9** | **76 (+2.7 %)** | 203,998 (+7.3 %) | 36 | see A/B below | | | |
+| Medium · basin | M8 | 83 | 214,336 | 35 | 10.6 ms | 4.4 ms | 150 / 317 ms | 64.8 MB |
+| Medium · basin | **M9** | **87 (+4.8 %)** | 228,322 (+6.5 %) | 36 | 19.3 ms | 4.5 ms | 167 / 267 ms | 68.9 MB |
+| Medium · distal | M8 | 94 | 187,042 | 35 | 18.9 ms | 4.3 ms | 200 / 1200 ms | 61.0 MB |
+| Medium · distal | **M9** | **94 (0 %)** | 202,758 (+8.4 %) | 36 | 26.3 ms | 7.1 ms | 167 / 400 ms | 68.9 MB |
+| Medium · niche | M8 | 74 | 199,582 | 35 | 12.5 ms | 6.3 ms | 183 / 433 ms | 64.8 MB |
+| Medium · niche | **M9** | **76 (+2.7 %)** | 215,890 (+8.2 %) | 36 | 13.2 ms | 3.4 ms | 250 / 850 ms | 42.6 MB |
+
+Budgets from the brief: draw calls ≤ +10 % (worst M9: +4.8 %), triangles ≤ +20 % (worst: +8.4 %),
+programs only by what boot compiles (35 → 36: the shared microbe-face program, warmed before the menu;
+the e2e "no compile during play" checks still hold). One Low · niche run in the batch was disturbed by a
+typecheck running alongside, so that view was re-measured as **three alternating A/B pairs** on a quiet container:
+
+| Pair | M8 median / p95 / CPU p95 | M9 median / p95 / CPU p95 |
+|---|---|---|
+| 1 | 150 / 217 / 8.4 ms | 183 / 400 / 11.4 ms |
+| 2 | 200 / 1050 / 13.8 ms | 183 / 1033 / 23.3 ms |
+| 3 | 200 / 483 / 13.6 ms | 383 / 733 / 16.6 ms |
+
+Reading: the software-rasterised medians overlap (M8 150–200 ms, M9 183–383 ms with one outlier); CPU p95 is
+a few ms higher in all three M9 runs, inside the ±50 % SwiftShader noise noted in §11 but recorded here as a
+possible small cost (more transparent fragment work is drawn on the CPU rasteriser). It needs a real
+integrated-GPU run to settle; nothing in M9 adds per-frame JavaScript beyond a uniform write.
+
+What the art pass costs and why it stays cheap:
+- **Glass machine shells**: same instanced sac batches as M8 (one draw per model type), new program body only:
+  fresnel rim, a fixed-direction glint, and a liquid level/colour from a per-instance `aFill` attribute written
+  at 4 Hz from real buffers. No transmission, refraction targets or extra passes. Bubbles are computed only
+  below the liquid line. Three small fittings (relief outlet, distributor, splitter) deliberately have **no**
+  glass batch so draws stay within budget (an earlier variant with glass on distributor/splitter measured
+  Medium · basin at +9.6 % draws and was cut).
+- **Lattice**: real geometry (thin tube arches and root legs merged into each body); per-model triangle totals
+  went 49.7 k → 55.4 k across all 31 models (unit test caps the total).
+- **Microbe faces**: drawn in the fragment shader from the view-space offset to the instance centre — no face
+  meshes or textures; bacteria keep the M8 60-triangle geometry. Colony bacteria and white blood cells share the
+  one new program.
+- **Ground scatter**: per region two InstancedMeshes (moss tufts with glowing bulb sprouts ≈ 230 triangles,
+  crystal clusters ≈ 50) on the existing machine-body program; count scales with the quality tier's detail and
+  the region's healing; hidden with its region.
+- **Streams**: flat ribbons merged into each region's tissue mesh (zero draws), marked by a negative `aGlow`
+  and shaded by the tissue program.
+- **Links**: same merged tube per region; the bead chain is a shader band, packets unchanged in number.
+- **Lighting**: the fixed light set is unchanged (intensities/colours only); fog colour and tone-mapping
+  exposure ease per region as uniforms (exposure is left to the ending tour while it runs). Bloom stays High-only.

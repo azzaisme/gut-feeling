@@ -1,6 +1,6 @@
 // Composes the M9 comparison sheets from captured screenshots (no game needed):
-//  - docs/screenshots/m9-compare-<name>.png: "before" (pre-M9 build) | "after" side by side
-//  - docs/screenshots/m9-vs-reference.png: the owner's art target next to the M9 basin + distal
+//  - docs/screenshots/m9-compare-<name>.jpg: "before" (pre-M9 build) | "after" side by side
+//  - docs/screenshots/m9-vs-reference.jpg: the owner's art target next to the M9 basin + distal
 // Usage: node scripts/compose-m9.mjs   (after screenshot-m9.mjs ran with both prefixes)
 import { chromium } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -21,8 +21,8 @@ for (const name of pairs) {
   await page.setContent(`<style>${css}</style><div class="row"><div class="cell"><div class="cap">Before (M8) — ${name}</div><img src="${uri(before)}"></div><div class="cell"><div class="cap">After (M9 art pass) — ${name}</div><img src="${uri(after)}"></div></div>`);
   await page.waitForLoadState('load');
   const el = await page.$('.row');
-  await el.screenshot({ path: `${dir}/m9-compare-${name}.png` });
-  console.log(`saved ${dir}/m9-compare-${name}.png`);
+  await el.screenshot({ path: `${dir}/m9-compare-${name}.jpg`, type: 'jpeg', quality: 85 });
+  console.log(`saved ${dir}/m9-compare-${name}.jpg`);
 }
 
 const ref = 'docs/reference/art-target.png';
@@ -34,7 +34,7 @@ if (existsSync(ref) && existsSync(basin) && existsSync(distal)) {
   await page.setContent(`<style>${css}</style><div class="row"><div class="cell"><div class="cap">Owner art target (reference, top: basin · bottom: distal)</div><img src="${uri(ref)}"></div><div class="cell"><div class="cap">M9 in game — fermentation basin (healthy)</div><img src="${uri(basin)}"><div class="cap">M9 in game — distal colon (healthy)</div><img src="${uri(distal)}">${existsSync(lineup) ? `<div class="cap">M9 glass machines (line-up)</div><img src="${uri(lineup)}">` : ''}</div></div>`);
   await page.waitForLoadState('load');
   const el = await page.$('.row');
-  await el.screenshot({ path: `${dir}/m9-vs-reference.png` });
-  console.log(`saved ${dir}/m9-vs-reference.png`);
+  await el.screenshot({ path: `${dir}/m9-vs-reference.jpg`, type: 'jpeg', quality: 88 });
+  console.log(`saved ${dir}/m9-vs-reference.jpg`);
 }
 await browser.close();

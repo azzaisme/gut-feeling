@@ -18,11 +18,17 @@ const scale = Number(process.argv.find((a) => a.startsWith('--scale='))?.split('
 const only = process.argv.find((a) => a.startsWith('--only='))?.split('=')[1]?.split(',') ?? null;
 const want = (k) => !only || only.includes(k);
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: scale });
-const page = await ctx.newPage();
 const errors = [];
-page.on('pageerror', (e) => errors.push(e.message));
-page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+let ctx = null;
+let page = null;
+// A fresh context (empty IndexedDB) per game, so New Game never meets the save-slot prompt.
+const freshPage = async () => {
+  if (ctx) await ctx.close();
+  ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: scale });
+  page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+};
 mkdirSync(outDir, { recursive: true });
 const save = async (name) => {
   await page.screenshot({ path: `${outDir}/${prefix}${name}.png` });
@@ -33,6 +39,7 @@ const frames = async (n = 6) => {
   await page.waitForFunction(([f, k]) => window.__gf.frames() >= f + k, [f0, n], { timeout: 120000 });
 };
 const toMenu = async () => {
+  await freshPage();
   await page.goto(`${base}?debug&adaptive=0&quality=${quality}`);
   await page.waitForFunction(() => window.__gf?.state() === 'MENU', null, { timeout: 60000 });
   await page.addStyleTag({ content: '.perf-overlay, #perf-overlay { display: none !important; }' });

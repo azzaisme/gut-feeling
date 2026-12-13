@@ -98,8 +98,8 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         vec3 lush = mix(vec3(lum), diffuseColor.rgb, 1.32) * vec3(1.1, 0.96, 1.0) + vec3(0.03, 0.0, 0.015);
         diffuseColor.rgb = mix(dull, clamp(lush, 0.0, 1.0), healHere);
         // Large soft mottling (rose ↔ coral, light ↔ deep) so wide floors and walls never read flat.
-        float mA = sin(vWorld.x * 0.43 + sin(vWorld.z * 0.31) * 1.7) * sin(vWorld.z * 0.47 + sin(vWorld.x * 0.27) * 1.9);
-        float mB = sin(vWorld.x * 0.13 - vWorld.z * 0.11 + sin(vWorld.y * 0.3));
+        float mA = sin(vWorld.x * 0.43 + vWorld.z * 0.18) * sin(vWorld.z * 0.47 - vWorld.x * 0.21);
+        float mB = sin(vWorld.x * 0.13 - vWorld.z * 0.11);
         diffuseColor.rgb *= 0.84 + 0.2 * mA;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.8, 0.92), 0.35 + 0.35 * mB);
         // Glowing streams are merged into the tissue mesh and marked by aGlow <= -2 (edge = -3).
@@ -214,15 +214,18 @@ ${GLINT}
 // ---- Glass organism shell (M9): fresnel rim, glint, emissive inner liquid whose level and colour
 // come from real machine state (aFill), rising bubbles. No transmission/refraction. The lattice is
 // real geometry (ribs/arches in the body mesh), so the shell itself stays clean.
-float ang = atan(vLocal.z, vLocal.x);
 float hasLiq = step(-50.0, vFill.x);
 float liq = hasLiq * (1.0 - smoothstep(vFill.x - 0.015, vFill.x + 0.015, vLocal.y));
 float meniscus = hasLiq * (1.0 - smoothstep(0.0, 0.05, abs(vLocal.y - vFill.x)));
-vec2 bp = vec2(ang * 2.4, vLocal.y * 5.5 - uTime * (0.5 + 1.5 * actF));
-vec2 bc = floor(bp);
-float bh = fract(sin(dot(bc, vec2(12.9898, 78.233))) * 43758.5453);
-vec2 bo = fract(bp) - 0.5 - (vec2(bh, fract(bh * 7.13)) - 0.5) * 0.5;
-float bub = (1.0 - smoothstep(0.07, 0.15, length(bo))) * step(0.5, bh) * liq;
+float bub = 0.0;
+if (liq > 0.001) {
+  float ang = atan(vLocal.z, vLocal.x);
+  vec2 bp = vec2(ang * 2.4, vLocal.y * 5.5 - uTime * (0.5 + 1.5 * actF));
+  vec2 bc = floor(bp);
+  float bh = fract(sin(dot(bc, vec2(12.9898, 78.233))) * 43758.5453);
+  vec2 bo = fract(bp) - 0.5 - (vec2(bh, fract(bh * 7.13)) - 0.5) * 0.5;
+  bub = (1.0 - smoothstep(0.07, 0.15, length(bo))) * step(0.5, bh) * liq;
+}
 float liveS = modeF > 1.5 ? 0.2 : 1.0;
 vec3 liqCol = vFill.yzw;
 vec3 shell = diffuseColor.rgb;
