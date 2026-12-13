@@ -159,7 +159,7 @@ export function gradientCapsule(radius: number, length: number, capSegments: num
  * cylinder cap edge, a fold sharper than the crease angle) stay sharp. Index, UVs and every other
  * attribute are kept as they are.
  */
-export function smoothNormals(g: BufferGeometry, creaseDeg = 60): BufferGeometry {
+export function smoothNormals(g: BufferGeometry, creaseDeg = 70): BufferGeometry {
   const pos = g.getAttribute('position');
   const n = pos.count;
   const idx = g.index;
@@ -371,4 +371,62 @@ function bakeAo(parts: BufferGeometry[], strength: number, ground: boolean): voi
       col.setXYZ(i, col.getX(i) * ao, col.getY(i) * ao, col.getZ(i) * ao);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// M13 organic shape factories (RENDER_AUDIT F13): grown silhouettes from lathe profiles instead of
+// squashed UV spheres (whose poles pinch and whose outline is a perfect ellipse). All go through
+// the tier tessellation and come back with welded smooth normals.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * A soft mound / cushion: flat underside, a rounded rolled edge and a gently domed top — the shape of
+ * moss carpets, pebble cells and tissue lumps. `rx`/`rz` stretch the footprint (the profile stays
+ * round in section, unlike a squashed sphere), `bump` adds a smooth organic lumpiness (in metres).
+ */
+export function mound(radius: number, height: number, opts: { rz?: number; edge?: number; bump?: number; freq?: number; seed?: number; segments?: number } = {}): BufferGeometry {
+  const e = Math.min(height * 0.85, radius * 0.45) * (opts.edge ?? 1);
+  const pts: Vector2[] = [new Vector2(0, -0.01), new Vector2(radius - e * 0.4, -0.01)];
+  // Rolled edge: a quarter ellipse from the floor up to the shoulder.
+  for (let i = 0; i <= 6; i++) {
+    const t = (i / 6) * (Math.PI / 2);
+    pts.push(new Vector2(radius - e + Math.cos(t) * e, Math.sin(t) * e * 0.9));
+  }
+  // Domed top from the shoulder to the crown.
+  const sx = radius - e, sy = e * 0.9;
+  for (let i = 1; i <= 6; i++) {
+    const t = i / 6;
+    pts.push(new Vector2(sx * (1 - t), sy + (height - sy) * Math.sin((t * Math.PI) / 2)));
+  }
+  const g = latheOf(pts, opts.segments ?? 32);
+  if (opts.rz !== undefined) g.scale(1, 1, opts.rz / radius);
+  if (opts.bump) wobble(g, opts.bump, opts.freq ?? 5, opts.seed ?? 0);
+  else smoothNormals(g);
+  return g;
+}
+
+/** A teardrop bulb (rounded bottom, softly pointed tip) standing on y = 0 — glowing sprout buds. */
+export function teardrop(r: number, length: number, segments = 16): BufferGeometry {
+  const pts: Vector2[] = [];
+  for (let i = 0; i <= 12; i++) {
+    // Cosine spacing: dense rings at both poles so the caps stay round (no pole crease).
+    const t = (1 - Math.cos((i / 12) * Math.PI)) / 2;
+    const y = t * length;
+    // Rounded at both ends (infinite slope at the poles), fuller below: no pointed pole seam.
+    const w = r * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.8)), 0.7) * (1 - 0.2 * t);
+    pts.push(new Vector2(Math.max(0, w), y));
+  }
+  return smoothNormals(latheOf(pts, segments));
+}
+
+/** A mushroom cap with a rolled rim and a gill-side underside (origin at the stem joint). */
+export function mushroomCap(r: number, h: number, segments = 20): BufferGeometry {
+  const pts: Vector2[] = [new Vector2(r * 0.18, -h * 0.05), new Vector2(r * 0.75, -h * 0.12), new Vector2(r * 0.97, -h * 0.05)];
+  for (let i = 0; i <= 8; i++) {
+    const t = i / 8;
+    const a = (t * Math.PI) / 2;
+    pts.push(new Vector2(r * Math.cos(a) * (1 - 0.06 * Math.sin(t * Math.PI)), h * Math.sin(a)));
+  }
+  pts[pts.length - 1]!.x = 0;
+  return smoothNormals(latheOf(pts, segments));
 }

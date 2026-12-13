@@ -291,3 +291,15 @@ scatter layer and the basin chamber frame (no ground term there); the machine co
 "darkens vertices near the floor and between parts". Cost: 0 at runtime (colours only); boot +≈ 0.1–0.2 s CPU per
 machine tier build (Node: all models Low 151 → 224 ms, High 243 → 435 ms). SSAO/GTAO was not added: on the Iris
 Xe the frame is GPU-bound and a depth-normal pass plus a full-res AO pass would cost more than the whole bloom chain.
+
+**Fix 10 — organic shapes instead of stretched primitives (F13).** Root cause: ground scatter was built from UV
+spheres squashed to 20–60 % height (pinched poles, perfect elliptical outlines, the moss carpet a 40×20 sphere).
+Fix: new factories in `GeometryKit` — `mound()` (lathe cushion: flat underside, rolled edge, domed top, footprint
+stretch that keeps a round section, smooth lumpiness), `teardrop()` (rounded at both poles, cosine-spaced rings),
+`mushroomCap()` (rolled rim, gill-side underside) — all tier-tessellated with welded normals; moss carpets + bumps,
+tuft bases, pebble cells, sprout buds and mushroom caps now use them. The smoothing crease angle moved 60° → 70° so
+6-sided Low/far LODs stay smooth. Evidence: `fix10-organic-scatter.jpg` (lumpy grown carpet with a rolled edge,
+teardrop buds); seam test still passes for every scatter layer incl. far buckets. Cost: moss near geometry
+3 848 → ≈ 2 600 tris per instance at High (the lathe needs no wasted pole rows); other layers ±10 %; 0 draws/programs.
+Not converted (remaining gap): non-uniformly scaled spheres inside some machine models (lobes, segments) — they are
+smaller on screen and share their silhouettes with the M12 art; converting them is per-model art work.
