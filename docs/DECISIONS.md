@@ -14,3 +14,7 @@ These override defaults where the spec is silent. The spec is `docs/SPEC.md` (se
 - Owner: "We can lower visuals later. Right now, make it perfect." For M10 the goal is matching `docs/reference/art-target.png` as closely as possible.
 - The draw-call/triangle budgets from M7/M9 are suspended for the **High** tier (default for M10 screenshots). Keep the quality tiers working so visuals can be lowered later: Low must still exist and stay reasonably cheap; Medium may grow.
 - Still required: no new shader compilation during play, no external assets at runtime, all gameplay/state readability preserved, no player health bar.
+
+## Update 2026-12-13 — push High further; global render audit (M13)
+- Owner: "Push it further if the numbers allow." Once real-GPU numbers exist, High may spend headroom on fidelity; Low/Medium must stay cheap for average laptops (30fps floor).
+- Owner requested a global rendering and geometry quality audit (M13): tessellation, smooth normals, AA across the whole post chain, native resolution/DPR, PBR material audit, emissive detail, less bloom + correct exposure/tone mapping, subtle AO and contact shadows, organic shapes instead of stretched primitives, LOD — all via shared factories/materials/rendering systems, investigated and validated per change. "Do not simply increase bloom or add more lighting."
