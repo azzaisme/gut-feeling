@@ -111,7 +111,7 @@ function wallGeometry(): BufferGeometry {
 
 function domeGeometry(): BufferGeometry {
   const R = NICHE.radius + 1.6;
-  const g = new SphereGeometry(R, 72, 18, 0, Math.PI * 2, 0, Math.PI / 2);
+  const g = new SphereGeometry(R, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
   g.scale(1, (NICHE.domeHeight - NICHE.wallHeight + 1) / R, 1);
   g.translate(0, NICHE.wallHeight - 0.6, 0);
   wobble(g, 0.5, 0.35);
@@ -136,7 +136,7 @@ function nicheFloorBlocked(): (x: number, z: number) => boolean {
 
 function tissueParts(): Part[] {
   const parts: Part[] = [];
-  const floor = new CircleGeometry(NICHE.radius + 1.2, 96, 0, Math.PI * 2);
+  const floor = new CircleGeometry(NICHE.radius + 1.2, 192, 0, Math.PI * 2);
   floor.rotateX(-Math.PI / 2);
   parts.push({ geometry: floor, color: '#d87484', color2: '#b45474' });
   parts.push({ geometry: wallGeometry(), color: '#e2737e', color2: '#b04868', glow: 0.35 });
@@ -151,11 +151,11 @@ function tissueParts(): Part[] {
   }
   // Outlet tunnel (seen from inside) and its back membrane.
   const g = NICHE.gate;
-  const tunnel = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1, 24, 4, true);
+  const tunnel = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, g.tunnelDepth + 1, 48, 4, true);
   tunnel.rotateZ(Math.PI / 2);
   parts.push({ geometry: flipFaces(tunnel), color: '#b2606a', color2: '#8a4357', glow: 0.5, position: [NICHE.radius + g.tunnelDepth / 2, g.center[1] - 0.4, 0] });
   // Food inlet orifice in the dome.
-  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 20, 64), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // M9: a shallow luminous stream round the wall band (merged into the tissue mesh).
   parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked(), 1.3, 0.045, true));
   parts.push(...poolParts('niche', 0, 0, NICHE.radius, nicheFloorBlocked(), 4));
@@ -234,15 +234,15 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   // Outlet ring landmark + sealed membrane.
   const g = NICHE.gate;
   const ringGeo = mergeParts([
-    { geometry: new TorusGeometry(g.ringRadius, 0.75, 14, 48), color: '#f0a08a', color2: '#d77f7c', glow: 1 },
-    ...Array.from({ length: 10 }, (_, i): Part => ({ geometry: new SphereGeometry(0.42, 10, 8), color: '#ffd2a0', glow: 1, position: [Math.cos(i * 0.628) * g.ringRadius, Math.sin(i * 0.628) * g.ringRadius, 0.55] })),
+    { geometry: new TorusGeometry(g.ringRadius, 0.75, 24, 96), color: '#f0a08a', color2: '#d77f7c', glow: 1 },
+    ...Array.from({ length: 10 }, (_, i): Part => ({ geometry: new SphereGeometry(0.42, 20, 16), color: '#ffd2a0', glow: 1, position: [Math.cos(i * 0.628) * g.ringRadius, Math.sin(i * 0.628) * g.ringRadius, 0.55] })),
   ]);
   const ringMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: new Color('#ff9a5a'), emissiveIntensity: 0.15 });
   const ring = new Mesh(ringGeo, ringMat);
   ring.position.set(NICHE.radius - 0.1, g.center[1], 0);
   ring.rotation.y = -Math.PI / 2;
   region.add(ring);
-  const memGeo = new CircleGeometry(g.ringRadius - 0.2, 40);
+  const memGeo = new CircleGeometry(g.ringRadius - 0.2, 80);
   const memMat = new MeshStandardMaterial({ color: '#7a3048', emissive: new Color('#c0506a'), emissiveIntensity: 0.25, roughness: 0.3, transparent: true, opacity: 0.82, side: DoubleSide, depthWrite: false });
   const membrane = new Mesh(memGeo, memMat);
   membrane.position.set(NICHE.radius - 0.15, g.center[1], 0);
@@ -252,7 +252,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
 
   // Gold inlet beam (vertex alpha fades at both ends) and meal fragments.
   const beamH = NICHE.domeHeight - 1;
-  const beamGeo = new CylinderGeometry(1.5, 2.6, beamH, 24, 6, true);
+  const beamGeo = new CylinderGeometry(1.5, 2.6, beamH, 48, 6, true);
   const bpos = beamGeo.getAttribute('position');
   const bcol = new Float32Array(bpos.count * 4);
   for (let i = 0; i < bpos.count; i++) {
@@ -291,7 +291,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   disposables.push(fragGeo, fragMat);
 
   // Villus fringe along the wall foot (instanced, swaying in the vertex shader, no collision).
-  const villusGeo = gradientCapsule(0.42, 1.2, 4, 8, '#e58a7a', '#8fe0c8');
+  const villusGeo = gradientCapsule(0.42, 1.2, 8, 16, '#e58a7a', '#8fe0c8');
   villusGeo.translate(0, -0.02, 0);
   // The fringe wilts in the damaged niche and stands up, denser, as it heals (spec §12.1).
   const fringeDroop = { value: 0.75 };

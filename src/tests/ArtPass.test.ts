@@ -77,17 +77,18 @@ describe('Glass machines and microbes (M9)', () => {
     for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
       const m = build();
       const tris = (m.body.getAttribute('position').count + (m.sac?.getAttribute('position').count ?? 0)) / 3;
-      // M11 (DECISIONS 2026-12-13, art fidelity first): the hero glass machines with filigree
-      // frames (fermenter, beacon, mucus gland) may reach 8,000; every other model stays < 5,000.
-      expect(tris, key).toBeLessThan(['fermenter', 'immuneBeacon', 'mucusGland'].includes(key) ? 8000 : 5000);
+      // M12 (owner: "increase the polygon count for everything"): tessellation roughly doubled;
+      // hero glass machines with filigree frames may reach 30,000, every other model < 20,000.
+      expect(tris, key).toBeLessThan(['fermenter', 'immuneBeacon', 'mucusGland'].includes(key) ? 30000 : 20000);
       total += tris;
     }
     // M8 total 49,718; M9 allowed ~15 %; M11 frames raise the ceiling to 72,000 (one instanced
     // draw per model either way — the cost is vertices, recorded in PERFORMANCE.md §15).
-    expect(total).toBeLessThan(72000);
+    // M12: doubled tessellation → ceiling 260,000 (M12 total ≈ 241 k).
+    expect(total).toBeLessThan(260000);
     // M10: microbes are drawn big (half as many per colony), so the blob is smooth but still
     // bounded; the face stays a shader.
-    expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(200);
+    expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(800);
   });
   it('glass shells get an aFill liquid attribute; bacteria use the face program', () => {
     const views = new MachineViews(new Scene(), uniforms());

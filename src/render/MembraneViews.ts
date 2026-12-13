@@ -150,7 +150,7 @@ export class MembraneViews {
     this.mesh.visible = false;
     scene.add(this.mesh);
 
-    const pg = new IcosahedronGeometry(0.085, 1);
+    const pg = new IcosahedronGeometry(0.085, 2);
     const pm = new MeshBasicMaterial({ color: '#ffffff' });
     this.packets = new InstancedMesh(pg, pm, MAX_PACKETS);
     this.packets.name = 'packets';
@@ -161,7 +161,7 @@ export class MembraneViews {
     scene.add(this.packets);
 
     this.pulseMat = new MeshBasicMaterial({ color: '#fff2c8', transparent: true, opacity: 0.9, depthWrite: false, blending: AdditiveBlending });
-    this.pulseMesh = new Mesh(new IcosahedronGeometry(0.28, 2), this.pulseMat);
+    this.pulseMesh = new Mesh(new IcosahedronGeometry(0.28, 3), this.pulseMat);
     this.pulseMesh.visible = false;
     scene.add(this.pulseMesh);
   }

@@ -73,13 +73,13 @@ export class ToolViews {
     this.preview.visible = false;
     this.preview.frustumCulled = false;
     this.ringMat = new MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, depthWrite: false, blending: AdditiveBlending });
-    this.ring = new Mesh(new TorusGeometry(0.34, 0.035, 8, 28), this.ringMat);
+    this.ring = new Mesh(new TorusGeometry(0.34, 0.035, 16, 56), this.ringMat);
     this.ring.visible = false;
     this.beaconMat = new MeshBasicMaterial({ color: '#ffd27a', transparent: true, opacity: 0.5, depthWrite: false, blending: AdditiveBlending });
-    this.beacon = new Mesh(new CylinderGeometry(0.06, 0.22, 3.2, 10, 1, true), this.beaconMat);
+    this.beacon = new Mesh(new CylinderGeometry(0.06, 0.22, 3.2, 20, 1, true), this.beaconMat);
     this.beacon.visible = false;
     this.targetMat = new MeshBasicMaterial({ color: INVALID, transparent: true, opacity: 0.7, depthWrite: false, blending: AdditiveBlending });
-    this.target = new Mesh(new TorusGeometry(1, 0.05, 6, 40), this.targetMat);
+    this.target = new Mesh(new TorusGeometry(1, 0.05, 12, 80), this.targetMat);
     this.target.rotation.x = Math.PI / 2;
     this.target.visible = false;
     scene.add(this.ghost, this.outline, this.preview, this.ring, this.beacon, this.target);
@@ -95,7 +95,7 @@ export class ToolViews {
     this.neural.visible = false;
     this.neural.renderOrder = 7;
     scene.add(this.neural);
-    const markGeo = new TorusGeometry(1, 0.05, 6, 32);
+    const markGeo = new TorusGeometry(1, 0.05, 12, 64);
     for (let i = 0; i < 8; i++) {
       const g = new Mesh(new BufferGeometry(), this.ghostPoolMat);
       g.visible = false;
@@ -230,7 +230,7 @@ export class ToolViews {
     if (key !== this.previewKey) {
       this.previewKey = key;
       this.preview.geometry.dispose();
-      this.preview.geometry = new TubeGeometry(membraneCurve(route), 20, 0.07, 6, false);
+      this.preview.geometry = new TubeGeometry(membraneCurve(route), 30, 0.07, 12, false);
     }
     this.previewMat.color.copy(valid ? VALID : INVALID);
     this.preview.visible = true;

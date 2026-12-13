@@ -165,6 +165,14 @@ export class PostFX {
   /** M11 tier set-up: High = quarter-res bloom + depth haze; Medium = cheap eighth-res bloom. */
   configure(level: 'low' | 'medium' | 'high'): void {
     this.div = level === 'high' ? 4 : 8;
+    // M12: multisampled scene target (MSAA ×4 High, ×2 Medium) — smooth silhouettes on the
+    // organic shapes. The depth texture is resolved from the multisampled depth by three.js.
+    // Changing the sample count reallocates the target (no program changes).
+    const samples = level === 'high' ? 4 : level === 'medium' ? 2 : 0;
+    if (this.sceneRT.samples !== samples) {
+      this.sceneRT.samples = samples;
+      this.sceneRT.dispose();
+    }
     this.dof = level === 'high';
     this.tierIntensity = level === 'high' ? 1 : 0.75;
   }
@@ -179,6 +187,15 @@ export class PostFX {
   render(renderer: WebGLRenderer, scene: Scene, camera: Camera): void {
     this.resize(renderer);
     const prev = renderer.getRenderTarget();
+    // M12 MSAA: three.js allocates the multisampled colour renderbuffer of an XR-flagged target as
+    // linear RGBA8 while the resolve texture is SRGB8_ALPHA8, and the resolve blit then fails. So
+    // allocate it un-flagged (both sRGB), then restore the flag the scene programs rely on.
+    if (this.sceneRT.samples > 0) {
+      const xr = this.sceneRT as unknown as { isXRRenderTarget: boolean };
+      xr.isXRRenderTarget = false;
+      renderer.initRenderTarget(this.sceneRT);
+      xr.isXRRenderTarget = true;
+    }
     renderer.setRenderTarget(this.sceneRT);
     renderer.render(scene, camera);
     this.bright.uniforms.tSrc!.value = this.sceneRT.texture;

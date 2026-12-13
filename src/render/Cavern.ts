@@ -222,12 +222,12 @@ export function cavernTissueParts(area: CavernArea, windows: readonly Window[]):
       const top = w.top * (1 - 0.25 * t);
       const shoulder = top - ww * 0.75;
       const tube = i === 0 ? 0.75 : 0.32 - i * 0.03;
-      const arch = new TorusGeometry(ww, tube, 8, 22, Math.PI);
+      const arch = new TorusGeometry(ww, tube, 16, 44, Math.PI);
       arch.scale(1, 0.75, 1);
       arch.translate(0, shoulder, d);
       parts.push({ geometry: placeLocal(wobble(arch, 0.08, 2.1, i), area, w, 1.2), color: i === 0 ? '#e66a78' : '#ff9a88', color2: '#c04a66', glow: i === 0 ? 0.25 : 0.55 });
       for (const side of [-1, 1]) {
-        const leg = new SphereGeometry(1, 8, 6);
+        const leg = new SphereGeometry(1, 16, 12);
         leg.scale(tube * 1.2, shoulder / 2 + 0.2, tube * 1.2);
         leg.translate(side * ww, shoulder / 2, d);
         parts.push({ geometry: placeLocal(leg, area, w, 1.2), color: i === 0 ? '#d85a70' : '#ff8a80', color2: '#a83a5a', glow: i === 0 ? 0.2 : 0.4 });
@@ -246,7 +246,7 @@ export function cavernTissueParts(area: CavernArea, windows: readonly Window[]):
     const rad = rng.range(1.1, 3.0);
     if (area.blocked(x, z) || area.blocked(x + rad * 0.7, z) || area.blocked(x - rad * 0.7, z) || area.blocked(x, z + rad * 0.7) || area.blocked(x, z - rad * 0.7)) continue;
     if (area.mouths.some((m) => angDiff(a, m.angle) < m.half + 0.1)) continue;
-    const g = new SphereGeometry(1, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2);
+    const g = new SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, Math.PI / 2);
     wobble(g, 0.1, 3.1, mounds);
     parts.push({ geometry: g, color: rng.next() < 0.5 ? '#f08a8a' : '#e46e86', color2: '#c4506e', glow: 0.18, position: [x, -0.05, z], scale: [rad, rng.range(0.45, 1.3), rad * rng.range(0.7, 1.1)], rotation: [0, rng.range(0, 6.28), 0] });
     mounds++;
@@ -265,7 +265,7 @@ export function cavernTissueParts(area: CavernArea, windows: readonly Window[]):
     }
     if (pts.length < 3) return;
     const curve = new CatmullRomCurve3(pts);
-    const tube = new TubeGeometry(curve, pts.length * 3, radius, 5, false);
+    const tube = new TubeGeometry(curve, pts.length * 3, radius, 10, false);
     tube.scale(1, 0.55, 1);
     tube.translate(0, 0.0, 0);
     parts.push({ geometry: tube, color: '#9a1426', color2: '#c42a3a', glow: 0.6 });
@@ -423,8 +423,8 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
   }
 
   const droop = { value: 0 };
-  const hiGeo = wobble(gradientCapsule(0.5, 2.0, 5, 12, '#ffffff', '#ffd2b0', 14), 0.035, 7);
-  const loGeo = gradientCapsule(0.5, 2.0, 3, 7, '#ffffff', '#ffd2b0');
+  const hiGeo = wobble(gradientCapsule(0.5, 2.0, 10, 24, '#ffffff', '#ffd2b0', 21), 0.035, 7);
+  const loGeo = gradientCapsule(0.5, 2.0, 6, 14, '#ffffff', '#ffd2b0');
   const mat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, mat, villi.length);
   const far = new InstancedMesh(loGeo, mat, villi.length);

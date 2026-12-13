@@ -372,7 +372,7 @@ export class MachineViews {
     this.disposables.push(this.microbeMat);
     this.bacteria = makeBatch(bact, this.microbeMat, MAX_BACTERIA, 'colony-bacteria');
     this.group.add(this.bacteria.mesh);
-    const fillGeo = mergeParts([{ geometry: new SphereGeometry(1, 16, 12), color: '#ffffff', glow: 0.5 }]);
+    const fillGeo = mergeParts([{ geometry: new SphereGeometry(1, 32, 24), color: '#ffffff', glow: 0.5 }]);
     this.fill = makeBatch(fillGeo, this.bodyMat, MAX_PER_MODEL, 'vacuole-fill');
     this.group.add(this.fill.mesh);
     const apGeo = apertureGeometry();

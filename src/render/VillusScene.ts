@@ -101,7 +101,7 @@ function capillaryArch(): Part[] {
   const a = VILLUS.arch;
   const parts: Part[] = [];
   const tube = (pts: [number, number, number][], r: number, glow: number): Part => ({
-    geometry: new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), 40, r, 8, false),
+    geometry: new TubeGeometry(new CatmullRomCurve3(pts.map((p) => new Vector3(...p))), 60, r, 16, false),
     color: '#ff9c8c',
     color2: '#d9606e',
     glow,
@@ -119,7 +119,7 @@ function capillaryArch(): Part[] {
     const t = (i + 0.5) / 9;
     const z = -half + t * a.span;
     const y = Math.sin(t * Math.PI) * a.height;
-    parts.push({ geometry: new SphereGeometry(0.42, 10, 8), color: '#ffe0b0', glow: 1, position: [a.x, y, z] });
+    parts.push({ geometry: new SphereGeometry(0.42, 20, 16), color: '#ffe0b0', glow: 1, position: [a.x, y, z] });
   }
   return parts;
 }
@@ -131,7 +131,7 @@ function tissueParts(): Part[] {
   const c = VILLUS.corridor;
   const g = VILLUS.gate;
   const parts: Part[] = [];
-  const floor = new CircleGeometry(R + 1.4, 96);
+  const floor = new CircleGeometry(R + 1.4, 192);
   floor.rotateX(-Math.PI / 2);
   parts.push({ geometry: floor, color: '#dc7a88', color2: '#b85a74', position: [cx, 0, cz] });
   const cfloor = new PlaneGeometry(c.x1 - c.x0 + 2, c.halfWidth * 2 + 1.6, 8, 2);
@@ -140,7 +140,7 @@ function tissueParts(): Part[] {
   const west = mouthHalfAngle(R, c.halfWidth);
   const east = mouthHalfAngle(R, g.tunnelHalfWidth);
   parts.push({ geometry: hallWall(cx, cz, R, VILLUS.wallHeight, [{ angle: Math.PI, half: west }, { angle: 0, half: east }]), color: '#e87a80', color2: '#b44a68', glow: 0.35 });
-  const dome = new SphereGeometry(R + 1.8, 72, 18, 0, Math.PI * 2, 0, Math.PI / 2);
+  const dome = new SphereGeometry(R + 1.8, 72, 36, 0, Math.PI * 2, 0, Math.PI / 2);
   dome.scale(1, (VILLUS.domeHeight - VILLUS.wallHeight + 1) / (R + 1.8), 1);
   dome.translate(cx, VILLUS.wallHeight - 0.6, cz);
   wobble(dome, 0.55, 0.3);
@@ -155,18 +155,18 @@ function tissueParts(): Part[] {
   }
   // Corridor tube from the niche outlet to the west mouth, and the short basin tease tunnel.
   const corridorLen = c.x1 - 29;
-  const tube = new CylinderGeometry(c.halfWidth + 0.6, c.halfWidth + 0.6, corridorLen, 24, 6, true);
+  const tube = new CylinderGeometry(c.halfWidth + 0.6, c.halfWidth + 0.6, corridorLen, 48, 6, true);
   tube.rotateZ(Math.PI / 2);
   wobble(tube, 0.18, 0.8);
   parts.push({ geometry: flipFaces(tube), color: '#b9656c', color2: '#8c4558', glow: 0.55, position: [29 + corridorLen / 2, 4.2, 0] });
   // East corridor: from the basin ring to the fermentation basin's west mouth (M3: no end cap).
   const eastLen = BASIN.corridor.x1 - (cx + R) + 1.5;
-  const eastTube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, eastLen, 24, 6, true);
+  const eastTube = new CylinderGeometry(g.tunnelHalfWidth + 0.6, g.tunnelHalfWidth + 0.6, eastLen, 48, 6, true);
   eastTube.rotateZ(Math.PI / 2);
   wobble(eastTube, 0.18, 0.8);
   parts.push({ geometry: flipFaces(eastTube), color: '#8a5a6e', color2: '#5d3a52', glow: 0.5, position: [cx + R + eastLen / 2 - 0.5, g.center[1] - 0.4, 0] });
   // Food inlet orifice in the dome above the villus collector site.
-  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [VILLUS.inlet[0], VILLUS.domeHeight - 0.9, VILLUS.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: new TorusGeometry(2.0, 0.55, 20, 64), color: '#f2b27c', glow: 0.8, position: [VILLUS.inlet[0], VILLUS.domeHeight - 0.9, VILLUS.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   parts.push(...capillaryArch());
   // M9: a shallow luminous stream winding round the wall band (merged into the tissue mesh).
   const blockedV = regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: 0, half: east + 0.15 }]);
@@ -265,15 +265,15 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   // Basin gate ring (landmark, sightline from the arrival mouth) and its sealed membrane.
   const g = VILLUS.gate;
   const ringGeo = mergeParts([
-    { geometry: new TorusGeometry(g.ringRadius, 0.8, 14, 48), color: '#9fd8c8', color2: '#7ab8a8', glow: 1 },
-    ...Array.from({ length: 12 }, (_, i): Part => ({ geometry: new SphereGeometry(0.4, 10, 8), color: '#d8fff0', glow: 1, position: [Math.cos(i * 0.5236) * g.ringRadius, Math.sin(i * 0.5236) * g.ringRadius, 0.6] })),
+    { geometry: new TorusGeometry(g.ringRadius, 0.8, 24, 96), color: '#9fd8c8', color2: '#7ab8a8', glow: 1 },
+    ...Array.from({ length: 12 }, (_, i): Part => ({ geometry: new SphereGeometry(0.4, 20, 16), color: '#d8fff0', glow: 1, position: [Math.cos(i * 0.5236) * g.ringRadius, Math.sin(i * 0.5236) * g.ringRadius, 0.6] })),
   ]);
   const ringMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.45, emissive: new Color('#7affd8'), emissiveIntensity: 0.12 });
   const ring = new Mesh(ringGeo, ringMat);
   ring.position.set(cx + R - 0.1, g.center[1], 0);
   ring.rotation.y = -Math.PI / 2;
   group.add(ring);
-  const memGeo = new CircleGeometry(g.ringRadius - 0.2, 40);
+  const memGeo = new CircleGeometry(g.ringRadius - 0.2, 80);
   const memMat = new MeshStandardMaterial({ color: '#4a3060', emissive: new Color('#7a50a0'), emissiveIntensity: 0.25, roughness: 0.3, transparent: true, opacity: 0.82, side: DoubleSide, depthWrite: false });
   const membrane = new Mesh(memGeo, memMat);
   membrane.position.set(cx + R - 0.15, g.center[1], 0);
@@ -284,7 +284,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   // Layered light shafts + the villus inlet beam: one additive draw (same program as the niche beam).
   const shaftParts: BufferGeometry[] = [];
   const cone = (x: number, z: number, top: number, bottom: number, h: number, alpha: number, tint: [number, number, number]) => {
-    const geo = new CylinderGeometry(top, bottom, h, 20, 6, true);
+    const geo = new CylinderGeometry(top, bottom, h, 40, 6, true);
     const p = geo.getAttribute('position');
     const col = new Float32Array(p.count * 4);
     for (let i = 0; i < p.count; i++) {
@@ -356,8 +356,8 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     positions.push(new Vector3(x, h * 0.5, z));
     colors.push(new Color().setHSL(rng.next() < 0.5 ? 0.02 + rng.range(0, 0.04) : 0.5 + rng.range(-0.04, 0.04), rng.range(0.35, 0.55), rng.range(0.72, 0.92)));
   }
-  const hiGeo = gradientCapsule(0.55, 2.0, 5, 12, '#f08080', '#86f0d0');
-  const loGeo = gradientCapsule(0.55, 2.0, 2, 7, '#f08080', '#86f0d0');
+  const hiGeo = gradientCapsule(0.55, 2.0, 10, 24, '#f08080', '#86f0d0');
+  const loGeo = gradientCapsule(0.55, 2.0, 4, 14, '#f08080', '#86f0d0');
   const forestMat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, forestMat, matrices.length);
   const far = new InstancedMesh(loGeo, forestMat, matrices.length);

@@ -47,39 +47,39 @@ const MAX_PULSES = 24;
 const MAX_HALOS = 64;
 
 function opportunist(): BufferGeometry {
-  const parts: Part[] = [{ geometry: wobble(new IcosahedronGeometry(0.62, 2), 0.14, 5), color: '#4a1f3a', color2: '#2e1426', glow: 0.12 }];
+  const parts: Part[] = [{ geometry: wobble(new IcosahedronGeometry(0.62, 3), 0.14, 5), color: '#4a1f3a', color2: '#2e1426', glow: 0.12 }];
   for (let i = 0; i < 12; i++) {
     const a = i * 2.399;
     const y = 0.15 + (i % 3) * 0.14;
-    parts.push({ geometry: new ConeGeometry(0.07, 0.6, 5), color: '#e07a2a', glow: 0.85, position: [Math.cos(a) * 0.52, y, Math.sin(a) * 0.52], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
+    parts.push({ geometry: new ConeGeometry(0.07, 0.6, 10), color: '#e07a2a', glow: 0.85, position: [Math.cos(a) * 0.52, y, Math.sin(a) * 0.52], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
   }
   return mergeParts(parts);
 }
 
 function filament(): BufferGeometry {
-  const parts: Part[] = [{ geometry: wobble(new SphereGeometry(0.45, 14, 10), 0.1, 4), color: '#552244', color2: '#341530', glow: 0.1, scale: [1, 0.55, 1] }];
+  const parts: Part[] = [{ geometry: wobble(new SphereGeometry(0.45, 28, 20), 0.1, 4), color: '#552244', color2: '#341530', glow: 0.1, scale: [1, 0.55, 1] }];
   for (let i = 0; i < 11; i++) {
     const a = i * 0.571 + (i % 2) * 0.3;
     const len = 0.9 + (i % 4) * 0.25;
     const tilt = 0.45 + (i % 3) * 0.18;
-    parts.push({ geometry: new CapsuleGeometry(0.045, len, 2, 5), color: '#7a2a5a', glow: 0.25, position: [Math.cos(a) * 0.35, 0.25 + len * 0.35, Math.sin(a) * 0.35], rotation: [Math.sin(a) * tilt, 0, -Math.cos(a) * tilt] });
-    parts.push({ geometry: new SphereGeometry(0.08, 6, 4), color: '#ff8a3a', glow: 1, position: [Math.cos(a) * (0.35 + Math.sin(tilt) * len * 0.9), 0.25 + len * 0.82, Math.sin(a) * (0.35 + Math.sin(tilt) * len * 0.9)] });
+    parts.push({ geometry: new CapsuleGeometry(0.045, len, 4, 10), color: '#7a2a5a', glow: 0.25, position: [Math.cos(a) * 0.35, 0.25 + len * 0.35, Math.sin(a) * 0.35], rotation: [Math.sin(a) * tilt, 0, -Math.cos(a) * tilt] });
+    parts.push({ geometry: new SphereGeometry(0.08, 12, 8), color: '#ff8a3a', glow: 1, position: [Math.cos(a) * (0.35 + Math.sin(tilt) * len * 0.9), 0.25 + len * 0.82, Math.sin(a) * (0.35 + Math.sin(tilt) * len * 0.9)] });
   }
   return mergeParts(parts);
 }
 
 function biofilm(): BufferGeometry {
-  const mat = new CircleGeometry(1.1, 18);
+  const mat = new CircleGeometry(1.1, 36);
   mat.rotateX(-Math.PI / 2);
   const parts: Part[] = [
-    { geometry: wobble(new SphereGeometry(1.0, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0.16, 3), color: '#3e1a34', color2: '#5a3020', glow: 0.08, scale: [1.2, 0.28, 1] },
+    { geometry: wobble(new SphereGeometry(1.0, 36, 16, 0, Math.PI * 2, 0, Math.PI / 2), 0.16, 3), color: '#3e1a34', color2: '#5a3020', glow: 0.08, scale: [1.2, 0.28, 1] },
     { geometry: mat, color: '#2e1426', position: [0, 0.02, 0], scale: [1.25, 1, 1.05] },
   ];
   for (let i = 0; i < 9; i++) {
     const a = i * 0.7 + 0.2;
     const r = 0.25 + (i % 3) * 0.28;
-    parts.push({ geometry: wobble(new SphereGeometry(0.16, 8, 6), 0.05, 6, i), color: '#6a3a2a', glow: 0.2, position: [Math.cos(a) * r, 0.22, Math.sin(a) * r * 0.85] });
-    parts.push({ geometry: new ConeGeometry(0.05, 0.32, 4), color: '#ffa04a', glow: 0.9, position: [Math.cos(a) * r, 0.42, Math.sin(a) * r * 0.85] });
+    parts.push({ geometry: wobble(new SphereGeometry(0.16, 16, 12), 0.05, 6, i), color: '#6a3a2a', glow: 0.2, position: [Math.cos(a) * r, 0.22, Math.sin(a) * r * 0.85] });
+    parts.push({ geometry: new ConeGeometry(0.05, 0.32, 8), color: '#ffa04a', glow: 0.9, position: [Math.cos(a) * r, 0.42, Math.sin(a) * r * 0.85] });
   }
   return mergeParts(parts);
 }
@@ -128,7 +128,7 @@ function softRing(inner: number): BufferGeometry {
 }
 
 function filmDisc(): BufferGeometry {
-  const g = new CircleGeometry(1, 40, 0, Math.PI * 2);
+  const g = new CircleGeometry(1, 80, 0, Math.PI * 2);
   g.rotateX(-Math.PI / 2);
   const p = g.getAttribute('position');
   const col = new Float32Array(p.count * 3);
@@ -145,7 +145,7 @@ function filmDisc(): BufferGeometry {
 
 /** White blood cell (M9): a fluffy ivory puffball; the friendly face is drawn by the microbe shader. */
 function cellGeometry(): BufferGeometry {
-  const parts: Part[] = [{ geometry: wobble(new IcosahedronGeometry(0.3, 2), 0.035, 6), color: '#fffaf4', color2: '#f4ece6', glow: 0.3 }];
+  const parts: Part[] = [{ geometry: wobble(new IcosahedronGeometry(0.3, 3), 0.035, 6), color: '#fffaf4', color2: '#f4ece6', glow: 0.3 }];
   // Soft fluffy tufts all round (squishy, friendly — not weapons).
   for (let i = 0; i < 14; i++) {
     const y = 1 - ((i + 0.5) / 14) * 2;
@@ -161,7 +161,7 @@ function cellGeometry(): BufferGeometry {
     const dir = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
     const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir);
     const e = new Euler().setFromQuaternion(q);
-    parts.push({ geometry: new ConeGeometry(0.035, 0.16, 5), color: '#ffffff', color2: '#fff4fa', glow: 0.5, position: [dir.x * 0.36, dir.y * 0.36, dir.z * 0.36], rotation: [e.x, e.y, e.z] });
+    parts.push({ geometry: new ConeGeometry(0.035, 0.16, 10), color: '#ffffff', color2: '#fff4fa', glow: 0.5, position: [dir.x * 0.36, dir.y * 0.36, dir.z * 0.36], rotation: [e.x, e.y, e.z] });
   }
   return mergeParts(parts);
 }
@@ -246,7 +246,7 @@ export class PathogenViews {
     };
     this.halos = mk(hatchRing(), ringMat, MAX_PATCHES, 'pathogen-halos');
     const coatMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.15, transparent: true, opacity: 0.38, depthWrite: false, emissive: new Color('#ffffff'), emissiveIntensity: 0.15 });
-    this.coats = mk(mergeParts([{ geometry: new SphereGeometry(1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f4f0ff', glow: 0.4 }]), coatMat, MAX_PATCHES, 'mucus-coats');
+    this.coats = mk(mergeParts([{ geometry: new SphereGeometry(1, 36, 20, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f4f0ff', glow: 0.4 }]), coatMat, MAX_PATCHES, 'mucus-coats');
     const filmMat = new MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 });
     this.films = mk(filmDisc(), filmMat, 8, 'mucus-films');
     this.defence = mk(softRing(0.9), ringMat, MAX_HALOS, 'defence-halos');
