@@ -71,7 +71,7 @@ composition as M9's) and `m10-hero-vs-reference.jpg`.
 |---|---|
 | `npm run typecheck` | exit 0 |
 | `npm test` | **22 files, 301 tests passed** (M9 297 + `Cavern.test.ts` 4: alcoves avoid mouths, floor villi off paths/pads/mouths, tier scaling + draw count, window cut never removes floor; `ArtPass` microbe triangle cap 60 → 200, glass key v2) |
-| `npm run test:e2e` | @@E2E10@@ |
+| `npm run test:e2e` | **36 passed** (16.8 min) on the final e2e build (and 36 passed, 18.1 min, on an earlier M10 build); no behaviour assertion changed; `m8-memory` geo 94 / tex 7 / prog 38 flat over 10 cycles, heap 67.0 → 67.8 MB |
 | `npm run build` | JS **1,194.26 kB (340.68 kB gzip)** (+22 kB over M9), CSS 21.94 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
 | `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **335.7 KiB** (1,188.3 KiB extracted), check ok |
 | `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings**; notices only (`.gitkeep` excluded, browser compatibility needs a hosted playtest, optional account integration, skills installed into `~/.claude/skills` as a CLI side effect) |
