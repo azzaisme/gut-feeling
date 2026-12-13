@@ -105,12 +105,13 @@ const _fwd = new Vector3();
 const _q = new Quaternion();
 const _lookTarget = new Vector3(0, 1.2, -5);
 // M9 palette: warm rose/amber haze instead of near-black fog (soft depth gradient, art target).
-const FOG_NICHE = new Color('#64243c');
-const FOG_VILLUS = new Color('#5e2846');
-const FOG_BASIN = new Color('#4a2242');
-const FOG_DISTAL = new Color('#542442');
+// M10: bright peach/rose haze — distant arches and the vault glow instead of sinking into plum.
+const FOG_NICHE = new Color('#a04c60');
+const FOG_VILLUS = new Color('#a85462');
+const FOG_BASIN = new Color('#b0605e');
+const FOG_DISTAL = new Color('#a04e68');
 /** Tone-mapping exposure per region (spec §12.3 "exposure tuned per region without abrupt jumps"). */
-const EXPOSURE = { niche: 1.0, villus: 1.03, basin: 1.1, distal: 1.06 };
+const EXPOSURE = { niche: 0.92, villus: 0.95, basin: 0.98, distal: 0.95 };
 const _fogTarget = new Color();
 /** Region portals: the corridors are the only openings between regions (spec §15.4 culling). */
 const PORTAL_NV = new Sphere(new Vector3(VILLUS.boundaryX, 3.2, 0), 5.5);
@@ -1625,7 +1626,7 @@ export class GameApp {
     _fogTarget.copy(FOG_NICHE).lerp(FOG_VILLUS, k).lerp(FOG_BASIN, kb).lerp(FOG_DISTAL, kd);
     fog.color.lerp(_fogTarget, Math.min(1, dt * 2 + (dt === 0 ? 1 : 0)));
     const bg = world.scene.background;
-    if (bg instanceof Color) bg.copy(fog.color).multiplyScalar(0.72);
+    if (bg instanceof Color) bg.copy(fog.color);
     // Exposure eases with the same region weights (never during the ending tour, which owns it).
     const r = this.renderer?.renderer;
     if (r && !this.ending) {

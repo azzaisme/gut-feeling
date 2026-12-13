@@ -21,12 +21,14 @@ import {
   Color,
   ConeGeometry,
   DoubleSide,
+  Euler,
   IcosahedronGeometry,
   InstancedBufferAttribute,
   InstancedMesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
   Object3D,
+  Quaternion,
   RingGeometry,
   SphereGeometry,
   Vector3,
@@ -150,6 +152,16 @@ function cellGeometry(): BufferGeometry {
     const r = Math.sqrt(1 - y * y);
     const a = i * 2.399;
     parts.push({ geometry: new IcosahedronGeometry(0.1 + (i % 3) * 0.015, 0), color: '#ffffff', color2: '#f6f0ff', glow: 0.35, position: [Math.cos(a) * r * 0.3, y * 0.3, Math.sin(a) * r * 0.3] });
+  }
+  // M10: a halo of soft little spikes (the art target's fluffy puffball immune cells).
+  for (let i = 0; i < 30; i++) {
+    const y = 1 - ((i + 0.5) / 30) * 2;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.399 + 0.4;
+    const dir = new Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
+    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), dir);
+    const e = new Euler().setFromQuaternion(q);
+    parts.push({ geometry: new ConeGeometry(0.035, 0.16, 5), color: '#ffffff', color2: '#fff4fa', glow: 0.5, position: [dir.x * 0.36, dir.y * 0.36, dir.z * 0.36], rotation: [e.x, e.y, e.z] });
   }
   return mergeParts(parts);
 }
@@ -424,7 +436,8 @@ export class PathogenViews {
         _o.position.copy(_v);
         _o.rotation.set(0, seconds * 0.7 + k, 0);
         const squish = reducedMotion ? 1 : 1 + 0.12 * Math.sin(seconds * 5 + k * 1.7);
-        _o.scale.set(sc * squish, (sc / squish) * 0.9, sc * squish);
+        _o.scale.set(sc * squish * 1.4, (sc / squish) * 0.9 * 1.4, sc * squish * 1.4);
+        _o.position.y += 0.14;
         _o.updateMatrix();
         this.cells.setMatrixAt(cells, _o.matrix);
         this.cells.setColorAt(cells, _c.setRGB(1, 1, 1));

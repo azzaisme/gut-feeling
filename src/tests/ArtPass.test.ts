@@ -82,8 +82,9 @@ describe('Glass machines and microbes (M9)', () => {
     }
     // M8 total 49,718; the art pass may add at most ~15 %.
     expect(total).toBeLessThan(57500);
-    // Bacteria stay at the M8 triangle count (hundreds are drawn): the face is a shader.
-    expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(60);
+    // M10: microbes are drawn big (half as many per colony), so the blob is smooth but still
+    // bounded; the face stays a shader.
+    expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(200);
   });
   it('glass shells get an aFill liquid attribute; bacteria use the face program', () => {
     const views = new MachineViews(new Scene(), uniforms());
@@ -97,7 +98,7 @@ describe('Glass machines and microbes (M9)', () => {
   it('uses three fixed program keys (body, glass, microbe) shared by every instance', () => {
     const u = uniforms();
     expect(machineBodyMaterial(u).customProgramCacheKey()).toBe('machine-body-v3');
-    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v1');
+    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v2');
     expect(microbeMaterial(u, 0.1).customProgramCacheKey()).toBe(microbeMaterial(u, 0.34).customProgramCacheKey());
   });
 });

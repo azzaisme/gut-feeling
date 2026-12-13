@@ -104,8 +104,8 @@ const STATUS_TINT: Record<string, Color> = {
   waiting: new Color(0.78, 0.8, 0.9),
   blocked: new Color(1, 0.72, 0.66),
   reserved: new Color(0.9, 0.95, 1),
-  dormant: new Color(0.55, 0.52, 0.55),
-  damaged: new Color(0.7, 0.55, 0.5),
+  dormant: new Color(0.62, 0.6, 0.68),
+  damaged: new Color(0.84, 0.66, 0.62),
   building: new Color(0.85, 1, 0.85),
 };
 
@@ -229,6 +229,28 @@ const GUILD_LOOK: Readonly<Record<string, { tint: Color; scale: [number, number,
 };
 
 const BEACON_COOL = new Color('#ffcf8a');
+
+/**
+ * M10 hero presence: decorative visual scale per model (x/z, y). Footprints, ports, collision and
+ * interaction bounds are unchanged — only the drawn organism is bigger, so hero machines read big
+ * and luminous like the art target. Overlays that sit on a model (vault reserve band, beacon lobes,
+ * vent aperture) use the same scale.
+ */
+export const VISUAL_SCALE: Readonly<Record<string, readonly [number, number]>> = {
+  fermenter: [1.32, 1.6],
+  immuneBeacon: [1.25, 1.5],
+  vacuole: [1.18, 1.3],
+  reserveVault: [1.12, 1.25],
+  mucusGland: [1.3, 1.45],
+  enzymeGland: [1.2, 1.35],
+  digester: [1.1, 1.3],
+  defensiveColony: [1.15, 1.35],
+  gasVent: [1.12, 1.35],
+  collector: [1.12, 1.2],
+  waterRecycler: [1.12, 1.25],
+  nutrientMixer: [1.1, 1.2],
+};
+const NO_SCALE: readonly [number, number] = [1, 1];
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -367,7 +389,7 @@ export class MachineViews {
     const disc = softDisc();
     const shadowGeo = new PlaneGeometry(1, 1);
     shadowGeo.rotateX(-Math.PI / 2);
-    const shadowMat = new MeshBasicMaterial({ color: '#1a0508', alphaMap: disc, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+    const shadowMat = new MeshBasicMaterial({ color: '#3a0a16', alphaMap: disc, transparent: true, opacity: 0.32, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -0.5, polygonOffsetUnits: -2 });
     this.shadows = new InstancedMesh(shadowGeo, shadowMat, MAX_PER_MODEL * 4);
     this.shadows.count = 0;
     this.shadows.frustumCulled = false;
@@ -469,9 +491,10 @@ export class MachineViews {
       const activity = m.maturation < 1 ? 0.3 : Math.max(0, Math.min(1, m.activity));
       _q.setFromAxisAngle(_up, m.yaw);
       _p.set(m.position[0], m.position[1], m.position[2]);
-      _m.compose(_p, _q, _s.set(1, 1, 1));
+      const vs = VISUAL_SCALE[key] ?? NO_SCALE;
+      _m.compose(_p, _q, _s.set(vs[0], vs[1], vs[0]));
       const tint = STATUS_TINT[m.status.code] ?? STATUS_TINT.working!;
-      const awakeTint = !m.awake && !m.fixed ? 0.7 : 1;
+      const awakeTint = !m.awake && !m.fixed ? 0.84 : 1;
       _c.copy(tint).multiplyScalar(awakeTint);
       for (const b of [batch, this.sac.get(key)]) {
         if (!b) continue;
@@ -515,7 +538,7 @@ export class MachineViews {
       // Status icon.
       const icon = m.fixed ? 0 : iconIndex(m);
       if (icon > 0 && icons < this.icons.instanceMatrix.count) {
-        _m.compose(_p.set(m.position[0], m.position[1] + def.height + 0.55, m.position[2]), _q.identity(), _s.set(1, 1, 1));
+        _m.compose(_p.set(m.position[0], m.position[1] + def.height * vs[1] + 0.55, m.position[2]), _q.identity(), _s.set(1, 1, 1));
         this.icons.setMatrixAt(icons, _m);
         this.iconAttr.setX(icons, icon);
         icons++;
@@ -524,7 +547,7 @@ export class MachineViews {
       if (m.colony && m.maturation > 0) {
         const c = m.colony;
         const perColony = Math.round(BACTERIA_PER_COLONY * this.bacteriaScale);
-        const n = Math.min(perColony, Math.round(3 + (c.population / 100) * (perColony - 3)));
+        const n = Math.min(Math.ceil(perColony * 0.5), Math.round(3 + (c.population / 100) * (perColony * 0.5 - 3)));
         const vit = c.vitality / 100;
         // Distinct guild silhouettes and hues (spec §6.3, §12.2); vitality shifts them toward
         // healthy mint / recovering amber, dormant colonies go grey (plus sleeping faces).
@@ -533,9 +556,10 @@ export class MachineViews {
         for (let k = 0; k < n && bacteria < MAX_BACTERIA; k++) {
           const a = hash(`${m.id}:${k}`) * 6.283;
           const rr = 0.25 + hash(`${m.id}:r${k}`) * 0.85;
-          const tilt = (hash(`${m.id}:t${k}`) - 0.5) * 1.4;
-          const sc = (0.8 + hash(`${m.id}:s${k}`) * 0.7) * (0.6 + 0.4 * m.maturation) * (0.75 + vit * 0.5);
-          _p.set(m.position[0] + Math.cos(a) * rr, m.position[1] + 0.3 + (k % 3) * 0.12, m.position[2] + Math.sin(a) * rr);
+          const tilt = (hash(`${m.id}:t${k}`) - 0.5) * 0.6;
+          // M10: big, chubby, prominent microbes (the art target's teal/mint blobs with faces).
+          const sc = 2.05 * (0.8 + hash(`${m.id}:s${k}`) * 0.6) * (0.6 + 0.4 * m.maturation) * (0.75 + vit * 0.5);
+          _p.set(m.position[0] + Math.cos(a) * rr * 1.1, m.position[1] + 0.42 + (k % 3) * 0.2, m.position[2] + Math.sin(a) * rr * 1.1);
           _q.setFromAxisAngle(_dir.set(Math.sin(a), 0, -Math.cos(a)), tilt);
           _m.compose(_p, _q, _s.set(sc * guild.scale[0], sc * guild.scale[1], sc * guild.scale[2]));
           this.bacteria.mesh.setMatrixAt(bacteria, _m);
@@ -552,7 +576,7 @@ export class MachineViews {
         const cap = (def.pools[0]?.capacity ?? 100) * (m.capScale ?? 1);
         if (m.settings.reserve > 0) {
           const rf = Math.min(1, m.settings.reserve / cap);
-          _m.compose(_p.set(m.position[0], m.position[1] + 0.35 + 1.9 * rf, m.position[2]), _q.identity(), _s.set(1.36, 0.025, 1.36));
+          _m.compose(_p.set(m.position[0], m.position[1] + (0.35 + 1.9 * rf) * vs[1], m.position[2]), _q.identity(), _s.set(1.36 * vs[0], 0.025, 1.36 * vs[0]));
           this.fill.mesh.setMatrixAt(fills, _m);
           this.fill.mesh.setColorAt(fills, _c.set('#fff4e0'));
           this.fill.anim.setXYZW(fills, phase, 1, m.maturation, 0);
@@ -601,8 +625,8 @@ export class MachineViews {
         for (let k = 0; k < 3 && fills < MAX_PER_MODEL; k++) {
           const seg = Math.max(0, Math.min(1, (m.beacon.charge - k * 33.34) / 33.33));
           // Stacked inside the glass envelope and lattice cage, bottom → top (M9).
-          _p.set(m.position[0], m.position[1] + 1.3 + k * 0.72, m.position[2]);
-          const sc = (0.2 + 0.18 * seg) * Math.max(0.3, m.maturation);
+          _p.set(m.position[0], m.position[1] + (1.3 + k * 0.72) * vs[1], m.position[2]);
+          const sc = (0.2 + 0.18 * seg) * Math.max(0.3, m.maturation) * vs[0];
           _m.compose(_p, _q.identity(), _s.set(sc * 1.25, sc * 1.05, sc * 1.25));
           this.fill.mesh.setMatrixAt(fills, _m);
           this.fill.mesh.setColorAt(fills, _c.set('#4a3a5a').lerp(m.beacon.cooldown > 0 ? BEACON_COOL : BEACON_LOBES[k]!, seg));
@@ -614,12 +638,12 @@ export class MachineViews {
       // a closed valve or sealed vent pinches shut; an open valve dilates with its rate cap.
       if ((def.valve || def.sealable) && apertures < MAX_PER_MODEL && m.maturation > 0) {
         const open = def.valve ? (m.passing ? 0.35 + 0.65 * Math.min(1, effectiveValve(m).rateCap / def.valve.maxRate) : 0.12) : m.settings.open ? 1 : 0.15;
-        const y = def.valve ? 0.5 : 2.45;
+        const y = def.valve ? 0.5 : 2.45 * vs[1];
         _q.setFromAxisAngle(_up, m.yaw);
         const tilt = def.valve ? _dir.set(1, 0, 0) : null;
         if (tilt) _q.multiply(_qTilt.setFromAxisAngle(tilt, 0));
         else _q.multiply(_qTilt.setFromAxisAngle(_dir.set(1, 0, 0), Math.PI / 2));
-        _m.compose(_p.set(m.position[0], m.position[1] + y, m.position[2]), _q, _s.set(open * (def.valve ? 1 : 1.8), open * (def.valve ? 1 : 1.8), 1));
+        _m.compose(_p.set(m.position[0], m.position[1] + y, m.position[2]), _q, _s.set(open * (def.valve ? 1 : 1.8 * vs[0]), open * (def.valve ? 1 : 1.8 * vs[0]), 1));
         this.aperture.mesh.setMatrixAt(apertures, _m);
         this.aperture.mesh.setColorAt(apertures, _c.set(def.valve ? (m.passing ? '#ffd27a' : '#ff6a5a') : m.settings.open ? '#c9f5ea' : '#ff6a5a'));
         this.aperture.anim.setXYZW(apertures, phase, m.activity, m.maturation, 0);

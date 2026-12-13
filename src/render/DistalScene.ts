@@ -18,6 +18,8 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  CatmullRomCurve3,
+  TubeGeometry,
   CircleGeometry,
   Color,
   ConeGeometry,
@@ -49,10 +51,11 @@ import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
 import { distalNorthMouthZ, mouthHalfAngle } from '../world/WorldLayout';
 import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from './GeometryKit';
-import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
+import { machineBodyMaterial, machineSacMaterial, tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
 import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildCavern, cavernTissue, cavernWindows, glassLandmark, type CavernArea } from './Cavern';
 
 const MAX_FLORA = 140;
 const PULSE_BEADS = 7;
@@ -92,6 +95,74 @@ function hallWall(cx: number, cz: number, R: number, H: number, gaps: readonly {
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.computeVertexNormals();
   return g;
+}
+
+const ARCH_DAMAGED = new Color('#7a5a6a');
+const ARCH_HEALED = new Color('#8cf03c');
+const _archLiq = new Color();
+
+/**
+ * The healing arch as a hero landmark (M10, art target bottom): a fat translucent glass tube glowing
+ * lime from within (the machines' glass program, instanced ×1) wrapped in a pearly organic cell
+ * lattice (the machines' body program, instanced ×1). Damaged: dull mauve; healed: lush lime glow.
+ */
+function buildArch(uniforms: SharedUniforms) {
+  const a = DISTAL.arch;
+  const pts: Vector3[] = [];
+  for (let i = 0; i <= 40; i++) {
+    const t = 0.035 + (i / 40) * 0.93;
+    const p = archPoint(t, new Vector3());
+    pts.push(p.sub(new Vector3(a.center[0], 0, a.center[2])));
+  }
+  const curve = new CatmullRomCurve3(pts);
+  const R0 = 2.0;
+  const ZS = 1.45;
+  const tubeGeo = new TubeGeometry(curve, 96, R0, 18, false);
+  tubeGeo.scale(1, 1, ZS);
+  tubeGeo.setAttribute('color', new BufferAttribute(new Float32Array(tubeGeo.getAttribute('position').count * 3).fill(1), 3));
+  const lattice: Part[] = [];
+  const frames = curve.computeFrenetFrames(60, false);
+  // Longitudinal ribs around the tube.
+  for (let k = 0; k < 7; k++) {
+    const th = (k / 7) * Math.PI * 2;
+    const rp: Vector3[] = [];
+    for (let i = 0; i <= 60; i++) {
+      const p = curve.getPointAt(i / 60);
+      const n = frames.normals[i]!;
+      const b = frames.binormals[i]!;
+      const wob = 1 + 0.06 * Math.sin(i * 0.9 + k * 2.1);
+      rp.push(p.clone().addScaledVector(n, Math.cos(th + Math.sin(i * 0.35 + k) * 0.18) * R0 * 1.03 * wob).addScaledVector(b, Math.sin(th + Math.sin(i * 0.35 + k) * 0.18) * R0 * 1.03 * wob));
+    }
+    const g = new TubeGeometry(new CatmullRomCurve3(rp), 120, 0.11, 5, false);
+    lattice.push({ geometry: g, color: '#ffe2c8', color2: '#f0b898', glow: 0.35 });
+  }
+  // Cross rings (cells between them), slightly irregular.
+  for (let i = 1; i < 30; i++) {
+    const u = i / 30;
+    const fi = Math.round(u * 60);
+    const p = curve.getPointAt(u);
+    const n = frames.normals[fi]!;
+    const b = frames.binormals[fi]!;
+    const rp: Vector3[] = [];
+    for (let k = 0; k < 16; k++) {
+      const th = (k / 16) * Math.PI * 2;
+      const j = 1 + 0.05 * Math.sin(k * 1.7 + i);
+      rp.push(p.clone().addScaledVector(n, Math.cos(th) * R0 * 1.04 * j).addScaledVector(b, Math.sin(th) * R0 * 1.04 * j).add(new Vector3(0, 0, 0)));
+    }
+    const g = new TubeGeometry(new CatmullRomCurve3(rp, true), 32, 0.085 + (i % 3) * 0.02, 5, true);
+    lattice.push({ geometry: g, color: '#ffd8c0', color2: '#e8a890', glow: 0.3 });
+  }
+  const latticeGeo = mergeParts(lattice);
+  latticeGeo.scale(1, 1, ZS);
+  const centre = new Vector3(a.center[0], 0, a.center[2]);
+  const tubeMat = machineSacMaterial(uniforms);
+  const latticeMat = machineBodyMaterial(uniforms);
+  return {
+    tube: glassLandmark(tubeGeo, tubeMat, 'distal-arch-glass', centre, 0.5),
+    lattice: glassLandmark(latticeGeo, latticeMat, 'distal-arch-lattice', centre),
+    tubeMat,
+    latticeMat,
+  };
 }
 
 /** Points along the healing arch (a flattened semicircle across the hall, in the x–y plane). */
@@ -137,17 +208,11 @@ function tissueParts(): Part[] {
     const b = rampBox(r);
     parts.push({ geometry: new RoundedBoxGeometry(b.size[0], b.size[1], b.size[2], 2, 0.12), color: '#62405e', color2: '#4e6a52', position: [...b.position], rotation: [b.pitch, b.yaw, 0] });
   }
-  // Healing membrane arch: muscular ribbed band with veins, standing on two root legs.
+  // Healing membrane arch (M10): the glass tube and its lattice are drawn by buildArch(); the
+  // tissue keeps the two rooted legs.
   const a = DISTAL.arch;
-  const archTube = new TorusGeometry(a.span, a.thickness, 12, 64, Math.PI);
-  archTube.scale(1, a.height / a.span, 1);
-  parts.push({ geometry: wobble(archTube, 0.12, 1.6), color: '#b06a8a', color2: '#7a3e62', glow: 0.5, position: [a.center[0], 0, a.center[2]] });
-  for (let i = 1; i < 12; i++) {
-    const p = archPoint(i / 12, new Vector3());
-    parts.push({ geometry: new TorusGeometry(a.thickness + 0.12, 0.16, 6, 18), color: '#ffd0e4', glow: 0.75, position: [p.x, p.y, p.z], rotation: [0, Math.PI / 2, Math.atan2(p.y, p.x - a.center[0]) + Math.PI / 2] });
-  }
   for (const side of [-1, 1]) {
-    parts.push({ geometry: wobble(lathe([[a.legRadius + 1.1, 0], [a.legRadius + 0.6, 0.8], [a.legRadius, 2.2], [a.legRadius * 0.85, 5], [a.thickness * 1.1, 7.5]], 20), 0.1, 2), color: '#8a4a6c', color2: '#5e2e4c', glow: 0.25, position: [a.center[0] + side * a.span, 0, a.center[2]] });
+    parts.push({ geometry: wobble(lathe([[a.legRadius + 1.1, 0], [a.legRadius + 0.6, 0.8], [a.legRadius, 2.2], [a.legRadius * 0.85, 5], [a.thickness * 1.1, 7.5]], 20), 0.1, 2), color: '#d87a8a', color2: '#b0506a', glow: 0.35, position: [a.center[0] + side * a.span, 0, a.center[2]] });
   }
   // Immune-entry crypts: ivory pore lips in the walls (white blood cells leave from here).
   for (const e of REGIONS.distal.immuneEntries) {
@@ -244,8 +309,16 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const scatter = buildScatter(group, uniforms, { name: 'distal', cx, cz, R, blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }]), tufts: 44, crystals: 34 }, preset);
   const o = DISTAL.outlet;
 
-  const tissueGeo = mergeParts(tissueParts());
+  const cavernArea: CavernArea = {
+    name: 'distal', cx, cz, R, wallH: DISTAL.wallHeight,
+    blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, []),
+    mouths: [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.12 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }],
+    haze: [1, 0.66, 0.62],
+  };
+  const windows = cavernWindows(cavernArea);
+  const tissueGeo = cavernTissue(mergeParts(tissueParts()), cavernArea, windows);
   paintVeins(tissueGeo);
+  const cavern = buildCavern(group, uniforms, cavernArea, windows, preset);
   const tissueMat = tissueMaterial(uniforms);
   const tissue = new Mesh(tissueGeo, tissueMat);
   tissue.name = 'distal-tissue';
@@ -280,7 +353,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       return { geometry: geo, color: '#b08aa8', color2: '#8ab09a', position: [(p.minX + p.maxX) / 2, p.y + 0.015, (p.minZ + p.maxZ) / 2] as [number, number, number] };
     }),
   );
-  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb0c8'), emissiveIntensity: 0.03, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb0c8'), emissiveIntensity: 0.03, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const pads = new Mesh(padGeo, padMat);
   pads.renderOrder = 1;
   group.add(pads);
@@ -296,6 +369,9 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   sheet.renderOrder = 2;
   group.add(sheet);
   disposables.push(sheetGeo, sheetMat);
+  const arch = buildArch(uniforms);
+  group.add(arch.tube.mesh, arch.lattice.mesh);
+  disposables.push(arch.tube, arch.lattice, arch.tubeMat, arch.latticeMat);
 
   // Neural pulse: bright beads running along the arch (one instanced additive draw).
   const beadGeo = new SphereGeometry(0.55, 12, 8);
@@ -482,7 +558,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     uniforms,
     setBuildMode(on) {
       padMat.emissiveIntensity = on ? 0.3 : 0.03;
-      padMat.opacity = on ? 0.9 : 0.55;
+      padMat.opacity = on ? 0.9 : 0.28;
     },
     sync(state) {
       updateHealSeeds(uniforms, state, 'distal');
@@ -498,15 +574,18 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       for (const m of Object.values(state.machines)) if (m.region === 'distal' && (m.defId === 'reliefOutlet' || m.defId === 'wasteDrain')) flow += m.activity;
       drainTarget = 0.2 + Math.min(1, flow) * 0.8;
     },
-    setVisible(visible) {
+    setVisible(visible, cam) {
       if (priming) return;
       const v = unlocked && visible;
       if (group.visible !== v) group.visible = v;
+      if (v) cavern.setCamera(cam);
     },
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
       scatter.update(uniforms.heal.value);
+      cavern.update(uniforms.heal.value);
+      cavern.animate(seconds, dt, reducedMotion);
       const h = uniforms.heal.value;
       droop.value = 1 - h;
       // Foliage density follows healing (spec §12.1): sparse wilted flora → a lush border.
@@ -515,6 +594,9 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       healMat.opacity = h * 0.5;
       heal.visible = h > 0.02;
       sheetMat.emissive.copy(damagedEmissive).lerp(healedEmissive, h);
+      _archLiq.copy(ARCH_DAMAGED).lerp(ARCH_HEALED, h);
+      arch.tube.set(100, _archLiq, 0.2 + 0.8 * h, false);
+      arch.lattice.set(-100, _archLiq, 0.2 + 0.8 * h, false);
       consoleLevel += (consoleTarget - consoleLevel) * Math.min(1, dt * 0.6);
       crown.visible = consoleLevel > 0.02;
       if (crown.visible) {
@@ -559,6 +641,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     applyQuality(p) {
       scatter.applyQuality(p);
+      cavern.applyQuality(p);
       floraDetail = Math.max(0.4, p.detail);
       flora.count = Math.round(floraTotal * floraDetail * (0.35 + 0.65 * uniforms.heal.value));
       const moteCount = Math.round(maxMotes * p.detail);
@@ -566,6 +649,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     primeForWarmup(on) {
       scatter.primeForWarmup(on);
+      cavern.primeForWarmup(on);
       priming = on;
       group.visible = on || (group.visible && unlocked);
       heal.visible = on || heal.visible;
@@ -573,6 +657,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     dispose() {
       scatter.dispose();
+      cavern.dispose();
       for (const d of disposables) d.dispose();
       beads.dispose();
       flora.dispose();

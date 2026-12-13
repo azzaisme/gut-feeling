@@ -37,7 +37,7 @@ export class PostFX {
   private readonly composite: ShaderMaterial;
   private readonly size = new Vector2();
   /** Bloom strength (restrained; raised slightly during the ending). */
-  intensity = 0.32;
+  intensity = 0.55;
 
   constructor() {
     this.sceneRT = new WebGLRenderTarget(1, 1, { depthBuffer: true, stencilBuffer: false });
@@ -57,7 +57,7 @@ export class PostFX {
                  + texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
           c *= 0.25;
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          float k = smoothstep(0.62, 0.95, l);
+          float k = smoothstep(0.58, 0.95, l);
           gl_FragColor = vec4(c * k, 1.0);
         }`,
       depthTest: false,
@@ -84,7 +84,14 @@ export class PostFX {
           vec3 s = texture2D(tScene, vUv).rgb;
           vec3 b = texture2D(tBloom, vUv).rgb;
           // Screen blend: highlights glow without clipping the image or washing out darks.
-          gl_FragColor = vec4(1.0 - (1.0 - s) * (1.0 - b * uIntensity), 1.0);
+          vec3 c = 1.0 - (1.0 - s) * (1.0 - b * uIntensity);
+          // M10 grade: a touch more saturation, warm lifted shadows and a soft vignette.
+          float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+          c = mix(vec3(l), c, 1.14);
+          c += vec3(0.035, 0.012, 0.01) * (1.0 - l);
+          vec2 vq = vUv - 0.5;
+          c *= 1.0 - 0.32 * smoothstep(0.32, 0.85, length(vq * vec2(1.25, 1.0)));
+          gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
         }`,
       depthTest: false,
       depthWrite: false,

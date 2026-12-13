@@ -47,6 +47,7 @@ import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Mater
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
 import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildCavern, cavernTissue, cavernWindows, type CavernArea } from './Cavern';
 
 /** Giant villi closer than this use the detailed mesh. */
 const LOD_NEAR = 24;
@@ -132,7 +133,7 @@ function tissueParts(): Part[] {
   const parts: Part[] = [];
   const floor = new CircleGeometry(R + 1.4, 96);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#ee8a80', color2: '#c85e6e', position: [cx, 0, cz] });
+  parts.push({ geometry: floor, color: '#dc7a88', color2: '#b85a74', position: [cx, 0, cz] });
   const cfloor = new PlaneGeometry(c.x1 - c.x0 + 2, c.halfWidth * 2 + 1.6, 8, 2);
   cfloor.rotateX(-Math.PI / 2);
   parts.push({ geometry: cfloor, color: '#c97a6c', color2: '#a95a5a', position: [(c.x0 + c.x1) / 2 + 1, 0.005, 0] });
@@ -213,8 +214,18 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   const R = VILLUS.radius;
   const scatter = buildScatter(group, uniforms, { name: 'villus', cx, cz, R, blocked: regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.15 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.15 }]), tufts: 44, crystals: 22 }, preset);
 
-  const tissueGeo = mergeParts(tissueParts());
+  const cavernArea: CavernArea = {
+    name: 'villus', cx, cz, R, wallH: VILLUS.wallHeight,
+    blocked: regionBlocked(cx, cz, VILLUS_CLEAR, []),
+    mouths: [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.12 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.3 }],
+    haze: [1, 0.7, 0.55],
+    wallVilli: 460,
+    bandVilli: 300,
+  };
+  const windows = cavernWindows(cavernArea);
+  const tissueGeo = cavernTissue(mergeParts(tissueParts()), cavernArea, windows);
   paintVeins(tissueGeo);
+  const cavern = buildCavern(group, uniforms, cavernArea, windows, preset);
   const tissueMat = tissueMaterial(uniforms);
   const tissue = new Mesh(tissueGeo, tissueMat);
   tissue.name = 'villus-tissue';
@@ -233,7 +244,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       return { geometry: geo, color: '#eaa58c', color2: '#d98e7c', position: [(p.minX + p.maxX) / 2, p.y + 0.015, (p.minZ + p.maxZ) / 2] as [number, number, number] };
     }),
   );
-  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb070'), emissiveIntensity: 0.03, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb070'), emissiveIntensity: 0.03, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const pads = new Mesh(padGeo, padMat);
   pads.renderOrder = 1;
   group.add(pads);
@@ -412,7 +423,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     forestCounts,
     setBuildMode(on) {
       padMat.emissiveIntensity = on ? 0.3 : 0.03;
-      padMat.opacity = on ? 0.9 : 0.55;
+      padMat.opacity = on ? 0.9 : 0.28;
     },
     sync(state) {
       updateHealSeeds(uniforms, state, 'villus');
@@ -429,12 +440,17 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
       if (priming) return;
       const v = unlocked && visible;
       if (group.visible !== v) group.visible = v;
-      if (v && cam.distanceToSquared(lastLod) > 4) partition(cam);
+      if (v && cam.distanceToSquared(lastLod) > 4) {
+        partition(cam);
+        cavern.setCamera(cam);
+      }
     },
     animate(seconds, dt, reducedMotion) {
       if (!group.visible) return;
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
       scatter.update(uniforms.heal.value);
+      cavern.update(uniforms.heal.value);
+      cavern.animate(seconds, dt, reducedMotion);
       droop.value += (droopTarget - droop.value) * Math.min(1, dt * (reducedMotion ? 5 : 0.4));
       if (!reducedMotion) motes.rotation.y = seconds * 0.008;
       if (eastOpen !== eastTarget) {
@@ -449,6 +465,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     applyQuality(p) {
       scatter.applyQuality(p);
+      cavern.applyQuality(p);
       const limit = Math.round(matrices.length * p.detail);
       if (limit !== forestLimit) {
         forestLimit = limit;
@@ -459,6 +476,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     primeForWarmup(on) {
       scatter.primeForWarmup(on);
+      cavern.primeForWarmup(on);
       priming = on;
       group.visible = on || group.visible;
       if (on) {
@@ -468,6 +486,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     },
     dispose() {
       scatter.dispose();
+      cavern.dispose();
       for (const d of disposables) d.dispose();
       near.dispose();
       far.dispose();

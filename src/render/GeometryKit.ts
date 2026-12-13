@@ -116,9 +116,9 @@ export function wobble(g: BufferGeometry, amount: number, freq = 1.3, seed = 0):
  * Capsule (base at y = 0) with a vertex-colour gradient from `base` to `tip` over its height —
  * the instance colour then only varies health/hue, so one material draws every villus.
  */
-export function gradientCapsule(radius: number, length: number, capSegments: number, radial: number, base: string, tip: string): BufferGeometry {
+export function gradientCapsule(radius: number, length: number, capSegments: number, radial: number, base: string, tip: string, heightSegments = 1): BufferGeometry {
   const { CapsuleGeometry } = THREE_GEOMS;
-  const g = new CapsuleGeometry(radius, length, capSegments, radial);
+  const g = new CapsuleGeometry(radius, length, capSegments, radial, heightSegments);
   const h = length + radius * 2;
   g.translate(0, h / 2, 0);
   const pos = g.getAttribute('position');

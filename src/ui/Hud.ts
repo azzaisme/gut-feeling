@@ -14,6 +14,7 @@ import { STAGE_GATES, conditionHolds } from '../data/objectives';
 import type { RegionId } from '../sim/types';
 import { trendArrow, type RegionDiagnostics } from '../sim/Diagnostics';
 import type { DirectorMessage, WorldState } from '../sim/WorldState';
+import { machineIconSvg } from './MachineIcons';
 import { el, setText } from './dom';
 import { FINALE, FINALE_PHASES } from '../data/finale';
 import { currentPhase, finaleMetrics, sandboxGoal, sandboxMetric } from '../sim/Finale';
@@ -247,7 +248,10 @@ export class Hud {
       const text = def ? `${i + 1}\n${def.name}\n${def.cost} ❀` : `${i + 1}\n—`;
       if (s.dataset.text !== text) {
         s.dataset.text = text;
-        s.replaceChildren(el('span', { class: 'slot-key' }, String(i + 1)), el('span', { class: 'slot-name' }, def ? def.name : '—'), el('span', { class: 'slot-cost' }, def ? `${def.cost} ❀` : ''));
+        const icon = el('span', { class: 'slot-icon', 'aria-hidden': 'true' });
+        // Static, module-defined SVG markup (no user data): M10 machine glyph.
+        if (def) icon.innerHTML = machineIconSvg(def.modelKey);
+        s.replaceChildren(icon, el('span', { class: 'slot-key' }, String(i + 1)), el('span', { class: 'slot-name' }, def ? def.name : '—'), el('span', { class: 'slot-cost' }, def ? `${def.cost} ❀` : ''));
       }
       s.classList.toggle('selected', i === selected);
       s.classList.toggle('unaffordable', !!def && (biomass < def.cost || def.stage > stage));
@@ -401,6 +405,9 @@ export class Hud {
       const hide = !r;
       const parent = row.label.parentElement;
       if (parent && parent.hidden !== hide) parent.hidden = hide;
+      // M10 checklist look: a ticked box once a condition holds (symbol + colour, never colour alone).
+      const done = r?.ok ? '1' : '0';
+      if (parent && parent.dataset.done !== done) parent.dataset.done = done;
     });
     if (s.sandbox.active) {
       const g = sandboxGoal(s);

@@ -28,6 +28,7 @@ import {
   Scene,
   SphereGeometry,
   TorusGeometry,
+  Vector3,
   BoxGeometry,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -41,6 +42,7 @@ import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
 import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildCavern, cavernTissue, cavernWindows, type CavernArea } from './Cavern';
 
 export interface NicheView {
   readonly scene: Scene;
@@ -129,7 +131,7 @@ function tissueParts(): Part[] {
   const parts: Part[] = [];
   const floor = new CircleGeometry(NICHE.radius + 1.2, 96, 0, Math.PI * 2);
   floor.rotateX(-Math.PI / 2);
-  parts.push({ geometry: floor, color: '#e57c76', color2: '#c0586a' });
+  parts.push({ geometry: floor, color: '#d87484', color2: '#b45474' });
   parts.push({ geometry: wallGeometry(), color: '#e2737e', color2: '#b04868', glow: 0.35 });
   parts.push({ geometry: domeGeometry(), color: '#c05a72', color2: '#8a3a58', glow: 0.25 });
   for (const s of NICHE.shelves) {
@@ -178,13 +180,25 @@ export function buildNicheView(preset: QualityPreset): NicheView {
 
   // Fixed light set (part of every shader key): one hemisphere + one directional, no shadows.
   // M9: warmer, more saturated key (amber backlight) and a rose ground bounce.
-  scene.add(new HemisphereLight('#ffc8b8', '#7a2848', 1.3));
-  const sun = new DirectionalLight('#ffb878', 1.35);
+  scene.add(new HemisphereLight('#ffc0b0', '#7a2440', 0.95));
+  const sun = new DirectionalLight('#ffc894', 1.8);
   sun.position.set(-6, 26, -14);
   scene.add(sun, sun.target);
 
-  const tissueGeo = mergeParts(tissueParts());
+  const cavernArea: CavernArea = {
+    name: 'niche', cx: 0, cz: 0, R: NICHE.radius + 0.4, wallH: NICHE.wallHeight,
+    blocked: nicheBlocked(),
+    mouths: [{ angle: 0, half: gateGapHalfAngle() + 0.3 }],
+    haze: [1, 0.72, 0.52],
+    wallVilli: 420,
+    bandVilli: 260,
+    band: 6,
+  };
+  const windows = cavernWindows(cavernArea);
+  const tissueGeo = cavernTissue(mergeParts(tissueParts()), cavernArea, windows);
   paintVeins(tissueGeo);
+  const cavern = buildCavern(region, uniforms, cavernArea, windows, preset);
+  cavern.setCamera(new Vector3(0, 0, 8));
   const tissueMat = tissueMaterial(uniforms);
   const tissue = new Mesh(tissueGeo, tissueMat);
   tissue.name = 'niche-tissue';
@@ -202,7 +216,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     return { geometry: g, color: '#eaa58c', color2: '#d98e7c', position: [(p.minX + p.maxX) / 2, p.y + 0.015, (p.minZ + p.maxZ) / 2] };
   });
   const padGeo = mergeParts(padParts);
-  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb070'), emissiveIntensity: 0.03, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+  const padMat = new MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new Color('#ffb070'), emissiveIntensity: 0.03, transparent: true, opacity: 0.28, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   const pads = new Mesh(padGeo, padMat);
   pads.name = 'build-pads';
   pads.renderOrder = 1;
@@ -366,7 +380,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       if (buildMode === on) return;
       buildMode = on;
       padMat.emissiveIntensity = on ? 0.3 : 0.03;
-      padMat.opacity = on ? 0.9 : 0.55;
+      padMat.opacity = on ? 0.9 : 0.28;
     },
     sync(state) {
       updateHealSeeds(uniforms, state, 'niche');
@@ -389,6 +403,8 @@ export function buildNicheView(preset: QualityPreset): NicheView {
       }
       uniforms.heal.value += (healTarget - uniforms.heal.value) * Math.min(1, dt * 0.5);
       scatter.update(uniforms.heal.value);
+      cavern.update(uniforms.heal.value);
+      cavern.animate(seconds, dt, reducedMotion);
       fringeDroop.value = 0.75 * (1 - uniforms.heal.value);
       const vc = Math.round(maxVilli * fringeDetail * (0.55 + 0.45 * uniforms.heal.value));
       if (villi.count !== vc) villi.count = vc;
@@ -415,6 +431,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     },
     applyQuality(p) {
       scatter.applyQuality(p);
+      cavern.applyQuality(p);
       fringeDetail = p.detail;
       const villiCount = Math.round(maxVilli * p.detail * (0.55 + 0.45 * uniforms.heal.value));
       if (villi.count !== villiCount) villi.count = villiCount;
@@ -423,6 +440,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
     },
     dispose() {
       scatter.dispose();
+      cavern.dispose();
       for (const d of disposables) d.dispose();
       villi.dispose();
       scene.clear();

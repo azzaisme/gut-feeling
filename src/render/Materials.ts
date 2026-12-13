@@ -27,6 +27,16 @@ function bindWorldPulse(shader: WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uWPColor = WORLD_PULSE.color;
 }
 
+/** GLSL: cheap 2D value noise (0..1), used for organic mottling and vessel ridges. */
+const NOISE_GLSL = `
+float gfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gfNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gfHash(i), gfHash(i + vec2(1.0, 0.0)), u.x), mix(gfHash(i + vec2(0.0, 1.0)), gfHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}`;
+
 /** Up to six healing roots per region (thriving colonies): xyz + strength 0–1. */
 export const HEAL_SEEDS = 6;
 
@@ -64,11 +74,12 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
     shader.uniforms.uPulseBand = PERISTALSIS.band;
     shader.uniforms.uPulseAmt = PERISTALSIS.amount;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vWorld;\nuniform float uTime;\nuniform vec4 uPulseBand;\nuniform float uPulseAmt;')
+      .replace('#include <common>', '#include <common>\nattribute float aGlow;\nvarying float vGlow;\nvarying vec3 vWorld;\nvarying vec3 vWN;\nuniform float uTime;\nuniform vec4 uPulseBand;\nuniform float uPulseAmt;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vGlow = aGlow;
+        vWN = normalize(mat3(modelMatrix) * objectNormal);
         vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
         if (uPulseAmt > 0.001) {
           float inX = smoothstep(uPulseBand.x - 3.0, uPulseBand.x, vWorld.x) * (1.0 - smoothstep(uPulseBand.y, uPulseBand.y + 3.0, vWorld.x));
@@ -79,7 +90,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nfloat healHere;\nfloat streamK;\n${WORLD_PULSE_UNIFORMS}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nvarying vec3 vWN;\nfloat healHere;\nfloat streamK;\nfloat floorK;\nfloat hazeK;\nfloat vesselK;\n${NOISE_GLSL}\n${WORLD_PULSE_UNIFORMS}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -97,11 +108,31 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         vec3 dull = mix(vec3(lum), diffuseColor.rgb, 0.55) * vec3(0.74, 0.62, 0.66) + vec3(0.03, 0.015, 0.02);
         vec3 lush = mix(vec3(lum), diffuseColor.rgb, 1.32) * vec3(1.1, 0.96, 1.0) + vec3(0.03, 0.0, 0.015);
         diffuseColor.rgb = mix(dull, clamp(lush, 0.0, 1.0), healHere);
-        // Large soft mottling (rose ↔ coral, light ↔ deep) so wide floors and walls never read flat.
-        float mA = sin(vWorld.x * 0.43 + vWorld.z * 0.18) * sin(vWorld.z * 0.47 - vWorld.x * 0.21);
-        float mB = sin(vWorld.x * 0.13 - vWorld.z * 0.11);
-        diffuseColor.rgb *= 0.84 + 0.2 * mA;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.06, 0.8, 0.92), 0.35 + 0.35 * mB);
+        // M10: soft organic mottling from value noise (no stripes): rose ↔ coral, light ↔ deep.
+        vec2 mp = vWorld.xz + vec2(vWorld.y * 0.7, -vWorld.y * 0.5);
+        float mA = gfNoise(mp * 0.22) * 0.65 + gfNoise(mp * 0.61 + 7.3) * 0.35;
+        float mB = gfNoise(mp * 0.07 - 3.1);
+        diffuseColor.rgb *= 0.86 + 0.26 * mA;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.78, 0.9), 0.2 + 0.5 * mB);
+        // Wet floor with a branching red vessel network (ridges of two warped noise octaves).
+        floorK = smoothstep(0.55, 0.9, vWN.y) * (1.0 - smoothstep(0.6, 2.2, vWorld.y));
+        vesselK = 0.0;
+        // Floors lean rose/mauve (not orange) like the art target's wet tissue.
+        float fl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(fl), diffuseColor.rgb, 0.7) * vec3(0.84, 0.64, 0.82), floorK);
+        if (floorK > 0.01) {
+          vec2 fp = vWorld.xz * 0.34;
+          vec2 warp = vec2(gfNoise(fp * 0.7 + 4.1), gfNoise(fp * 0.7 - 2.7)) * 2.2;
+          float r1 = 1.0 - abs(gfNoise(fp + warp) * 2.0 - 1.0);
+          float r2 = 1.0 - abs(gfNoise(fp * 2.3 + warp * 1.7 + 11.0) * 2.0 - 1.0);
+          vesselK = floorK * max(smoothstep(0.962, 0.992, r1), smoothstep(0.975, 0.995, r2) * 0.6);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.03, 0.08), vesselK * (0.5 + 0.4 * healHere));
+        }
+        // Upper walls and vault fade into the warm haze (background glow instead of a dark lid).
+        hazeK = smoothstep(4.5, 15.0, vWorld.y);
+        #ifdef USE_FOG
+        diffuseColor.rgb = mix(diffuseColor.rgb, fogColor * 0.8, hazeK * 0.4);
+        #endif
         // Glowing streams are merged into the tissue mesh and marked by aGlow <= -2 (edge = -3).
         streamK = vGlow < -1.0 ? clamp(3.0 + vGlow, 0.0, 1.0) : 0.0;
         if (streamK > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.2, 0.26), streamK * 0.9);`,
@@ -109,13 +140,21 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        float vein = max(vGlow, 0.0) * (0.25 + 0.75 * healHere) * (0.7 + 0.3 * sin(uTime * 1.3 + vWorld.x * 0.15 + vWorld.z * 0.11));
+        float vein = max(vGlow, 0.0) * (0.25 + 0.75 * healHere) * (0.7 + 0.3 * sin(uTime * 1.3 + vWorld.x * 0.15 + vWorld.z * 0.11)) * (1.0 - 0.7 * hazeK);
         // Veins shift from ember orange (damaged) to warm amber-rose (healed).
         totalEmissiveRadiance += mix(vec3(1.0, 0.45, 0.3), vec3(1.0, 0.62, 0.5), healHere) * vein * 0.6;
         // Soft-tissue translucency approximation (spec §12.3): warm amber rim at grazing angles
         // (the "backlit" look of the art target), stronger on healed tissue.
         float rim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
         totalEmissiveRadiance += mix(vec3(0.5, 0.18, 0.2), vec3(1.0, 0.5, 0.32), healHere) * rim * rim * rim * (0.12 + 0.22 * healHere);
+        // Wet floor: fake reflection of the bright haze at grazing angles, glossier when healed.
+        #ifdef USE_FOG
+        totalEmissiveRadiance += fogColor * floorK * pow(rim, 5.0) * (0.08 + 0.22 * healHere) * (1.0 - vesselK);
+        // Backlit haze band behind the coral (rim of the vault), darker toward the zenith.
+        float hazeBand = smoothstep(6.0, 10.5, vWorld.y) * (1.0 - smoothstep(12.0, 19.0, vWorld.y));
+        totalEmissiveRadiance += fogColor * (hazeK * 0.05 + hazeBand * (0.25 + 0.3 * healHere)) * vec3(1.15, 1.0, 0.85);
+        #endif
+        totalEmissiveRadiance += vec3(1.0, 0.25, 0.25) * vesselK * 0.12 * healHere;
         if (streamK > 0.0) {
           // Shallow luminous cyan stream: two drifting ripple sets, brighter where healed.
           float rip = sin(vWorld.x * 1.9 + vWorld.z * 1.4 - uTime * 2.2) * 0.5 + 0.5;
@@ -123,9 +162,10 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
           totalEmissiveRadiance += vec3(0.04, 0.55, 0.72) * streamK * (0.3 + 0.35 * healHere + 0.45 * rip * rip2);
         }
         ${WORLD_PULSE_GLSL}`,
-      );
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.28, floorK * (0.4 + 0.6 * healHere) * (1.0 - vesselK));');
   };
-  m.customProgramCacheKey = () => 'tissue-v4';
+  m.customProgramCacheKey = () => 'tissue-v5';
   return m;
 }
 
@@ -229,14 +269,19 @@ if (liq > 0.001) {
 float liveS = modeF > 1.5 ? 0.2 : 1.0;
 vec3 liqCol = vFill.yzw;
 vec3 shell = diffuseColor.rgb;
-diffuseColor.rgb = mix(shell, liqCol, liq * 0.9);
+diffuseColor.rgb = mix(shell, pow(liqCol, vec3(1.4)), liq * 0.95);
 diffuseColor.a = clamp(0.06 + 0.5 * rimM * rimM + liq * (0.62 + 0.3 * rimM) + meniscus * 0.35 + glint * 0.6, 0.0, 0.96);
-totalEmissiveRadiance += liqCol * liq * (0.45 + 0.85 * actF) * pulse * liveS;
-totalEmissiveRadiance += liqCol * meniscus * 0.9 * liveS + vec3(1.0, 0.97, 0.9) * bub * 0.9 * liveS;
-totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * 0.6;
-totalEmissiveRadiance += vec3(1.0) * glint * 0.9;
+// M10: luminous liquid — saturated, glowing from within (brighter toward the core and the bottom),
+// a bright meniscus and sparkling bubbles; the shell gets a strong pearly fresnel rim.
+float core = 0.65 + 0.35 * facing;
+float depthGlow = 1.0 + 0.5 * (1.0 - smoothstep(0.0, max(0.2, vFill.x), vLocal.y));
+vec3 liqDeep = pow(liqCol, vec3(1.7));
+totalEmissiveRadiance += liqDeep * liq * (0.75 + 0.85 * actF) * pulse * liveS * core * depthGlow;
+totalEmissiveRadiance += (liqCol + 0.35) * meniscus * 1.4 * liveS + vec3(1.0, 0.97, 0.9) * bub * 1.3 * liveS;
+totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * 0.95;
+totalEmissiveRadiance += vec3(1.0) * glint * 1.2;
 #endif
-vec3 glowCol = diffuseColor.rgb * vGlow * (0.3 + 0.9 * actF) * pulse;
+vec3 glowCol = diffuseColor.rgb * vGlow * (0.55 + 1.2 * actF) * pulse;
 if (modeF > 0.5 && modeF < 1.5) glowCol = vec3(1.0, 0.35, 0.25) * vGlow * (0.5 + 0.5 * step(0.0, sin(uTime * 7.0)));
 if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
@@ -294,7 +339,7 @@ export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
  */
 export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide });
-  machineShader(m, u, 'machine-glass-v1', 'sac');
+  machineShader(m, u, 'machine-glass-v2', 'sac');
   return m;
 }
 
@@ -331,14 +376,24 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
     bindWorldPulse(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\n${WORLD_PULSE_UNIFORMS}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${WORLD_PULSE_GLSL}`);
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // M10: luminous coral — a subsurface-like rim and a soft self-glow (stronger at the pale tips).
+        float vRim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float vTip = smoothstep(0.25, 0.9, vTipK);
+        totalEmissiveRadiance += diffuseColor.rgb * (0.08 + 0.5 * vRim * vRim + 0.22 * vTip) * (1.0 - 0.6 * uDroop);
+        ${WORLD_PULSE_GLSL}`,
+      )
+      .replace('#include <common>', '#include <common>\nvarying float vTipK;\nuniform float uDroop;');
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;\nvarying vec3 vWorld;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;\nvarying vec3 vWorld;\nvarying float vTipK;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
         float h = max(0.0, position.y);
+        vTipK = clamp(h / 3.0, 0.0, 1.0);
         float bend = h * 0.07;
         transformed.x += sin(uTime * 0.9 + phase) * bend + uDroop * h * h * 0.09 * sin(phase * 3.1);
         transformed.z += cos(uTime * 0.7 + phase * 1.3) * bend + uDroop * h * h * 0.09 * cos(phase * 2.3);
@@ -346,6 +401,6 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
         vWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`,
       );
   };
-  m.customProgramCacheKey = () => 'villus-sway-v3';
+  m.customProgramCacheKey = () => 'villus-sway-v4';
   return m;
 }

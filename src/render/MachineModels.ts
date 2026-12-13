@@ -48,7 +48,7 @@ function domeArches(n: number, profile: [number, number][], radius: number, colo
       const a = a0 + twist * Math.sin((k / Math.max(1, profile.length - 1)) * Math.PI);
       return [Math.cos(a) * r, y, Math.sin(a) * r];
     });
-    out.push(rib(pts, radius, color, 0.1, 16));
+    out.push(rib(pts, radius * 1.45, color, 0.35, 16));
   }
   return out;
 }
@@ -59,13 +59,14 @@ function rootLegs(n: number, r0: number, r1: number, y0: number, color: string, 
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + offset;
     const c = Math.cos(a), s = Math.sin(a);
-    out.push(rib([[c * r0, y0, s * r0], [c * (r0 + r1) * 0.55, y0 * 0.45, s * (r0 + r1) * 0.55], [c * r1, 0.04, s * r1]], thick, color, 0, 8));
+    out.push(rib([[c * r0, y0, s * r0], [c * (r0 + r1) * 0.55, y0 * 0.45, s * (r0 + r1) * 0.55], [c * r1, 0.04, s * r1]], thick * 1.4, color, 0.25, 8));
   }
   return out;
 }
 
-function rootPad(radius: number, color = '#e0717a'): Part {
-  return { geometry: wobble(new CylinderGeometry(radius, radius * 1.15, 0.18, 20, 1), 0.05, 2.2), color, color2: '#b84a66', position: [0, 0.07, 0] };
+function rootPad(radius: number, color = '#f08a8a'): Part {
+  // M10: a glowing organic root pad (warm, lit from within) instead of a dark base.
+  return { geometry: wobble(new CylinderGeometry(radius, radius * 1.15, 0.18, 20, 1), 0.05, 2.2), color, color2: '#ffb090', glow: 0.35, position: [0, 0.07, 0] };
 }
 
 function collector(): MachineModel {
@@ -163,7 +164,7 @@ function uptakeSocket(): MachineModel {
   }
   return {
     body: mergeParts([
-      { geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 22), color: '#d9786c', color2: '#b65660' },
+      { geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 22), color: '#f0909a', color2: '#ffb4a0', glow: 0.2 },
       ...bristles,
     ]),
     sac: null,
@@ -177,7 +178,7 @@ function fibreOverflow(): MachineModel {
     fringe.push({ geometry: new ConeGeometry(0.08, 0.55, 5), color: RESOURCES.fibre.color, glow: 0.4, position: [Math.cos(a) * 0.55, 0.42, Math.sin(a) * 0.55], rotation: [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.8, 0], [0.75, 0.22], [0.45, 0.3], [0.2, 0.05], [0, 0.02]], 20), color: '#a86a55', color2: '#7f5043' }, ...fringe]),
+    body: mergeParts([{ geometry: lathe([[0.8, 0], [0.75, 0.22], [0.45, 0.3], [0.2, 0.05], [0, 0.02]], 20), color: '#e89a80', color2: '#c87060', glow: 0.2 }, ...fringe]),
     sac: null,
   };
 }
@@ -246,7 +247,7 @@ function absorptionNode(): MachineModel {
   }
   return {
     body: mergeParts([
-      { geometry: lathe([[0.95, 0], [0.9, 0.22], [0.7, 0.38], [0.3, 0.3], [0, 0.22]], 24), color: '#d9786c', color2: '#b65660' },
+      { geometry: lathe([[0.95, 0], [0.9, 0.22], [0.7, 0.38], [0.3, 0.3], [0, 0.22]], 24), color: '#f0909a', color2: '#ffb4a0', glow: 0.2 },
       ...brush,
     ]),
     sac: null,
@@ -339,7 +340,7 @@ function fermenter(): MachineModel {
     body: mergeParts([
       rootPad(1.5),
       { geometry: wobble(lathe([[1.45, 0], [1.42, 0.3], [1.3, 0.45], [0, 0.45]], 28), 0.04, 2.5), color: '#d86a7e', color2: '#b04a66', position: [0, 0.05, 0] },
-      ...domeArches(7, archProf, 0.075, '#f8c4c8', 0.35),
+      ...domeArches(7, archProf, 0.075, '#ffc49a', 0.35),
       ...rootLegs(7, 1.35, 2.0, 0.55, '#e88a96', 0.11, 0.22),
       // Gas chimney on the crown (distinct silver outlet).
       { geometry: lathe([[0.32, 0], [0.22, 0.25], [0.18, 0.45], [0.26, 0.6]], 14), color: RESOURCES.gas.color, glow: 0.6, position: [0, 2.85, 0] },
@@ -422,7 +423,7 @@ function scfaSocket(): MachineModel {
     bristles.push({ geometry: new CapsuleGeometry(0.06, 0.4, 2, 6), color: '#7dffc8', glow: 0.6, position: [Math.cos(a) * 0.6, 0.4, Math.sin(a) * 0.6], rotation: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 22), color: '#8a6a78', color2: '#6a4e5e' }, ...bristles]),
+    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 22), color: '#e8909c', color2: '#ffb4a0', glow: 0.25 }, ...bristles]),
     sac: null,
   };
 }
@@ -531,7 +532,7 @@ function reliefOutlet(): MachineModel {
   }
   return {
     body: mergeParts([
-      { geometry: wobble(lathe([[0.9, 0], [0.86, 0.3], [0.66, 0.6], [0.42, 0.66], [0.3, 0.2], [0.0, 0.05]], 24), 0.04, 3), color: '#8a6a5e', color2: '#6a4e46' },
+      { geometry: wobble(lathe([[0.9, 0], [0.86, 0.3], [0.66, 0.6], [0.42, 0.66], [0.3, 0.2], [0.0, 0.05]], 24), 0.04, 3), color: '#dc9488', color2: '#b8706a', glow: 0.2 },
       ...gills,
       { geometry: new TorusGeometry(0.44, 0.07, 6, 22), color: '#ffb07a', glow: 0.8, position: [0, 0.66, 0], rotation: [Math.PI / 2, 0, 0] },
       // The dark drain throat (opaque: the glass shell shader would make it see-through).
@@ -549,7 +550,7 @@ function mucusSocket(): MachineModel {
     nubs.push({ geometry: new SphereGeometry(0.1, 8, 6), color: '#f2ecff', glow: 0.7, position: [Math.cos(a) * 0.68, 0.26, Math.sin(a) * 0.68] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.3], [0.25, 0.1], [0.0, 0.06]], 22), color: '#9a5a7a', color2: '#7a3e5c' }, ...nubs]),
+    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.3], [0.25, 0.1], [0.0, 0.06]], 22), color: '#ec92ac', color2: '#ffbcc8', glow: 0.25 }, ...nubs]),
     sac: mergeParts([{ geometry: new SphereGeometry(0.45, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f6f2ff', glow: 0.5, position: [0, 0.06, 0], scale: [1, 0.4, 1] }]),
   };
 }
@@ -666,7 +667,8 @@ export const MODEL_BUILDERS: Readonly<Record<string, () => MachineModel>> = {
 export function bacteriumGeometry(): BufferGeometry {
   // Kept low-poly (performance beats visuals): hundreds of these are drawn at once.
   // Chubby rounded blob (same 60 triangles as M8); the face is drawn by the microbe shader.
-  return mergeParts([{ geometry: new CapsuleGeometry(0.1, 0.08, 2, 6), color: '#ffffff', glow: 0.45 }]);
+  // M10: microbes are drawn big now, so the blob is smooth (≈ 180 triangles, fewer drawn per colony).
+  return mergeParts([{ geometry: new CapsuleGeometry(0.1, 0.08, 4, 10), color: '#ffffff', glow: 0.45 }]);
 }
 
 /** Output port bud and input port collar (instanced, tinted by resource). */

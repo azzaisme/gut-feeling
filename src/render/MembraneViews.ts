@@ -116,10 +116,10 @@ export class MembraneViews {
           // flow (spacing/speed from aFlow); the tube itself is mostly transparent with a fresnel rim.
           float facingT = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
           float rimT = 1.0 - facingT;
-          float beadU = fract(vU * 2.4 - uTime * (0.9 + vFlow * 2.6));
-          float bead = (1.0 - smoothstep(0.12, 0.3, abs(beadU - 0.5))) * pow(facingT, 2.5) * step(0.004, vFlow);
+          float beadU = fract(vU * 2.0 - uTime * (0.9 + vFlow * 2.6));
+          float bead = (1.0 - smoothstep(0.1, 0.24, abs(beadU - 0.5) / max(0.35, pow(facingT, 0.7)))) * step(0.004, vFlow);
           float glintT = pow(max(dot(normal, normalize(vec3(-0.35, 0.62, 0.7))), 0.0), 30.0);
-          totalEmissiveRadiance += diffuseColor.rgb * (0.1 + 0.35 * rimT * rimT + bead * (1.2 + 1.2 * vFlow)) + vec3(1.0) * glintT * 0.5;
+          totalEmissiveRadiance += diffuseColor.rgb * (0.12 + 0.4 * rimT * rimT + bead * (2.4 + 1.8 * vFlow)) + vec3(1.0, 0.95, 0.85) * bead * pow(facingT, 3.0) * 0.6 + vec3(1.0) * glintT * 0.5;
           diffuseColor.a = clamp(0.16 + 0.6 * rimT * rimT + bead * 0.8 + glintT * 0.4, 0.0, 0.95);
           // Empty link (no transfer): fainter and dashed, so it reads differently from a
           // flowing link and from an unlinked port (spec §12.2).
