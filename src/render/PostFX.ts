@@ -165,10 +165,10 @@ export class PostFX {
   /** M11 tier set-up: High = quarter-res bloom + depth haze; Medium = cheap eighth-res bloom. */
   configure(level: 'low' | 'medium' | 'high'): void {
     this.div = level === 'high' ? 4 : 8;
-    // M12: multisampled scene target (MSAA ×4 High, ×2 Medium) — smooth silhouettes on the
+    // M12: multisampled scene target (MSAA ×4, High only — Medium stays cheap; M13 revisits AA globally) — smooth silhouettes on the
     // organic shapes. The depth texture is resolved from the multisampled depth by three.js.
     // Changing the sample count reallocates the target (no program changes).
-    const samples = level === 'high' ? 4 : level === 'medium' ? 2 : 0;
+    const samples = level === 'high' ? 4 : 0;
     if (this.sceneRT.samples !== samples) {
       this.sceneRT.samples = samples;
       this.sceneRT.dispose();

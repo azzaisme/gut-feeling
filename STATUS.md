@@ -59,11 +59,13 @@ line with all keys on the clipboard, persists on → reload → on, off → relo
 6. *Villi* — segment ridges, grooves and displacement much fainter (smooth sausage fingers with soft bumps).
 7. *Microbes* — jelly bodies (soft inner glow, pastel rim light, glint), big glossy oval eyes with two highlights,
    blush and a small smile; white blood cells share it.
-8. *Post / palette* — High: MSAA ×4 (Medium ×2), a wider four-tap far blur (22–62 m), bloom 0.62 with a lower knee,
+8. *Post / palette* — High: MSAA ×4 (Medium/Low none), a wider four-tap far blur (22–62 m), bloom 0.62 with a lower knee,
    warm pink/peach grade.
 9. *Polygon count (owner request mid-pass)* — tessellation roughly doubled in every render file (models, scatter,
-   villi near LOD, cells, tool, landmarks, cavern); Low keeps the M11 machine models via `MachineModelsLow.ts`
-   (geometry swap by tier, same programs) and far villi keep the M11 LOD.
+   villi near LOD, cells, tool, landmarks, cavern); Low and Medium keep the M11 machine models via
+   `MachineModelsLow.ts` (geometry swap by tier, same programs) and far villi keep the M11 LOD. (Medium MSAA ×2 and
+   dense Medium machines were tried first; on SwiftShader they pushed two M7 e2e tests past their 60 s timeout, so
+   they were dropped — M13 revisits AA and LOD globally.)
 
 **Screenshots** (`node scripts/screenshot-m12.mjs` on the e2e build, High, 2× DPR; `node scripts/compose-m12.mjs`):
 `docs/screenshots/m12-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, `m12-basin-hero(.png|-unhealthy)`,

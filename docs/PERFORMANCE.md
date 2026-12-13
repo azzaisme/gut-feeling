@@ -550,13 +550,13 @@ What changed and where the cost is:
   every sphere/torus/cylinder/capsule/lathe/tube segment count in the render code ×2 (tube lengths ×1.5, capped),
   struts 20 × 12, lathes 40/64 segments. Machine models total ≈ 241 k triangles (M11 ≈ 70 k); ceilings in
   `ArtPass.test.ts` raised (heroes < 30 k, others < 20 k, total < 260 k, bacterium ≤ 800).
-- **Low keeps the M11 machine tessellation**: `MachineModelsLow.ts` is the M11 model set; `MachineViews.setDetail`
-  swaps each instanced batch's geometry by tier (same attributes and programs, swap happens in the settings
+- **Low and Medium keep the M11 machine tessellation**: `MachineModelsLow.ts` is the M11 model set;
+  `MachineViews.setDetail` swaps each instanced batch's geometry by tier (High = dense models) (same attributes and programs, swap happens in the settings
   screen). Villus far LODs keep their M11 segment counts on every tier; near LODs are denser (wobbled 8 × 22 × 18).
   Remaining Low growth is landmarks, scatter and cavern geometry (shared across tiers). Lever if Low must drop:
   give `Scatter.ts`/`Cavern.ts` the same lo/hi swap.
-- **MSAA** on the post scene target: ×4 High, ×2 Medium (`PostFX.configure`; Low renders straight to the canvas
-  without AA, as before). The target is allocated un-flagged so the multisampled colour renderbuffer and the
+- **MSAA** on the post scene target: ×4 on High only (`PostFX.configure`; Medium has no MSAA, Low renders straight
+  to the canvas without AA, as before). The target is allocated un-flagged so the multisampled colour renderbuffer and the
   resolve texture are both sRGB (three.js otherwise allocates a linear renderbuffer for XR-flagged targets and the
   resolve blit fails). No program changes.
 - **High DOF**: four-tap widened sample of the existing quarter-res blur (no new pass), range 22–62 m, strength

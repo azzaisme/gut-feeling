@@ -445,8 +445,8 @@ export class MachineViews {
   private bacteriaScale = 1;
   setDetail(detail: number): void {
     this.bacteriaScale = Math.max(0.4, Math.min(1, 0.4 + 0.6 * detail));
-    // M12: Low (detail < 0.5) draws the M11-tessellation models; Medium/High the dense ones.
-    const lowGeo = detail < 0.5;
+    // M12: Low and Medium (detail < 1) draw the M11-tessellation models; High the dense ones.
+    const lowGeo = detail < 0.99;
     for (const p of this.geoPairs) {
       const g = lowGeo ? p.lo : p.hi;
       if (p.mesh.geometry !== g) p.mesh.geometry = g;
