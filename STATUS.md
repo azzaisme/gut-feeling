@@ -1,6 +1,6 @@
 # STATUS
 
-Current milestone: **M12 Art pass 4** (branch `claude/m12-art-pass-4`, built on M11). M11, M10, M9 and M8 evidence follow the M12 section.
+Current milestone: **M13 Global render & geometry audit** (branch `claude/m13-render-audit`, built on M12). M12, M11, M10, M9 and M8 evidence follow the M13 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
 1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
@@ -18,11 +18,62 @@ named. M7 … M0 sections further down are kept as history.
 | M5 Automation | **Implemented and tested** |
 | M6 Full campaign | **Implemented and tested** |
 | M7 Presentation | **Implemented and tested** |
+| M13 Render & geometry audit (owner-requested, after M12) | **Implemented and tested in this container** (see *M13 render audit*); real-GPU re-measure needed (`docs/PERFORMANCE.md` §17) |
 | M12 Art pass 4 (owner-requested, after M11) | **Implemented and tested in this container** (see *M12 art pass 4*); real-GPU numbers can now be reported with Settings → Show performance |
 | M11 Art pass 3 (owner-requested, after M10) | **Implemented and tested in this container** (see *M11 art pass 3*); real-GPU frame rate not measured |
 | M10 Art fidelity (owner-requested, after M9) | **Implemented and tested in this container** (see *M10 art fidelity*); real-GPU frame rate not measured |
 | M9 Art pass (owner-requested, after M8) | **Implemented and tested in this container** (see *M9 art pass*); real-GPU frame rate not measured |
 | M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M13 render audit (2026-12-13)
+
+Global rendering and geometry quality audit, done the way the owner asked: the pipeline was investigated first
+(`docs/RENDER_AUDIT.md` *Findings*, written before any fix, with evidence tools: `__gf.renderAudit()`,
+`__gf.renderTweak()`, `scripts/m13-probe.mjs`, `m13-ab.mjs`, `m13-imgstats.py`, `m13-crop.py`, `m13-dpr-check.mjs`,
+`seamStats()`), then fixed through shared factories / materials / render systems, **one commit per fix area**, each
+with a before/after crop in `docs/screenshots/m13-audit/` and a *Fix log* entry (root cause → fix → evidence → cost).
+No per-object overrides, no extra lights, bloom *reduced*. Programs stay **38** (nothing compiles during play).
+
+| # | Area | Root cause found | Fix (shared system) |
+|---|---|---|---|
+| 1 | Normals | wall builders emitted triangle soups (facet normals); `wobble()` left UV-seam creases | `smoothNormals()` (weld by position, 70° crease) in GeometryKit; seams 2 455–3 450 → ≤ 16 per region |
+| 2 | Tessellation | literal segment counts; Medium/Low read a 787-line halved copy; landmarks fixed per tier | factories `sphere/torus/capsule/cylinder/cone/latheOf/tube/strut` × tier scale (0.5/0.75/1.25) + size cap; `MachineModelsLow.ts` deleted |
+| 3 | LOD | villi 2 LODs 13:1 apart (popping, 490 k tris), no scatter LOD, instanced batches drew everything behind the camera | 3-bucket villi (mid LOD), scatter near/far + draw distance, view-cone re-packing |
+| 4 | Tone mapping / bloom / colour space | ACES desaturated emissives; bloom knee inside the fog range; sRGB target double-encoded | Neutral tone mapping, exposure ×1.15, bloom on max channel at 0.82–1.0 and 0.34 strength, RGBA8 target |
+| 5 | Emissive | white additive glints/rims/meniscus clipping to white | tinted highlights + hue-preserving soft limiter in all organic programs |
+| 6 | PBR | no environment, one roughness for all, no metal | procedural PMREM IBL per material family; flesh/frame/metal/glass/jelly ranges; metal tool |
+| 7 | AA | Low and Medium had none (RT path ignores canvas AA) | FXAA in the composite after tone mapping (Low/Medium), MSAA ×4 High |
+| 8 | Resolution / DPR | High capped 1.75 (upscaled on 2×), DPR changes ignored, everyone on Medium | High native to 2×, DPR watcher, first-launch tier from the GPU string (persisted, overridable) |
+| 9 | AO | none | baked sphere-occluder + ground-contact AO in `mergeParts` (0 runtime cost) |
+| 10 | Organic shapes | squashed UV spheres in scatter | `mound/teardrop/mushroomCap` lathe factories |
+
+**Audit correction (honest):** the first bloom A/B blamed bloom for a violet column + pink wash over the basin dome;
+repeated settled captures showed that column with bloom off — it is a time-animated additive effect (F11, not yet
+attributed to one mesh). All later A/Bs settle 24 frames and capture the first variant again.
+
+**Screenshots**: `docs/screenshots/m13-audit/*` (per-fix crops, baseline captures, JSON audits),
+`docs/screenshots/m13-*.png` (High, 2× DPR, same moments as M12), **`m13-hero-vs-reference.jpg`**, `m13-vs-m12.jpg`,
+`m13-tiers.jpg`, `m13-compare-*.jpg`.
+
+**Performance** — `docs/PERFORMANCE.md` §17. At the owner's real-GPU viewpoints: Low 272 k/367 k triangles (M12
+407 k/639 k), Medium 502 k/623 k (820 k/956 k), High 999 k/1.26 M (1.22 M/1.48 M); draws 64–94; programs 38.
+Low gains one full-screen composite (FXAA + grade). Frame rate on the Iris Xe is **not measured** here.
+
+RESULTS_TABLE_PLACEHOLDER
+
+**Remaining gaps (honest)**
+- **Real-GPU numbers**: the ≥ 45 fps Medium / ≥ 30 fps High targets on Iris Xe are unverified; triangles fell 35–43 %
+  on Low/Medium at the owner's viewpoints but the transparent layers (20–28 per view: haze cards, shafts, motes,
+  films, glass) are unchanged and are the likely fill-rate cost. Re-measure with `measure-perf.mjs --campaign4`.
+- The time-animated violet column / pink wash in the basin hero view (F11) is not yet attributed to a mesh.
+- Squashed spheres inside machine models (lobes, segments) were not converted to organic factories (scatter only).
+- Landmark / scatter / cavern tessellation follows the tier chosen at boot (machines and LOD distances switch live).
+- No real transmission/refraction: glass is fresnel + env reflection + emissive liquid; no SSAO (baked AO only);
+  DOF is still the M11 distance blur.
+- Low on SwiftShader is ~45 % slower per frame (the composite pass on a CPU rasteriser); two e2e assertions were made
+  frame-rate independent / given more time because of it (m4 order phase, m1 tools test 180 s).
+- Deferred-from-M12 items not covered by this audit (honey glass thickness, carved filigree, walkway edges, river,
+  vistas, teal gumdrop microbes, held-tool hand) remain open art work.
 
 ## M12 art pass 4 (2026-12-13, owner reference `docs/reference/art-target.png`)
 

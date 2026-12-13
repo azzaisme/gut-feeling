@@ -566,3 +566,67 @@ What changed and where the cost is:
 - Art changes in existing program branches (glass liquid, organic frames, microbe jelly + eyes, villus shading,
   tissue stream mirror strip and wetter floor): no new programs and no new draws (arch cells merge into the
   arch lattice draw, channel banks into the tissue mesh, the held tool keeps its 2 draws).
+
+## 17. M13 render audit measurements (2026-12-13)
+
+Full findings, root causes and per-fix costs: `docs/RENDER_AUDIT.md`. All numbers below come from this container
+(SwiftShader on 4 Xeon cores, no GPU, 1280×720, DPR 1, adaptive off): draws/triangles/programs/passes are exact;
+frame times prove function only. **The owner's Iris Xe numbers (`docs/perf-real-gpu.md`) must be re-taken** with
+`node scripts/measure-perf.mjs <url> <tier> 20 --campaign4 --view=basin|distal` (or Settings → Show performance →
+Copy stats) — nothing here can promise the ≥ 45 fps Medium target.
+
+**A. The owner's real-GPU viewpoints** (`scripts/m13-probe.mjs`, Stage 1–5 reference campaign, `renderAudit()`):
+
+| Tier · view | M12 draws / tris | M13 draws / tris | Δ tris |
+|---|---|---|---|
+| Low · basin | 62 / 407 k | 64 / **272 k** | −33 % |
+| Low · distal | 77 / 639 k | 78 / **367 k** | −43 % |
+| Medium · basin | 70 / 820 k | 77 / **502 k** | −39 % |
+| Medium · distal | 85 / 956 k | 89 / **623 k** | −35 % |
+| High · basin | 73 / 1.22 M | 80 / 999 k | −18 % |
+| High · distal | 88 / 1.48 M | 94 / 1.26 M | −15 % |
+| Low · basin hero / distal hero | 61 / 373 k · 77 / 640 k | 62 / 261 k · 77 / 386 k | −30 % · −40 % |
+| Medium · basin hero / distal hero | 70 / 620 k · 85 / 949 k | 73 / 432 k · 89 / 662 k | −30 % · −30 % |
+| High · basin hero / distal hero | 73 / 1.08 M · 88 / 1.50 M | 79 / 882 k · 94 / 1.34 M | −18 % · −10 % |
+
+Programs **38** on every tier and view (no compile during play; e2e asserts it). Draws +1 (Low: composite) and +4–7
+(Medium/High: the villus mid LOD and the scatter far buckets) — far below the 150 budget.
+
+**B. Stress scene** (same command as §16: `--stress=150 --campaign5 --links=250`, 281 structures, 247 links):
+
+| Tier · view | Draws | Triangles (M12 → M13) | Programs | CPU p95 | Frame median / p95 (SwiftShader) |
+|---|---|---|---|---|---|
+| Low · basin | 96 | 662 k → **530 k** | 38 | 18.9 ms | 400 / 567 ms |
+| Low · distal | 104 | 778 k → **508 k** | 38 | 23.0 ms | 383 / 1,950 ms |
+| Medium · basin | 107 | 1.01 M → **847 k** | 38 | 56.5 ms | 633 / 1,933 ms |
+| Medium · distal | 115 | 1.01 M → **815 k** | 38 | 73.5 ms | 650 / 1,500 ms |
+| High · basin | 110 | 1.66 M → 1.63 M | 38 | 39.2 ms | 983 / 1,200 ms |
+| High · distal | 122 | 1.67 M → 1.66 M | 38 | 44.3 ms | 967 / 1,167 ms |
+
+In the stress scene Medium's 281 machines are now drawn at ¾ tessellation (M12 Medium used the halved M11 copies),
+which eats part of the villus/scatter savings; High spends its savings on ×1.25 machines and landmarks.
+
+**C. Full-screen passes and render targets per tier** (drawing buffer = CSS × ratio; DPR 1 → native 1080p):
+
+| Tier | M12 | M13 |
+|---|---|---|
+| Low | scene → canvas, 0 post passes, **no AA** | scene → RGBA8 target → composite (**FXAA** + grade): +1 full-res pass |
+| Medium | scene → RGBA8 (sRGB-format) target, bright/blur/blur at ⅛, composite, **no AA** | same passes; target single-encoded RGBA8; **FXAA folded into the composite** (no extra pass) |
+| High | scene → MSAA ×4 target, bloom ¼ ×3, haze ¼ ×3, composite; DPR cap 1.75 | same passes; DPR cap **2** (2× displays now native: 1.31× pixels there, unchanged at DPR 1) |
+
+On SwiftShader the Low composite costs ~100 ms per frame (median 217 → 317 ms in a plain niche walk) because the CPU
+rasterises the full-screen pass; on an Iris-Xe-class GPU a 1080p pass with ≤ 9 bilinear taps is ≈ 0.3–0.5 ms
+(estimate, to be confirmed by the owner's re-measure).
+
+**D. Expected effect on the Iris Xe** (estimates, not measurements): the owner's run was GPU-bound with draws ≤ 87.
+M13 removes 33–43 % of Low and 35–39 % of Medium triangles at those viewpoints versus M12 (the build the owner
+expected to be slower than the measured M11), removes the M12 milky bloom lift (cheaper bloom threshold, same pass
+count) and adds one cheap pass on Low only. Whether Medium clears 45 fps at 1080p depends on fill rate (transparent
+layers are unchanged: 20–28 per view — see RENDER_AUDIT F11) and must be measured.
+
+**E. Memory**: the per-tier machine sets are built on demand; only the boot tier's set exists unless the player
+switches tier (M12 kept the dense set and the Low copy alive on every tier). One 256-px PMREM (≈ 6 MB) for IBL. JS
+heap in the stress scene after that change (final build): **Low 141 MB** (M12 202), **Medium 190 / 159 MB** (M12
+179 / 202); High 228–257 MB (×1.25 machine/landmark tessellation; under the 400 MB budget). The final-build Medium
+re-run measured SwiftShader medians 483 / 600 ms and Low 367 ms (rows in B are the pre-change run; draws/triangles
+identical). m8-memory e2e: geometries 101 / textures 9 / programs 38 flat over 10 new-game/load cycles.
