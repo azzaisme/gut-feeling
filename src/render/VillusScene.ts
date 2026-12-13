@@ -46,7 +46,7 @@ import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
-import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildScatter, layoutBlocked, poolParts, regionBlocked, streamParts } from './Scatter';
 import { buildCavern, cavernTissue, cavernWindows, type CavernArea } from './Cavern';
 
 /** Giant villi closer than this use the detailed mesh. */
@@ -171,7 +171,19 @@ function tissueParts(): Part[] {
   // M9: a shallow luminous stream winding round the wall band (merged into the tissue mesh).
   const blockedV = regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: 0, half: east + 0.15 }]);
   parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedV));
+  parts.push(...poolParts('villus', cx, cz, R, villusFloorBlocked(), 8));
   return parts;
+}
+
+/** M11 mid-ground keep-clear: pads, shelves, ramps, sockets, the inflow site, the main path. */
+function villusFloorBlocked(): (x: number, z: number) => boolean {
+  const [cx, , cz] = VILLUS.center;
+  const R = VILLUS.radius;
+  return layoutBlocked(cx, cz, VILLUS, [
+    { minX: 36, maxX: 90, minZ: -3, maxZ: 3 }, // main path west mouth → basin gate
+    { minX: 41, maxX: 46.5, minZ: -8.5, maxZ: -3.5 }, // tissue seep
+    { minX: 75, maxX: 87, minZ: -7, maxZ: 7 }, // capillary arch legs and gate approach
+  ], [], [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.15 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.15 }]);
 }
 
 /** Veins on walls/dome/arch: thin bright filaments along noise ridges (aGlow mask). */
@@ -212,7 +224,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
   const rng = new Random('villus-cosmetic');
   const [cx, , cz] = VILLUS.center;
   const R = VILLUS.radius;
-  const scatter = buildScatter(group, uniforms, { name: 'villus', cx, cz, R, blocked: regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.15 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.15 }]), tufts: 44, crystals: 22 }, preset);
+  const scatter = buildScatter(group, uniforms, { name: 'villus', cx, cz, R, blocked: regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, VILLUS.corridor.halfWidth) + 0.15 }, { angle: 0, half: mouthHalfAngle(R, VILLUS.gate.tunnelHalfWidth) + 0.15 }]), tufts: 44, crystals: 22, floor: { blocked: villusFloorBlocked(), moss: 28, sprouts: 36, mushrooms: 18, pebbles: 14, tufts: 18, crystals: 10 } }, preset);
 
   const cavernArea: CavernArea = {
     name: 'villus', cx, cz, R, wallH: VILLUS.wallHeight,

@@ -41,7 +41,7 @@ import { ACID_ZONES } from '../data/world';
 import { acidFlooded } from '../sim/Environment';
 import { tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import type { QualityPreset } from './QualityPresets';
-import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildScatter, layoutBlocked, poolParts, regionBlocked, streamParts } from './Scatter';
 import { buildCavern, cavernTissue, cavernWindows, type CavernArea } from './Cavern';
 
 export interface NicheView {
@@ -127,6 +127,13 @@ function nicheBlocked(): (x: number, z: number) => boolean {
   return regionBlocked(0, 0, rects, [{ angle: 0, half: gateGapHalfAngle() + 0.2 }]);
 }
 
+/** M11 mid-ground keep-clear: pads, shelves, ramps, sockets, prebuilt starter machines, spawn, gate path. */
+function nicheFloorBlocked(): (x: number, z: number) => boolean {
+  const base = nicheBlocked();
+  const fine = layoutBlocked(0, 0, NICHE, [{ minX: 8, maxX: 25, minZ: -3.5, maxZ: 3.5 }], [{ x: NICHE.spawn[0], z: NICHE.spawn[2], r: 3 }, ...NICHE.prebuilt.map((p) => ({ x: p.position[0], z: p.position[2], r: 2.6 }))], [{ angle: 0, half: gateGapHalfAngle() + 0.2 }]);
+  return (x, z) => base(x, z) || fine(x, z);
+}
+
 function tissueParts(): Part[] {
   const parts: Part[] = [];
   const floor = new CircleGeometry(NICHE.radius + 1.2, 96, 0, Math.PI * 2);
@@ -151,6 +158,7 @@ function tissueParts(): Part[] {
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // M9: a shallow luminous stream round the wall band (merged into the tissue mesh).
   parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked()));
+  parts.push(...poolParts('niche', 0, 0, NICHE.radius, nicheFloorBlocked(), 4));
   return parts;
 }
 
@@ -176,7 +184,7 @@ export function buildNicheView(preset: QualityPreset): NicheView {
   const region = new Group();
   region.name = 'niche-region';
   scene.add(region);
-  const scatter = buildScatter(region, uniforms, { name: 'niche', cx: 0, cz: 0, R: NICHE.radius, band: 6.5, blocked: nicheBlocked(), tufts: 34, crystals: 18 }, preset);
+  const scatter = buildScatter(region, uniforms, { name: 'niche', cx: 0, cz: 0, R: NICHE.radius, band: 6.5, blocked: nicheBlocked(), tufts: 34, crystals: 18, floor: { blocked: nicheFloorBlocked(), moss: 14, sprouts: 18, mushrooms: 8, pebbles: 6, tufts: 8, crystals: 4 } }, preset);
 
   // Fixed light set (part of every shader key): one hemisphere + one directional, no shadows.
   // M9: warmer, more saturated key (amber backlight) and a rose ground bounce.

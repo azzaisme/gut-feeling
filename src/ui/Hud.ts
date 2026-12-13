@@ -56,6 +56,10 @@ export class Hud {
   private readonly region: HTMLElement;
   private readonly regionSub: HTMLElement;
   private readonly regionBars: Record<string, ReturnType<typeof bar>> = {};
+  /** M11 compact HUD: one recovery bar + % (H/N/B/P/G rows expand with Tab). */
+  private readonly regionRecovery = bar();
+  private readonly objMore: HTMLElement;
+  private readonly slotLabel: HTMLElement;
   private readonly caption: HTMLElement;
   private readonly captionText: HTMLElement;
   private readonly prompt: HTMLElement;
@@ -111,7 +115,10 @@ export class Hud {
       objBarsEl.append(el('div', { class: 'obj-row' }, label, b.root, text));
       this.objBars.push({ label, fill: b.fill, text });
     }
-    const objective = el('div', { class: 'hud-panel hud-objective' }, this.objTitle, objBarsEl, this.objStep, this.objHint);
+    // M11 compact objective: title + up to three checkbox rows and the current step on one line;
+    // further rows and the hint expand with Tab (diagnostics) and are always in the J log.
+    this.objMore = el('div', { class: 'obj-more' });
+    const objective = el('div', { class: 'hud-panel hud-objective' }, this.objTitle, objBarsEl, this.objMore, this.objStep, this.objHint);
     this.objective = objective;
     this.finTitle = el('div', { class: 'fin-title', id: 'hud-finale-title' });
     const track = el('div', { class: 'fin-track', 'aria-hidden': 'true' });
@@ -137,13 +144,20 @@ export class Hud {
     this.emergency.hidden = true;
     this.region = el('div', { class: 'region-title' });
     this.regionSub = el('div', { class: 'region-sub' });
-    const regionPanel = el('div', { class: 'hud-panel hud-region' }, this.region, this.regionSub);
+    const regionPanel = el(
+      'div',
+      { class: 'hud-panel hud-region' },
+      el('div', { class: 'region-head' }, el('span', { class: 'region-icon', 'aria-hidden': 'true' }, '❦'), this.region),
+      el('div', { class: 'region-rec', title: 'Regional recovery' }, this.regionRecovery.root, this.regionRecovery.label),
+      this.regionSub,
+    );
     for (const [k, name] of [['H', 'Hydration'], ['N', 'Nutrients'], ['B', 'Barrier'], ['P', 'Pathogens'], ['G', 'Pressure']] as const) {
       const b = bar();
       this.regionBars[k] = b;
       regionPanel.append(el('div', { class: 'region-row', title: name }, el('span', { class: 'region-k' }, k), b.root, b.label));
     }
     regionPanel.append(el('div', { class: 'region-tip' }, 'Tab: diagnostics'));
+    this.regionRecovery.label.id = 'hud-recovery';
     this.captionText = el('span', { class: 'caption-text', id: 'hud-caption' });
     this.caption = el('div', { class: 'hud-caption', role: 'status', 'aria-live': 'polite' }, el('span', { class: 'wave', 'aria-hidden': 'true' }, el('i'), el('i'), el('i'), el('i')), this.captionText);
     this.caption.hidden = true;
@@ -155,6 +169,9 @@ export class Hud {
     this.result.hidden = true;
     this.tool = el('div', { class: 'hud-tool', id: 'hud-tool' });
     this.hotbar = el('div', { class: 'hotbar', id: 'hotbar' });
+    // M11 icon hotbar: the selected slot's name and cost show above the bar (every slot keeps its
+    // name and cost in its title and accessible text).
+    this.slotLabel = el('div', { class: 'hotbar-label', id: 'hotbar-label', 'aria-live': 'polite' });
     for (let i = 0; i < 8; i++) {
       const s = el('div', { class: 'slot' });
       this.slots.push(s);
@@ -193,6 +210,7 @@ export class Hud {
       this.result,
       this.caption,
       this.tool,
+      this.slotLabel,
       this.hotbar,
       this.hint,
     );
@@ -257,7 +275,13 @@ export class Hud {
       s.classList.toggle('unaffordable', !!def && (biomass < def.cost || def.stage > stage));
       const title = def ? (def.stage > stage ? `Locked: unlocks at Stage ${def.stage}` : `${def.name} — ${def.cost} Biomass`) : 'Empty slot (assign one in the catalogue, B)';
       if (s.title !== title) s.title = title;
+      if (s.getAttribute('aria-label') !== `${i + 1}: ${title}`) s.setAttribute('aria-label', `${i + 1}: ${title}`);
     });
+    const sel = slots[selected];
+    const sd = sel ? MACHINES[sel] : null;
+    const lbl = sd ? `${sd.name} · ${sd.cost} ❀${sd.stage > stage ? ' · locked' : biomass < sd.cost ? ' · need more Biomass' : ''}` : '';
+    setText(this.slotLabel, lbl);
+    if (this.slotLabel.hidden !== !lbl) this.slotLabel.hidden = !lbl;
   }
 
   setTool(text: string): void {
@@ -293,10 +317,12 @@ export class Hud {
   setDiagnostics(d: RegionDiagnostics | null, bottlenecks: readonly { name: string; region: string; blockedSeconds: number; now: string }[] = []): void {
     if (!d) {
       if (!this.diag.hidden) this.diag.hidden = true;
+      this.root.classList.remove('hud-expanded');
       this.diagKey = '';
       return;
     }
     this.diag.hidden = false;
+    this.root.classList.add('hud-expanded');
     const key = JSON.stringify([d.metrics.map((m) => [Math.round(m.value), m.trend, m.causes]), d.issues.map((i) => i.text), d.recommendation, bottlenecks.map((b) => [b.name, Math.round(b.blockedSeconds), b.now])]);
     if (key === this.diagKey) return;
     this.diagKey = key;
@@ -392,6 +418,9 @@ export class Hud {
       const last = STAGE_GATES[STAGE_GATES.length - 1];
       setText(this.objTitle, `${last ? `Stage ${last.stage}` : 'Stage'} complete ✓`);
     }
+    const more = Math.max(0, rows.length - 3);
+    setText(this.objMore, more ? `+${more} more · Tab` : '');
+    if (this.objMore.hidden !== !more) this.objMore.hidden = !more;
     this.objBars.forEach((row, i) => {
       const r = rows[i];
       setText(row.label, r ? r.label : '');
@@ -451,6 +480,9 @@ export class Hud {
     const open = Object.values(s.regions).filter((x) => x.unlocked).length;
     setText(this.region, place ?? `${REGIONS[regionId].name}`);
     setText(this.regionSub, `Recovery ${Math.round(r.recovery)} ${arrow}${open > 1 ? ` · Global ${Math.round(globalHealth(s))}` : ''}`);
+    const rw = `${Math.round(Math.max(0, Math.min(100, r.recovery)))}%`;
+    if (this.regionRecovery.fill.style.width !== rw) this.regionRecovery.fill.style.width = rw;
+    setText(this.regionRecovery.label, `${rw} ${arrow}`);
     const vals: Record<string, number> = { H: r.hydration, N: r.nutrients, B: r.barrier, P: r.pathogen, G: r.pressure };
     for (const [k, b] of Object.entries(this.regionBars)) {
       const v = vals[k] ?? 0;
@@ -472,7 +504,12 @@ export class Hud {
       const next = this.captionQueue.shift();
       if (next) {
         setText(this.captionText, next.text);
+        this.caption.title = next.text;
         this.caption.hidden = false;
+        // M11: one short line that fades in and out (the full line stays in the J log).
+        this.caption.classList.remove('fade');
+        void this.caption.offsetWidth;
+        this.caption.classList.add('fade');
         this.captionUntil = now + CAPTION_SECONDS;
       } else if (!this.caption.hidden) {
         this.caption.hidden = true;

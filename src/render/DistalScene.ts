@@ -54,7 +54,8 @@ import { flipFaces, gradientCapsule, hash3, mergeParts, wobble, type Part } from
 import { machineBodyMaterial, machineSacMaterial, tissueMaterial, villusSwayMaterial, type SharedUniforms } from './Materials';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
-import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildScatter, decorBlocked, poolParts, regionBlocked, streamParts } from './Scatter';
+import { FRAME } from './MachineModels';
 import { buildCavern, cavernTissue, cavernWindows, glassLandmark, type CavernArea } from './Cavern';
 
 const MAX_FLORA = 140;
@@ -122,35 +123,35 @@ function buildArch(uniforms: SharedUniforms) {
   tubeGeo.setAttribute('color', new BufferAttribute(new Float32Array(tubeGeo.getAttribute('position').count * 3).fill(1), 3));
   const lattice: Part[] = [];
   const frames = curve.computeFrenetFrames(60, false);
-  // Longitudinal ribs around the tube.
-  for (let k = 0; k < 7; k++) {
-    const th = (k / 7) * Math.PI * 2;
+  // M11: an irregular pearl-glass cell lattice (organic-frame look): weaving longitudinal ribs and
+  // staggered cross-struts between neighbouring ribs, so the openings read as rounded cells
+  // (honeycomb-like) instead of a ring grid; blobby joints.
+  const K = 9;
+  const N = 60;
+  const ribPt = (k: number, i: number): Vector3 => {
+    const ii = Math.max(0, Math.min(N, i));
+    const p = curve.getPointAt(ii / N);
+    const n = frames.normals[ii]!;
+    const b = frames.binormals[ii]!;
+    const th = (k / K) * Math.PI * 2 + Math.sin(ii * 0.42 + k * 1.9) * 0.22;
+    const wob = 1.03 * (1 + 0.05 * Math.sin(ii * 0.9 + k * 2.1));
+    return p.clone().addScaledVector(n, Math.cos(th) * R0 * wob).addScaledVector(b, Math.sin(th) * R0 * wob);
+  };
+  for (let k = 0; k < K; k++) {
     const rp: Vector3[] = [];
-    for (let i = 0; i <= 60; i++) {
-      const p = curve.getPointAt(i / 60);
-      const n = frames.normals[i]!;
-      const b = frames.binormals[i]!;
-      const wob = 1 + 0.06 * Math.sin(i * 0.9 + k * 2.1);
-      rp.push(p.clone().addScaledVector(n, Math.cos(th + Math.sin(i * 0.35 + k) * 0.18) * R0 * 1.03 * wob).addScaledVector(b, Math.sin(th + Math.sin(i * 0.35 + k) * 0.18) * R0 * 1.03 * wob));
-    }
-    const g = new TubeGeometry(new CatmullRomCurve3(rp), 120, 0.11, 5, false);
-    lattice.push({ geometry: g, color: '#ffe2c8', color2: '#f0b898', glow: 0.35 });
+    for (let i = 0; i <= N; i++) rp.push(ribPt(k, i));
+    lattice.push({ geometry: new TubeGeometry(new CatmullRomCurve3(rp), 120, 0.1, 5, false), color: '#ffe6e0', color2: '#f4c4c8', glow: FRAME + 0.3 });
   }
-  // Cross rings (cells between them), slightly irregular.
-  for (let i = 1; i < 30; i++) {
-    const u = i / 30;
-    const fi = Math.round(u * 60);
-    const p = curve.getPointAt(u);
-    const n = frames.normals[fi]!;
-    const b = frames.binormals[fi]!;
-    const rp: Vector3[] = [];
-    for (let k = 0; k < 16; k++) {
-      const th = (k / 16) * Math.PI * 2;
-      const j = 1 + 0.05 * Math.sin(k * 1.7 + i);
-      rp.push(p.clone().addScaledVector(n, Math.cos(th) * R0 * 1.04 * j).addScaledVector(b, Math.sin(th) * R0 * 1.04 * j).add(new Vector3(0, 0, 0)));
+  for (let k = 0; k < K; k++) {
+    for (let i = 2 + (k % 2) * 2; i < N - 1; i += 4) {
+      const a = ribPt(k, i);
+      const b = ribPt((k + 1) % K, i + 1);
+      const mid = a.clone().add(b).multiplyScalar(0.5);
+      const c = curve.getPointAt(Math.min(1, (i + 0.5) / N));
+      mid.add(mid.clone().sub(c).multiplyScalar(0.04));
+      lattice.push({ geometry: new TubeGeometry(new CatmullRomCurve3([a, mid, b]), 6, 0.075 + ((i + k) % 3) * 0.015, 5, false), color: '#ffe0dc', color2: '#f0bcc4', glow: FRAME + 0.25 });
+      lattice.push({ geometry: new SphereGeometry(0.15, 7, 5), color: '#fff0ec', glow: FRAME + 0.3, position: [a.x, a.y, a.z] });
     }
-    const g = new TubeGeometry(new CatmullRomCurve3(rp, true), 32, 0.085 + (i % 3) * 0.02, 5, true);
-    lattice.push({ geometry: g, color: '#ffd8c0', color2: '#e8a890', glow: 0.3 });
   }
   const latticeGeo = mergeParts(lattice);
   latticeGeo.scale(1, 1, ZS);
@@ -267,7 +268,15 @@ function tissueParts(): Part[] {
   // M9: luminous stream round the wall band (merged into the tissue mesh).
   const blockedD = regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: north + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
   parts.push(...streamParts(cx, cz, R - 4.4, [[0, Math.PI * 2]], blockedD));
+  parts.push(...poolParts('distal', cx, cz, R, distalFloorBlocked(), 10));
   return parts;
+}
+
+/** M11 mid-ground keep-clear (the distal decor clearance is already path/pad/socket-fine). */
+function distalFloorBlocked(): (x: number, z: number) => boolean {
+  const [cx, , cz] = DISTAL.center;
+  const R = DISTAL.radius;
+  return decorBlocked(cx, cz, DISTAL_DECOR_CLEAR, [], [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }], 0.4);
 }
 
 /** Veins: thin bright filaments along noise ridges on walls and dome (aGlow mask). */
@@ -306,7 +315,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   const rng = new Random('distal-cosmetic');
   const [cx, , cz] = DISTAL.center;
   const R = DISTAL.radius;
-  const scatter = buildScatter(group, uniforms, { name: 'distal', cx, cz, R, blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }]), tufts: 44, crystals: 34 }, preset);
+  const scatter = buildScatter(group, uniforms, { name: 'distal', cx, cz, R, blocked: regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: mouthHalfAngle(R, DISTAL.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, DISTAL.outlet.corridor.halfWidth) + 0.15 }]), tufts: 44, crystals: 34, floor: { blocked: distalFloorBlocked(), moss: 34, sprouts: 44, mushrooms: 22, pebbles: 20, tufts: 22, crystals: 12 } }, preset);
   const o = DISTAL.outlet;
 
   const cavernArea: CavernArea = {

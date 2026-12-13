@@ -77,11 +77,14 @@ describe('Glass machines and microbes (M9)', () => {
     for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
       const m = build();
       const tris = (m.body.getAttribute('position').count + (m.sac?.getAttribute('position').count ?? 0)) / 3;
-      expect(tris, key).toBeLessThan(5000);
+      // M11 (DECISIONS 2026-12-13, art fidelity first): the hero glass machines with filigree
+      // frames (fermenter, beacon, mucus gland) may reach 8,000; every other model stays < 5,000.
+      expect(tris, key).toBeLessThan(['fermenter', 'immuneBeacon', 'mucusGland'].includes(key) ? 8000 : 5000);
       total += tris;
     }
-    // M8 total 49,718; the art pass may add at most ~15 %.
-    expect(total).toBeLessThan(57500);
+    // M8 total 49,718; M9 allowed ~15 %; M11 frames raise the ceiling to 72,000 (one instanced
+    // draw per model either way — the cost is vertices, recorded in PERFORMANCE.md §15).
+    expect(total).toBeLessThan(72000);
     // M10: microbes are drawn big (half as many per colony), so the blob is smooth but still
     // bounded; the face stays a shader.
     expect(bacteriumGeometry().getAttribute('position').count / 3).toBeLessThanOrEqual(200);
@@ -97,8 +100,8 @@ describe('Glass machines and microbes (M9)', () => {
   });
   it('uses three fixed program keys (body, glass, microbe) shared by every instance', () => {
     const u = uniforms();
-    expect(machineBodyMaterial(u).customProgramCacheKey()).toBe('machine-body-v3');
-    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v2');
+    expect(machineBodyMaterial(u).customProgramCacheKey()).toBe('machine-body-v4');
+    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v3');
     expect(microbeMaterial(u, 0.1).customProgramCacheKey()).toBe(microbeMaterial(u, 0.34).customProgramCacheKey());
   });
 });

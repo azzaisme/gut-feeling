@@ -18,8 +18,6 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
-  CatmullRomCurve3,
-  TubeGeometry,
   CircleGeometry,
   Color,
   CylinderGeometry,
@@ -46,10 +44,11 @@ import type { WorldState } from '../sim/WorldState';
 import { rampBox } from '../world/NicheLayout';
 import { mouthHalfAngle } from '../world/WorldLayout';
 import { flipFaces, hash3, mergeParts, wobble, type Part } from './GeometryKit';
-import { machineSacMaterial, tissueMaterial, type SharedUniforms } from './Materials';
+import { machineBodyMaterial, machineSacMaterial, tissueMaterial, type SharedUniforms } from './Materials';
+import { FRAME, filigreeCage, frameRoots } from './MachineModels';
 import { softSprite } from './NicheScene';
 import type { QualityPreset } from './QualityPresets';
-import { buildScatter, regionBlocked, streamParts } from './Scatter';
+import { buildScatter, layoutBlocked, poolParts, regionBlocked, streamParts } from './Scatter';
 import { buildCavern, cavernTissue, cavernWindows, glassLandmark, type CavernArea } from './Cavern';
 
 const MAX_BUBBLES = 360;
@@ -131,29 +130,7 @@ function tissueParts(): Part[] {
   parts.push({ geometry: sfloor, color: '#a85270', color2: '#8a4266', position: [cx, 0.005, cz + R + 2] });
   // Central fermentation chamber (M10 hero landmark): a glowing root plinth, a thick organic lattice
   // over the glass dome (meridian arches + rings) and root legs splaying into the floor.
-  parts.push({ geometry: wobble(lathe([[ch.radius + 0.9, 0], [ch.radius + 0.7, 0.6], [ch.radius + 0.2, 1.2], [ch.radius - 0.2, 1.35], [0, 1.3]], 48), 0.08, 2.2), color: '#f08878', color2: '#ffb080', glow: 0.3, position: [ch.center[0], 0, ch.center[2]] });
-  const domeH = ch.height - 1.2;
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    const rib = new TorusGeometry(ch.radius + 0.2, 0.3, 8, 28, Math.PI);
-    rib.rotateY(a);
-    parts.push({ geometry: wobble(rib, 0.06, 3.1, i), color: '#e8984a', color2: '#c87038', glow: 0.32, position: [ch.center[0], 1.2, ch.center[2]], scale: [1, domeH / (ch.radius + 0.2), 1] });
-  }
-  for (const [fy, tube] of [[0.35, 0.22], [0.68, 0.2], [0.9, 0.18]] as const) {
-    const ry = Math.sqrt(Math.max(0, 1 - fy * fy)) * (ch.radius + 0.2);
-    const ring = new TorusGeometry(ry, tube, 8, 48);
-    ring.rotateX(Math.PI / 2);
-    parts.push({ geometry: wobble(ring, 0.05, 4, fy * 10), color: '#e8984a', color2: '#c87038', glow: 0.32, position: [ch.center[0], 1.2 + fy * domeH, ch.center[2]] });
-  }
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2 + 0.13;
-    const c = Math.cos(a), sn = Math.sin(a);
-    const r0 = ch.radius + 0.5;
-    const r1 = ch.radius + 2.1 + (i % 3) * 0.35;
-    const curve = new CatmullRomCurve3([new Vector3(c * r0, 1.8, sn * r0), new Vector3(c * (r0 + 0.7), 0.9, sn * (r0 + 0.7)), new Vector3(c * r1, 0.08, sn * r1)]);
-    parts.push({ geometry: new TubeGeometry(curve, 10, 0.24 - (i % 2) * 0.06, 7, false), color: '#d07468', color2: '#b05a58', glow: 0.2, position: [ch.center[0], 0, ch.center[2]] });
-  }
-  parts.push({ geometry: new TorusGeometry(ch.radius + 0.35, 0.36, 10, 48), color: '#ffd08a', glow: 0.85, position: [ch.center[0], 1.25, ch.center[2]], rotation: [Math.PI / 2, 0, 0] });
+  parts.push({ geometry: wobble(lathe([[ch.radius + 0.9, 0], [ch.radius + 0.7, 0.6], [ch.radius + 0.2, 1.2], [ch.radius - 0.2, 1.35], [0, 1.3]], 48), 0.08, 2.2), color: '#5e2e40', color2: '#6e3a4a', glow: 0.05, position: [ch.center[0], 0, ch.center[2]] });
   // Gas chimney at the chamber crown (the chamber's own vent, decorative).
   parts.push({ geometry: lathe([[0.6, 0], [0.45, 0.8], [0.7, 1.6], [0.9, 1.9]], 20), color: '#c08a6a', color2: '#9a6852', glow: 0.4, position: [ch.center[0], ch.height - 0.2, ch.center[2]] });
   // Bubble pool rims (the gas pockets): low lips around each pool.
@@ -163,7 +140,21 @@ function tissueParts(): Part[] {
   // M9: luminous stream round the wall band (merged into the tissue mesh).
   const blockedB = regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
   parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedB));
+  // M11 mid-ground: small glowing cyan pools between machines and paths.
+  parts.push(...poolParts('basin', cx, cz, R, basinFloorBlocked(), 10));
   return parts;
+}
+
+/** M11 mid-ground keep-clear: pads, shelves, ramps, sockets, pockets, the chamber and its ring path, paths. */
+function basinFloorBlocked(): (x: number, z: number) => boolean {
+  const [cx, , cz] = BASIN.center;
+  const R = BASIN.radius;
+  const ch = BASIN.chamber;
+  return layoutBlocked(cx, cz, BASIN, [
+    { minX: 95, maxX: 104, minZ: -3.6, maxZ: 3.6 }, // west mouth → west pad
+    { minX: 121, maxX: 129, minZ: 8, maxZ: 30 }, // path to the distal gate
+    { minX: 117, maxX: 133, minZ: -3, maxZ: 3 }, // pads → chamber
+  ], [{ x: ch.center[0], z: ch.center[2], r: ch.radius + 3.6 }], [{ angle: Math.PI, half: mouthHalfAngle(R, BASIN.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, BASIN.gate.tunnelHalfWidth) + 0.15 }]);
 }
 
 /** Veins: thin bright filaments along noise ridges on walls and dome (aGlow mask). */
@@ -202,7 +193,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   const rng = new Random('basin-cosmetic');
   const [cx, , cz] = BASIN.center;
   const R = BASIN.radius;
-  const scatter = buildScatter(group, uniforms, { name: 'basin', cx, cz, R, blocked: regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, BASIN.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, BASIN.gate.tunnelHalfWidth) + 0.15 }]), tufts: 40, crystals: 30 }, preset);
+  const scatter = buildScatter(group, uniforms, { name: 'basin', cx, cz, R, blocked: regionBlocked(cx, cz, BASIN_CLEAR, [{ angle: Math.PI, half: mouthHalfAngle(R, BASIN.corridor.halfWidth) + 0.15 }, { angle: Math.PI / 2, half: mouthHalfAngle(R, BASIN.gate.tunnelHalfWidth) + 0.15 }]), tufts: 40, crystals: 30, floor: { blocked: basinFloorBlocked(), moss: 34, sprouts: 44, mushrooms: 22, pebbles: 20, tufts: 22, crystals: 12 } }, preset);
   const ch = BASIN.chamber;
 
   const cavernArea: CavernArea = {
@@ -249,6 +240,20 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   const dome = glassLandmark(domeGeo, domeMat, 'basin-chamber-glass', new Vector3(ch.center[0], 1.2, ch.center[2]), 0.32);
   group.add(dome.mesh);
   disposables.push(dome, domeMat);
+  // M11: the chamber's honey/caramel filigree frame (organic-frame look of the machines' body
+  // program, instanced ×1): weaving meridians, bowed cross-struts with rounded openings, thick at
+  // the base and fine at the crown, a thick collar and root legs splaying into the floor.
+  const domeH = ch.height - 1.2;
+  const prof: [number, number][] = [0, 0.22, 0.45, 0.64, 0.8, 0.92, 0.99].map((fy) => [Math.sqrt(Math.max(0, 1 - fy * fy)) * (ch.radius + 0.22) + 0.05, fy * domeH]);
+  const frameGeo = mergeParts([
+    ...filigreeCage(12, prof, 0.3, 0.09, '#e8a05e', { rows: [1, 2, 3, 4, 5], weave: 0.16, color2: '#d8845e', offset: 0.1 }),
+    ...frameRoots(14, ch.radius + 0.35, ch.radius + 2.2, 1.5, 0.3, '#e0985e', 0.05, '#c87660').map((pt) => ({ ...pt, position: [0, -1.2, 0] as [number, number, number] })),
+    { geometry: wobble(new TorusGeometry(ch.radius + 0.3, 0.34, 10, 56), 0.08, 3), color: '#eaa862', color2: '#d88460', glow: FRAME + 0.45, rotation: [Math.PI / 2, 0, 0] },
+  ]);
+  const frameMat = machineBodyMaterial(uniforms);
+  const frame = glassLandmark(frameGeo, frameMat, 'basin-chamber-frame', new Vector3(ch.center[0], 1.2, ch.center[2]));
+  group.add(frame.mesh);
+  disposables.push(frame, frameMat);
 
   // South gate ring (sightline from the west mouth) and its sealed membrane.
   const g = BASIN.gate;
@@ -385,7 +390,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
   let priming = false;
   let bubbleCount = MAX_BUBBLES;
   const murky = new Color('#5a3a3a');
-  const amber = new Color('#ffc23a');
+  const amber = new Color('#ffb428');
   const _liq = new Color();
   const view: BasinView = {
     group,
@@ -425,6 +430,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       ferment += (fermentTarget - ferment) * Math.min(1, dt * 0.8);
       _liq.copy(murky).lerp(amber, uniforms.heal.value);
       dome.set((ch.height - 1.2) * (0.42 + 0.3 * ferment), _liq, 0.35 + ferment * 0.65, false);
+      frame.set(-100, _liq, 0.3 + ferment * 0.6, uniforms.heal.value < 0.15);
       if (!reducedMotion) {
         motes.rotation.y = seconds * 0.006;
         const speed = 0.4 + ferment * 1.6;

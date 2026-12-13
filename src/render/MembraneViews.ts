@@ -125,6 +125,10 @@ export class MembraneViews {
           // flowing link and from an unlinked port (spec §12.2).
           float empty = 1.0 - step(0.004, vFlow);
           diffuseColor.a *= (0.7 + 0.3 * vFlow) * mix(1.0, 0.45 + 0.55 * step(0.45, fract(vU * 1.4)), empty);
+          // M11: near-camera fade — a tube passing right by the eye no longer fills the view with
+          // a lavender band (its grazing fresnel rim); fully clear inside ~0.7 m, normal from ~2.6 m.
+          float nearT = smoothstep(0.7, 2.6, length(vViewPosition));
+          diffuseColor.a *= nearT;
           if (uPatterns > 0.5) {
             // Resource-coded stripes: 1–4 dark bands per 0.9 m, thin or thick by resource group.
             float n = 1.0 + mod(vPat, 4.0);
@@ -134,11 +138,11 @@ export class MembraneViews {
             for (int i = 0; i < 4; i++) { if (float(i) < n) stripe = max(stripe, step(abs(f - (float(i) + 0.5) / 4.5), w * 0.25)); }
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.03, 0.05), stripe * 0.75);
             totalEmissiveRadiance *= 1.0 - stripe * 0.8;
-            diffuseColor.a = max(diffuseColor.a, stripe * 0.9);
+            diffuseColor.a = max(diffuseColor.a, stripe * 0.9 * nearT);
           }`,
         );
     };
-    this.material.customProgramCacheKey = () => 'membrane-glass-v3';
+    this.material.customProgramCacheKey = () => 'membrane-glass-v4';
     this.mesh = new Mesh(new BufferGeometry(), this.material);
     this.mesh.name = 'membranes';
     this.mesh.frustumCulled = false;

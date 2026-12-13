@@ -260,11 +260,23 @@ float meniscus = hasLiq * (1.0 - smoothstep(0.0, 0.05, abs(vLocal.y - vFill.x)))
 float bub = 0.0;
 if (liq > 0.001) {
   float ang = atan(vLocal.z, vLocal.x);
-  vec2 bp = vec2(ang * 2.4, vLocal.y * 5.5 - uTime * (0.5 + 1.5 * actF));
+  // Bubble cells in metres (big landmark domes get proportionally larger, but not huge, bubbles).
+  float bR = max(0.4, length(vLocal.xz));
+  float bS = clamp(bR / 1.3, 1.0, 2.2);
+  vec2 bq = vec2(ang * bR * 1.85, vLocal.y) / bS;
+  vec2 bp = vec2(bq.x, bq.y * 5.5 - uTime * (0.5 + 1.5 * actF));
   vec2 bc = floor(bp);
   float bh = fract(sin(dot(bc, vec2(12.9898, 78.233))) * 43758.5453);
   vec2 bo = fract(bp) - 0.5 - (vec2(bh, fract(bh * 7.13)) - 0.5) * 0.5;
-  bub = (1.0 - smoothstep(0.07, 0.15, length(bo))) * step(0.5, bh) * liq;
+  float bl = length(bo);
+  // M11: bubbles read as glassy spheres (bright rim, lighter core), more of them, two sizes.
+  bub = ((1.0 - smoothstep(0.1, 0.15, bl)) * 0.45 + (1.0 - smoothstep(0.02, 0.05, abs(bl - 0.11))) * 0.8) * step(0.38, bh) * liq;
+  vec2 bp2 = vec2(bq.x * 0.5, bq.y * 2.4 - uTime * (0.3 + 0.9 * actF));
+  vec2 bc2 = floor(bp2);
+  float bh2 = fract(sin(dot(bc2, vec2(39.3468, 11.135))) * 43758.5453);
+  vec2 bo2 = fract(bp2) - 0.5 - (vec2(bh2, fract(bh2 * 5.31)) - 0.5) * 0.4;
+  float bl2 = length(bo2);
+  bub += ((1.0 - smoothstep(0.17, 0.24, bl2)) * 0.3 + (1.0 - smoothstep(0.025, 0.06, abs(bl2 - 0.19))) * 0.75) * step(0.6, bh2) * liq;
 }
 float liveS = modeF > 1.5 ? 0.2 : 1.0;
 vec3 liqCol = vFill.yzw;
@@ -276,18 +288,47 @@ diffuseColor.a = clamp(0.06 + 0.5 * rimM * rimM + liq * (0.62 + 0.3 * rimM) + me
 float core = 0.65 + 0.35 * facing;
 float depthGlow = 1.0 + 0.5 * (1.0 - smoothstep(0.0, max(0.2, vFill.x), vLocal.y));
 vec3 liqDeep = pow(liqCol, vec3(1.7));
-totalEmissiveRadiance += liqDeep * liq * (0.75 + 0.85 * actF) * pulse * liveS * core * depthGlow;
-totalEmissiveRadiance += (liqCol + 0.35) * meniscus * 1.4 * liveS + vec3(1.0, 0.97, 0.9) * bub * 1.3 * liveS;
-totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * 0.95;
-totalEmissiveRadiance += vec3(1.0) * glint * 1.2;
+// M11: a hot, bright core (golden for amber liquids) fading to the saturated colour at the edges.
+vec3 liqHot = min(liqCol * vec3(1.05, 1.08, 1.0) + vec3(0.04, 0.05, 0.0), vec3(1.0));
+vec3 liqGlow = mix(liqDeep, liqHot, core * core * 0.85);
+totalEmissiveRadiance += liqGlow * liq * (0.34 + 0.36 * actF) * pulse * liveS * (0.6 + 0.4 * core) * depthGlow;
+totalEmissiveRadiance += (liqCol + 0.45) * meniscus * 1.7 * liveS + mix(vec3(1.0, 0.97, 0.9), liqHot, 0.45) * bub * 1.1 * liveS;
+totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * rimM * 0.9;
+// Strong glass highlights: a sharp glint and a tall window streak.
+float streak = smoothstep(0.86, 0.97, dot(normal, normalize(vec3(-0.62, 0.28, 0.73)))) + 0.5 * smoothstep(0.93, 0.99, dot(normal, normalize(vec3(0.55, 0.55, 0.63))));
+totalEmissiveRadiance += vec3(1.0) * (glint * 1.2 + streak * 0.55);
+diffuseColor.a = clamp(diffuseColor.a + streak * 0.35, 0.0, 0.97);
 #endif
-vec3 glowCol = diffuseColor.rgb * vGlow * (0.55 + 1.2 * actF) * pulse;
-if (modeF > 0.5 && modeF < 1.5) glowCol = vec3(1.0, 0.35, 0.25) * vGlow * (0.5 + 0.5 * step(0.0, sin(uTime * 7.0)));
+// M11 organic frames (lattice, filigree cages, root legs): parts with aGlow >= 2 are drawn as
+// glossy, honey-like translucent "caramel" (fake transmission: glowing thin edges, a warm inner
+// light, a sharp wet highlight) instead of plastic. The remaining aGlow (minus 2) is the usual mask.
+float frameK = step(1.5, vGlow);
+float glowV = vGlow - 2.0 * frameK;
+#ifndef GF_SAC
+if (frameK > 0.5) {
+  vec3 fc = diffuseColor.rgb;
+  float liveF = modeF > 1.5 ? 0.35 : 1.0;
+  float thin = pow(rimM, 1.6);
+  // Deeper, saturated core; lighter, glowing edges where the frame is thin (light passes through).
+  // Body: the frame's own colour, slightly deeper where it faces the viewer (thick core).
+  diffuseColor.rgb = fc * (0.6 + 0.2 * facing);
+  // Honey-like transmission: thin edges glow a lighter, warmer tint of the frame colour.
+  vec3 honey = min(fc * vec3(1.08, 1.0, 0.86) + vec3(0.1, 0.08, 0.02), vec3(1.0));
+  totalEmissiveRadiance += honey * (0.08 + 0.5 * thin) * liveF;
+  // Warm light from the liquid inside, scattered through the frame.
+  totalEmissiveRadiance += fc * vec3(1.0, 0.82, 0.6) * (0.05 + 0.1 * actF) * pulse * liveF;
+  // Glassy wet highlights: a sharp glint and a soft sheen band.
+  float sheen = pow(max(dot(normal, normalize(vec3(0.25, 0.85, 0.45))), 0.0), 9.0);
+  totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * (glint * 1.4 + sheen * 0.22);
+}
+#endif
+vec3 glowCol = diffuseColor.rgb * glowV * (0.55 + 1.2 * actF) * pulse;
+if (modeF > 0.5 && modeF < 1.5) glowCol = vec3(1.0, 0.35, 0.25) * glowV * (0.5 + 0.5 * step(0.0, sin(uTime * 7.0)));
 if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
 #ifndef GF_SAC
 // Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
-totalEmissiveRadiance += diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + vec3(1.0, 0.95, 0.9) * glint * (modeF > 1.5 ? 0.1 : 0.35);
+totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + vec3(1.0, 0.95, 0.9) * glint * (modeF > 1.5 ? 0.1 : 0.35)) * (1.0 - frameK);
 #endif
 #ifdef GF_FACE
 // ---- Cute face: eyes (closed while dormant), highlights, blush and a mood mouth (activity).
@@ -329,7 +370,7 @@ function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, 
 /** Opaque living tissue of machines (instanced): glossy, saturated, with a subsurface-like rim. */
 export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0, emissive: new Color('#000000') });
-  machineShader(m, u, 'machine-body-v3');
+  machineShader(m, u, 'machine-body-v4');
   return m;
 }
 
@@ -339,7 +380,7 @@ export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
  */
 export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.12, metalness: 0, transparent: true, opacity: 1, depthWrite: false, side: DoubleSide });
-  machineShader(m, u, 'machine-glass-v2', 'sac');
+  machineShader(m, u, 'machine-glass-v3', 'sac');
   return m;
 }
 
@@ -369,31 +410,53 @@ export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
  * `droop` 0–1 bends unhealthy villi over; healing stands them upright (spec §11 Stage 2 payoff).
  */
 export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.55, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.42, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uDroop = droop;
     bindWorldPulse(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\n${WORLD_PULSE_UNIFORMS}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying float vTipK;\nvarying vec2 vSeg;\nvarying vec3 vUpV;\nuniform float uDroop;\n${WORLD_PULSE_UNIFORMS}`)
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        // M11: segmented, bumpy fingers — ridge normals tilt along the villus axis.
+        normal = normalize(normal + vUpV * vSeg.y * 0.35);`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Grooves between segments are deeper and redder; ridges catch light.
+        diffuseColor.rgb *= mix(vec3(0.86, 0.78, 0.82), vec3(1.03), vSeg.x);`,
+      )
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        // M10: luminous coral — a subsurface-like rim and a soft self-glow (stronger at the pale tips).
+        // M10/M11: luminous, slightly translucent coral — a lighter subsurface rim, light glowing
+        // through the thin ridges, and bright luminous tips.
         float vRim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
-        float vTip = smoothstep(0.25, 0.9, vTipK);
-        totalEmissiveRadiance += diffuseColor.rgb * (0.08 + 0.5 * vRim * vRim + 0.22 * vTip) * (1.0 - 0.6 * uDroop);
+        float vTip = smoothstep(0.55, 0.95, vTipK);
+        float liveV = 1.0 - 0.6 * uDroop;
+        totalEmissiveRadiance += diffuseColor.rgb * (0.07 + 0.42 * vRim * vRim + 0.12 * vSeg.x * vRim) * liveV;
+        totalEmissiveRadiance += vec3(1.0, 0.86, 0.8) * pow(vRim, 3.0) * 0.22 * liveV;
+        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.78), 0.45) * vTip * (0.38 + 0.12 * sin(vWorld.x * 2.1 + vWorld.z * 1.7)) * liveV;
         ${WORLD_PULSE_GLSL}`,
-      )
-      .replace('#include <common>', '#include <common>\nvarying float vTipK;\nuniform float uDroop;');
+      );
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;\nvarying vec3 vWorld;\nvarying float vTipK;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;\nvarying vec3 vWorld;\nvarying float vTipK;\nvarying vec2 vSeg;\nvarying vec3 vUpV;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         float phase = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;
         float h = max(0.0, position.y);
         vTipK = clamp(h / 3.0, 0.0, 1.0);
+        // M11: segment ridges + small bumps (displacement on the near LOD's height segments; the
+        // far LOD keeps the shading-only ridges).
+        float segA = h * 10.5 + phase * 0.7;
+        vSeg = vec2(0.5 + 0.5 * cos(segA), -sin(segA));
+        float bumps = sin(position.x * 13.0 + position.y * 7.0 + phase) * sin(position.z * 11.0 - position.y * 5.0) * 0.03;
+        transformed += objectNormal * ((vSeg.x - 0.5) * 0.05 + bumps) * (1.0 - 0.6 * vTipK) * step(0.05, h);
+        vUpV = normalize(normalMatrix * (mat3(instanceMatrix) * vec3(0.0, 1.0, 0.0)));
         float bend = h * 0.07;
         transformed.x += sin(uTime * 0.9 + phase) * bend + uDroop * h * h * 0.09 * sin(phase * 3.1);
         transformed.z += cos(uTime * 0.7 + phase * 1.3) * bend + uDroop * h * h * 0.09 * cos(phase * 2.3);
@@ -401,6 +464,6 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
         vWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;`,
       );
   };
-  m.customProgramCacheKey = () => 'villus-sway-v4';
+  m.customProgramCacheKey = () => 'villus-sway-v5';
   return m;
 }

@@ -39,6 +39,88 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
   return { geometry: new TubeGeometry(curve, segments, radius, 5, false), color, glow };
 }
 
+/** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
+export const FRAME = 2;
+
+/**
+ * Tapered organic strut (M11 filigree frames): a tube along a smooth curve whose radius eases from
+ * `r0` (start) to `r1` (end) with a slight swelling in the middle — thicker at the root, like the
+ * art target's honey lattice. Marked as an organic frame (see FRAME).
+ */
+export function strut(pts: [number, number, number][], r0: number, r1: number, color: string, glow = 0.2, segments = 12, radial = 6, color2?: string): Part {
+  const curve = new CatmullRomCurve3(pts.map(([x, y, z]) => new Vector3(x, y, z)), false, 'centripetal');
+  const g = new TubeGeometry(curve, segments, 1, radial, false);
+  const pos = g.getAttribute('position');
+  const p = new Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    curve.getPointAt(t, p);
+    const r = (r0 + (r1 - r0) * t) * (1 + 0.18 * Math.sin(t * Math.PI));
+    for (let j = 0; j <= radial; j++) {
+      const k = i * (radial + 1) + j;
+      pos.setXYZ(k, p.x + (pos.getX(k) - p.x) * r, p.y + (pos.getY(k) - p.y) * r, p.z + (pos.getZ(k) - p.z) * r);
+    }
+  }
+  return color2 ? { geometry: g, color, color2, glow: FRAME + glow } : { geometry: g, color, glow: FRAME + glow };
+}
+
+/** A small rounded joint blob where struts meet (organic frame). */
+function node(p: [number, number, number], r: number, color: string, glow = 0.2): Part {
+  return { geometry: new SphereGeometry(r, 8, 6), color, glow: FRAME + glow, position: p };
+}
+
+/**
+ * Filigree cage over a lathe-like profile (M11, art target honey frame): `n` meridians that weave
+ * left/right, joined by bowed cross-struts at the given profile rows so the openings read as
+ * rounded organic holes rather than a grid; thick at the base, fine near the crown, with blobby
+ * joints. Profile = [radius, y] from base to crown.
+ */
+export function filigreeCage(n: number, profile: [number, number][], rBase: number, rTop: number, color: string, opts: { rows?: number[]; weave?: number; glow?: number; offset?: number; color2?: string } = {}): Part[] {
+  const out: Part[] = [];
+  const rows = opts.rows ?? [1, 2];
+  const weave = opts.weave ?? 0.18;
+  const glow = opts.glow ?? 0.2;
+  const off = opts.offset ?? 0;
+  const last = profile.length - 1;
+  const at = (i: number, k: number): [number, number, number] => {
+    const [r, y] = profile[k]!;
+    const a = (i / n) * Math.PI * 2 + off + weave * Math.sin(k * 1.7 + i * 2.3) * (k > 0 && k < last ? 1 : 0.3);
+    return [Math.cos(a) * r, y, Math.sin(a) * r];
+  };
+  for (let i = 0; i < n; i++) {
+    const pts = profile.map((_, k) => at(i, k));
+    // Meridians stop just short of the crown on alternate ribs (fewer converging struts).
+    const end = i % 2 === 1 ? pts.slice(0, -1) : pts;
+    out.push(strut(end, rBase, rTop, color, glow, 18, 6, opts.color2));
+  }
+  rows.forEach((k, ri) => {
+    const rad = rBase + (rTop - rBase) * (k / last);
+    for (let i = 0; i < n; i++) {
+      // Alternate rows skip alternate cells, so openings vary in size (filigree, not a grid).
+      if ((i + ri) % 3 === 2 && ri > 0) continue;
+      const a = at(i, k);
+      const b = at(i + 1, k);
+      const bow = (ri % 2 === 0 ? 1 : -1) * (0.1 + 0.05 * Math.sin(i * 3.1)) * (profile[k]![0] * 0.35 + 0.2);
+      const mid: [number, number, number] = [(a[0] + b[0]) * 0.53, (a[1] + b[1]) / 2 + bow, (a[2] + b[2]) * 0.53];
+      out.push(strut([a, mid, b], rad * 0.72, rad * 0.72, color, glow, 8, 5, opts.color2));
+      out.push(node(a, rad * 1.25, color, glow));
+    }
+  });
+  return out;
+}
+
+/** Splayed tapered root legs (organic frame), planting a frame into the tissue. */
+export function frameRoots(n: number, r0: number, r1: number, y0: number, thick: number, color: string, offset = 0, color2?: string): Part[] {
+  const out: Part[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + offset;
+    const c = Math.cos(a), s = Math.sin(a);
+    const rr = r1 * (0.85 + 0.3 * ((i * 7) % 3) / 2);
+    out.push(strut([[c * r0, y0, s * r0], [c * (r0 * 0.6 + rr * 0.4), y0 * 0.5, s * (r0 * 0.6 + rr * 0.4)], [c * rr, 0.12, s * rr], [c * (rr + 0.25), 0.02, s * (rr + 0.25)]], thick, thick * 0.35, color, 0.15, 10, 6, color2));
+  }
+  return out;
+}
+
 /** `n` arches over a lathe-like dome: each follows (r(t), y(t)) at angle a, bowing slightly. */
 function domeArches(n: number, profile: [number, number][], radius: number, color: string, twist = 0.25, offset = 0): Part[] {
   const out: Part[] = [];
@@ -48,18 +130,7 @@ function domeArches(n: number, profile: [number, number][], radius: number, colo
       const a = a0 + twist * Math.sin((k / Math.max(1, profile.length - 1)) * Math.PI);
       return [Math.cos(a) * r, y, Math.sin(a) * r];
     });
-    out.push(rib(pts, radius * 1.45, color, 0.35, 16));
-  }
-  return out;
-}
-
-/** Splayed root legs that plant a machine in the tissue (reference: rooted organisms). */
-function rootLegs(n: number, r0: number, r1: number, y0: number, color: string, thick = 0.09, offset = 0): Part[] {
-  const out: Part[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2 + offset;
-    const c = Math.cos(a), s = Math.sin(a);
-    out.push(rib([[c * r0, y0, s * r0], [c * (r0 + r1) * 0.55, y0 * 0.45, s * (r0 + r1) * 0.55], [c * r1, 0.04, s * r1]], thick * 1.4, color, 0.25, 8));
+    out.push(strut(pts, radius * 1.9, radius * 1.1, color, 0.35, 16));
   }
   return out;
 }
@@ -334,19 +405,22 @@ function waterSeep(): MachineModel {
 function fermenter(): MachineModel {
   const prof: [number, number][] = [[1.3, 0], [1.35, 0.25], [1.25, 0.6], [1.05, 1.4], [0.85, 2.0], [0.55, 2.4], [0.3, 2.55]];
   const bell = lathe(prof, 30);
-  // Lattice arches over the glass (slightly outside the 0.96-scaled bell), meeting at the crown.
-  const archProf: [number, number][] = [[1.4, 0.45], [1.38, 0.9], [1.2, 1.75], [0.95, 2.4], [0.6, 2.85], [0.32, 3.0]];
+  // M11: a honey/caramel filigree frame over the glass (weaving meridians, bowed cross-struts,
+  // blobby joints; thick at the base, fine at the crown) on splayed root legs.
+  const archProf: [number, number][] = [[1.46, 0.42], [1.47, 0.95], [1.33, 1.6], [1.1, 2.2], [0.78, 2.66], [0.36, 2.98]];
+  const caramel = '#e8a070';
+  const caramel2 = '#d88472';
   return {
     body: mergeParts([
       rootPad(1.5),
       { geometry: wobble(lathe([[1.45, 0], [1.42, 0.3], [1.3, 0.45], [0, 0.45]], 28), 0.04, 2.5), color: '#d86a7e', color2: '#b04a66', position: [0, 0.05, 0] },
-      ...domeArches(7, archProf, 0.075, '#ffc49a', 0.35),
-      ...rootLegs(7, 1.35, 2.0, 0.55, '#e88a96', 0.11, 0.22),
+      ...filigreeCage(9, archProf, 0.12, 0.045, caramel, { rows: [1, 3, 4], weave: 0.2, color2: caramel2 }),
+      ...frameRoots(9, 1.45, 2.25, 0.7, 0.16, caramel, 0.2, caramel2),
       // Gas chimney on the crown (distinct silver outlet).
       { geometry: lathe([[0.32, 0], [0.22, 0.25], [0.18, 0.45], [0.26, 0.6]], 14), color: RESOURCES.gas.color, glow: 0.6, position: [0, 2.85, 0] },
       // Liquid (SCFA) spout low on the side.
       { geometry: lathe([[0.22, 0], [0.18, 0.3], [0.24, 0.5]], 12), color: RESOURCES.scfa.color, glow: 0.7, position: [-1.35, 0.55, 0.55], rotation: [0, 0, Math.PI / 2] },
-      { geometry: new TorusGeometry(1.36, 0.1, 6, 32), color: '#ffcf8a', glow: 0.7, position: [0, 0.48, 0], rotation: [Math.PI / 2, 0, 0] },
+      { geometry: wobble(new TorusGeometry(1.4, 0.16, 8, 36), 0.04, 5), color: caramel, color2: caramel2, glow: FRAME + 0.4, position: [0, 0.46, 0], rotation: [Math.PI / 2, 0, 0] },
     ]),
     sac: mergeParts([{ geometry: bell, color: '#fff0dc', position: [0, 0.45, 0], scale: [1.02, 1.08, 1.02] }]),
   };
@@ -386,7 +460,7 @@ function gasVent(): MachineModel {
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const c = Math.cos(a), s2 = Math.sin(a);
-    flutes.push(rib([[c * 0.62, 0.3, s2 * 0.62], [c * 0.32, 1.0, s2 * 0.32], [c * 0.3, 1.7, s2 * 0.3], [c * 0.66, 2.35, s2 * 0.66], [c * 0.78, 2.5, s2 * 0.78]], 0.06, '#f4e8f0', 0.2, 12));
+    flutes.push(strut([[c * 0.62, 0.3, s2 * 0.62], [c * 0.32, 1.0, s2 * 0.32], [c * 0.3, 1.7, s2 * 0.3], [c * 0.66, 2.35, s2 * 0.66], [c * 0.78, 2.5, s2 * 0.78]], 0.09, 0.05, '#f4e8f0', 0.2, 12));
   }
   return {
     body: mergeParts([
@@ -435,25 +509,37 @@ function mucusGland(): MachineModel {
   const lobes: Part[] = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2 + 0.3;
-    lobes.push({ geometry: wobble(new SphereGeometry(0.46, 14, 10), 0.03, 4, i), color: '#fffaff', color2: '#ece2f4', glow: 0.25, position: [Math.cos(a) * 0.66, 0.62 + (i % 2) * 0.12, Math.sin(a) * 0.66], scale: [1, 0.9, 1] });
+    lobes.push({ geometry: wobble(new SphereGeometry(0.46, 14, 10), 0.03, 4, i), color: '#fff6fa', color2: '#f4e4ee', glow: FRAME + 0.15, position: [Math.cos(a) * 0.66, 0.92 + (i % 2) * 0.12, Math.sin(a) * 0.66], scale: [1, 0.9, 1] });
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + 0.8;
-    lobes.push({ geometry: new SphereGeometry(0.4, 14, 10), color: '#fffcff', color2: '#efe6f6', glow: 0.3, position: [Math.cos(a) * 0.4, 1.45, Math.sin(a) * 0.4] });
+    lobes.push({ geometry: new SphereGeometry(0.42, 14, 10), color: '#fffaf6', color2: '#f2e6f0', glow: FRAME + 0.15, position: [Math.cos(a) * 0.42, 1.7, Math.sin(a) * 0.42] });
+  }
+  // M11: a porous, frothy base (foam bubbles and dark pores) under the pearl bulbs.
+  for (let i = 0; i < 26; i++) {
+    const a = i * 2.399;
+    const r = 0.55 + (i % 4) * 0.16;
+    const rr = 0.09 + ((i * 5) % 4) * 0.035;
+    lobes.push({ geometry: new SphereGeometry(rr, 7, 4), color: '#fbeef0', color2: '#eedce6', glow: FRAME + 0.1, position: [Math.cos(a) * r, 0.42 + (i % 3) * 0.08 - r * 0.12, Math.sin(a) * r] });
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = i * 0.628 + 0.2;
+    lobes.push({ geometry: new TorusGeometry(0.07, 0.035, 4, 8), color: '#e8d4e0', glow: FRAME, position: [Math.cos(a) * 0.98, 0.38, Math.sin(a) * 0.98], rotation: [0, -a + Math.PI / 2, 0] });
+    lobes.push({ geometry: new CircleGeometry(0.06, 8), color: '#6a3a50', position: [Math.cos(a) * 0.99, 0.38, Math.sin(a) * 0.99], rotation: [0, -a + Math.PI / 2, 0] });
   }
   return {
     body: mergeParts([
       rootPad(1.25, '#e8a0b8'),
-      { geometry: wobble(lathe([[1.1, 0], [1.05, 0.25], [0.85, 0.5], [0, 0.55]], 24), 0.05, 3), color: '#f4dcec', color2: '#dcc0d8' },
+      { geometry: wobble(lathe([[1.1, 0], [1.08, 0.3], [0.98, 0.55], [0.7, 0.75], [0, 0.8]], 24), 0.07, 4), color: '#f6e2ea', color2: '#e2c4d4', glow: FRAME },
       ...lobes,
-      { geometry: wobble(new SphereGeometry(0.62, 18, 12), 0.04, 3), color: '#ffffff', color2: '#f0eaf8', glow: 0.3, position: [0, 1.05, 0], scale: [1, 1.15, 1] },
+      { geometry: wobble(new SphereGeometry(0.62, 20, 14), 0.04, 3), color: '#fffaf6', color2: '#f4eaf2', glow: FRAME + 0.2, position: [0, 1.35, 0], scale: [1, 1.15, 1] },
       // Extrusion nozzle (pearl) and its glossy collar.
-      { geometry: lathe([[0.28, 0], [0.2, 0.35], [0.26, 0.55]], 14), color: RESOURCES.mucus.color, glow: 0.9, position: [0, 1.75, 0] },
+      { geometry: lathe([[0.28, 0], [0.2, 0.35], [0.26, 0.55]], 14), color: RESOURCES.mucus.color, glow: 0.9, position: [0, 2.0, 0] },
       { geometry: new TorusGeometry(1.08, 0.07, 6, 30), color: '#ffffff', glow: 0.6, position: [0, 0.3, 0], rotation: [Math.PI / 2, 0, 0] },
     ]),
     sac: mergeParts([
       // The slow translucent extrusion: a pearly bead hanging from the nozzle, and the film skirt.
-      { geometry: new SphereGeometry(0.32, 14, 10), color: '#f8f4ff', position: [0, 2.3, 0], scale: [1, 1.35, 1] },
+      { geometry: new SphereGeometry(0.32, 14, 10), color: '#f8f4ff', position: [0, 2.55, 0], scale: [1, 1.35, 1] },
       { geometry: new SphereGeometry(1.25, 24, 8, 0, Math.PI * 2, 0, Math.PI / 2), color: '#fbf8ff', position: [0, 0.05, 0], scale: [1, 0.22, 1] },
     ]),
   };
@@ -504,7 +590,7 @@ function defensiveColony(): MachineModel {
 
 /** Immune beacon: three stacked charge lobes (live instances, MachineViews) inside a glass envelope and lattice cage. */
 function immuneBeacon(): MachineModel {
-  const cage: [number, number][] = [[0.28, 0.4], [0.62, 1.0], [0.5, 1.75], [0.66, 2.45], [0.48, 3.1], [0.12, 3.45]];
+  const cage: [number, number][] = [[0.3, 0.4], [0.68, 1.3], [0.46, 1.68], [0.66, 2.05], [0.44, 2.4], [0.62, 2.78], [0.36, 3.2], [0.1, 3.45]];
   const dendrites: Part[] = [];
   for (let i = 0; i < 5; i++) {
     const a = (i / 5) * Math.PI * 2;
@@ -514,8 +600,9 @@ function immuneBeacon(): MachineModel {
     body: mergeParts([
       rootPad(1.0, '#d87a9a'),
       { geometry: wobble(lathe([[0.55, 0], [0.42, 0.25], [0.2, 0.55], [0.14, 0.75]], 16), 0.03, 3), color: '#e8a8c8', color2: '#c07aa8', glow: 0.2 },
-      ...domeArches(5, cage, 0.05, '#f6d8f0', 0.45),
-      ...rootLegs(5, 0.35, 1.05, 0.5, '#e090b0', 0.07, 0.6),
+      // M11: pale pearl-glass filigree cage pinched between the lobes, on many splayed roots.
+      ...filigreeCage(7, cage, 0.075, 0.035, '#f8e2f4', { rows: [1, 2, 3, 4], weave: 0.28, color2: '#e8c8f0' }),
+      ...frameRoots(9, 0.42, 1.35, 0.55, 0.085, '#f0c8e0', 0.3, '#e0a8cc'),
       ...dendrites,
       { geometry: new SphereGeometry(0.14, 10, 8), color: '#ffffff', glow: 1, position: [0, 3.72, 0] },
     ]),

@@ -465,3 +465,66 @@ h2 { margin: 0; font-size: 2rem; letter-spacing: 0.04em; }
 .slot-status.bad { color: #ffb0a0; }
 .continue-info { max-width: 32rem; }
 .visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- M11 compact HUD (art target: mostly world, a slim HUD) ----------
+   Nothing is removed: details expand with Tab (#hud.hud-expanded, the diagnostics overlay) and
+   live in the J log; every hotbar slot keeps its name/cost in its title and aria-label. */
+#hud .hud-panel { padding: 0.32rem 0.6rem; font-size: 0.8rem; border-radius: 0.75rem; }
+.hud-resources { top: auto; bottom: 0.7rem; left: 0.7rem; gap: 0.7rem; max-width: 22rem; padding: 0.28rem 0.7rem; }
+.res-name { font-size: 0.72rem; }
+.res-value { font-size: 0.95rem; min-width: 2.2rem; }
+.hud-objective { top: 0.7rem; width: min(17rem, 36vw); }
+.obj-title { font-size: 0.86rem; margin-bottom: 0.1rem; display: flex; gap: 0.35rem; align-items: center; }
+.obj-title::before { content: '❦'; color: #9dff8a; font-size: 0.9rem; }
+.obj-row { grid-template-columns: 1fr auto; gap: 0.5rem; margin: 0.05rem 0; }
+.obj-row .bar { display: none; }
+.obj-label { font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.obj-val { font-size: 0.72rem; color: var(--ink-dim); }
+.obj-bars .obj-row:nth-child(n + 4) { display: none; }
+.obj-more { font-size: 0.68rem; color: var(--ink-dim); }
+.obj-more[hidden] { display: none; }
+.obj-step { margin-top: 0.15rem; font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.obj-hint { display: none; }
+.hud-region { top: 0.7rem; width: 11rem; }
+.region-head { display: flex; gap: 0.35rem; align-items: center; }
+.region-icon { color: #9dff8a; font-size: 0.95rem; }
+.region-title { font-size: 0.78rem; }
+.region-rec { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem; align-items: center; margin-top: 0.15rem; }
+.region-rec .bar-value { font-size: 0.72rem; }
+.region-sub, .region-row, .region-tip { display: none; }
+.hud-pinned { top: 4.2rem; }
+/* Tab (diagnostics): the compact panels expand to their full detail. */
+#hud.hud-expanded .hud-objective { width: min(22rem, 40vw); }
+#hud.hud-expanded .obj-row { grid-template-columns: 7.2rem 1fr 4.2rem; }
+#hud.hud-expanded .obj-row .bar { display: inline-block; }
+#hud.hud-expanded .obj-bars .obj-row:nth-child(n + 4) { display: grid; }
+#hud.hud-expanded .obj-bars .obj-row[hidden] { display: none; }
+#hud.hud-expanded .obj-more { display: none; }
+#hud.hud-expanded .obj-step { white-space: normal; }
+#hud.hud-expanded .obj-hint { display: block; }
+#hud.hud-expanded .hud-region { width: 12.5rem; }
+#hud.hud-expanded .region-sub, #hud.hud-expanded .region-tip { display: block; }
+#hud.hud-expanded .region-row { display: grid; }
+#hud.hud-expanded .hud-pinned { top: 13rem; }
+#hud.hud-expanded .hud-diag { top: 12.4rem; }
+.hud-forecast { padding: 0.22rem 0.7rem; font-size: 0.78rem; }
+.hud-caption { bottom: 5.6rem; padding: 0.28rem 0.75rem; gap: 0.45rem; max-width: min(40rem, 78vw); border-radius: 999px; }
+.caption-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.hud-caption.fade { animation: captionFade 7s ease forwards; }
+@keyframes captionFade { 0% { opacity: 0; } 6% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0.15; } }
+.hud-hint { bottom: 4.5rem; font-size: 0.72rem; padding: 0.22rem 0.7rem; }
+.hud-tool { bottom: 4.55rem; }
+.hotbar { gap: 0.25rem; padding: 0.22rem; border-radius: 0.85rem; }
+.slot { width: 2.7rem; height: 2.7rem; padding: 0; border-radius: 0.6rem; display: block; }
+.slot-icon { left: 50%; top: 46%; transform: translate(-50%, -50%); width: 1.75rem; height: 1.75rem; }
+.slot-key { position: absolute; left: 50%; bottom: 0.05rem; transform: translateX(-50%); font-size: 0.62rem; line-height: 1; color: #fff1de; text-shadow: 0 1px 2px #000; }
+.slot-name, .slot-cost { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.slot.unaffordable .slot-icon { opacity: 0.45; filter: grayscale(0.6); }
+.slot.unaffordable::after { content: ''; position: absolute; right: 0.18rem; top: 0.18rem; width: 0.38rem; height: 0.38rem; border-radius: 50%; background: #ff8a7a; box-shadow: 0 0 0 1px #2a0c12; }
+.hotbar-label { position: absolute; left: 50%; bottom: 3.75rem; transform: translateX(-50%); font-size: 0.74rem; color: #ffe8cf; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); white-space: nowrap; }
+.hotbar-label[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .hud-caption.fade { animation: none; } }
+.reduced-motion .hud-caption.fade { animation: none !important; }
+.hud-finale { top: 0.7rem; }
+.hud-result { top: 2.9rem; font-size: 0.76rem; padding: 0.25rem 0.8rem; max-width: min(30rem, 60vw); border-radius: 0.7rem; }
+.hud-toast { font-size: 0.8rem; padding: 0.25rem 0.8rem; }

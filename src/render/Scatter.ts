@@ -8,7 +8,8 @@
  *   marked by a negative aGlow that the tissue shader turns into flowing luminous water.
  * Purely decorative: no collision, never on build pads or walkways.
  */
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, Vector3, type Group, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, SphereGeometry, Vector3, type Group, type Material } from 'three';
+import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
 import { mergeParts, wobble, type Part } from './GeometryKit';
 import { machineBodyMaterial, type SharedUniforms } from './Materials';
@@ -26,6 +27,96 @@ export interface ScatterArea {
   readonly blocked: (x: number, z: number) => boolean;
   readonly tufts: number;
   readonly crystals: number;
+  /**
+   * M11 mid-ground: floor dressing between machines and paths (anywhere inside the hall, not only
+   * the wall band), kept off a finer `blocked` test (pads, ramps, paths, sockets, pockets,
+   * landmarks). Counts at detail 1, fully healed.
+   */
+  readonly floor?: { readonly blocked: (x: number, z: number) => boolean; readonly moss: number; readonly sprouts: number; readonly mushrooms: number; readonly pebbles: number; readonly tufts?: number; readonly crystals?: number };
+}
+
+/** Moss carpet: a low, lumpy green mat with a few glowing dots (≈ 200 triangles). */
+function mossGeometry(): BufferGeometry {
+  // Smooth (indexed) spheres so the wobble keeps soft normals; a lumpy olive/lime cushion of bumps.
+  const parts: Part[] = [{ geometry: wobble(new SphereGeometry(0.7, 20, 10), 0.06, 5.2), color: '#6a8e46', color2: '#4a7240', glow: 0.08, position: [0, 0.0, 0], scale: [1.3, 0.2, 1] }];
+  const bumps: [number, number, number][] = [[0.42, 0.18, 0.22], [-0.48, -0.22, 0.2], [0.08, -0.4, 0.18], [-0.18, 0.38, 0.19], [0.78, -0.12, 0.15], [-0.75, 0.1, 0.14], [0.25, 0.45, 0.13], [-0.05, 0.02, 0.24]];
+  for (const [x, z, r] of bumps) parts.push({ geometry: new SphereGeometry(r, 8, 5), color: '#94b856', color2: '#628c46', glow: 0.08, position: [x, 0.08, z], scale: [1, 0.55, 1] });
+  for (const [x, z, c] of [[0.3, -0.1, '#8ff8ff'], [-0.35, 0.15, '#d8ff8a'], [0.6, 0.35, '#ffb8f0']] as const) parts.push({ geometry: new OctahedronGeometry(0.05, 0), color: c, glow: 1, position: [x, 0.16, z] });
+  return mergeParts(parts);
+}
+
+/** Glowing bulb sprouts: five thin stalks of different heights with luminous bulbs (≈ 110 triangles). */
+function sproutGeometry(): BufferGeometry {
+  const parts: Part[] = [];
+  const stalks: [number, number, number, string][] = [[0, 0.95, 0, '#38e8ff'], [0.16, 0.7, 0.1, '#ff7ad8'], [-0.14, 0.62, 0.12, '#a8ff4a'], [0.08, 0.5, -0.16, '#38e8ff'], [-0.18, 0.42, -0.1, '#ffb050']];
+  for (const [x, h, z, c] of stalks) {
+    parts.push({ geometry: new CylinderGeometry(0.012, 0.022, h, 4, 1), color: '#d8f2c8', glow: 0.15, position: [x, h / 2, z], rotation: [z * 0.5, 0, -x * 0.5] });
+    parts.push({ geometry: new SphereGeometry(0.045, 6, 4), color: c, glow: 0.6, position: [x * (1 + h * 0.5), h + 0.03, z * (1 + h * 0.5)], scale: [1, 1.25, 1] });
+  }
+  return mergeParts(parts);
+}
+
+/** Small glowing mushrooms (three caps on pale stems, ≈ 130 triangles). */
+function mushroomGeometry(): BufferGeometry {
+  const parts: Part[] = [];
+  const caps: [number, number, number, number, string][] = [[0, 0, 0.32, 0.16, '#ff9ec8'], [0.2, 0.12, 0.22, 0.11, '#ffc0a0'], [-0.16, 0.1, 0.17, 0.09, '#b8a0ff']];
+  for (const [x, z, h, r, c] of caps) {
+    parts.push({ geometry: new CylinderGeometry(r * 0.22, r * 0.3, h, 5, 1), color: '#fff0e4', glow: 0.2, position: [x, h / 2, z] });
+    parts.push({ geometry: new SphereGeometry(r, 8, 4, 0, Math.PI * 2, 0, Math.PI / 2), color: c, color2: '#ffffff', glow: 0.75, position: [x, h - r * 0.15, z], scale: [1, 0.7, 1] });
+  }
+  return mergeParts(parts);
+}
+
+/** Pebble cells: a cluster of glossy rounded cells (organic-frame look, ≈ 450 triangles). */
+function pebbleGeometry(): BufferGeometry {
+  const parts: Part[] = [];
+  const cells: [number, number, number, string][] = [[0, 0, 0.26, '#f4d0b8'], [0.36, 0.1, 0.2, '#f0b8b0'], [-0.3, 0.16, 0.22, '#f8dcc4'], [0.1, -0.34, 0.18, '#eec0b8'], [-0.18, -0.26, 0.15, '#f6e0cc'], [0.42, -0.26, 0.13, '#e8b0a8'], [-0.46, -0.08, 0.12, '#f0c8b8']];
+  for (const [x, z, r, c] of cells) parts.push({ geometry: new SphereGeometry(r, 9, 6), color: c, glow: FRAME + 0.06, position: [x, r * 0.42, z], scale: [1, 0.62, 1] });
+  return mergeParts(parts);
+}
+
+/**
+ * Small shallow glowing pools on the floor (M11 mid-ground): fan discs merged into the tissue mesh
+ * and drawn by the tissue's luminous-stream branch (aGlow −2 centre, −3 rim). Off `blocked`.
+ */
+export function poolParts(name: string, cx: number, cz: number, R: number, blocked: (x: number, z: number) => boolean, n: number): Part[] {
+  const rng = new Random(`pools-${name}`);
+  const parts: Part[] = [];
+  let guard = 0;
+  while (parts.length < n && guard++ < n * 80) {
+    const a = rng.range(0, Math.PI * 2);
+    const r = Math.sqrt(rng.next()) * (R - 3);
+    const x = cx + Math.cos(a) * r;
+    const z = cz + Math.sin(a) * r;
+    const rad = rng.range(0.7, 1.5);
+    if (blocked(x, z) || blocked(x + rad, z) || blocked(x - rad, z) || blocked(x, z + rad) || blocked(x, z - rad)) continue;
+    const seg = 14;
+    const pos: number[] = [];
+    const glow: number[] = [];
+    const rim = (k: number): [number, number] => {
+      const t = (k / seg) * Math.PI * 2;
+      const w = rad * (1 + 0.22 * Math.sin(t * 3 + a) + 0.1 * Math.sin(t * 5 + r));
+      return [x + Math.cos(t) * w * 1.3, z + Math.sin(t) * w];
+    };
+    for (let k = 0; k < seg; k++) {
+      const [x0, z0] = rim(k);
+      const [x1, z1] = rim(k + 1);
+      pos.push(x, 0.04, z, x1, 0.04, z1, x0, 0.04, z0);
+      glow.push(-2, -3, -3);
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('aGlow', new BufferAttribute(new Float32Array(glow), 1));
+    g.computeVertexNormals();
+    parts.push({ geometry: g, color: '#ffffff' });
+  }
+  return parts;
+}
+
+/** Fine keep-clear test for floor dressing: rectangles (+margin), discs and wall mouths. */
+export function decorBlocked(cx: number, cz: number, rects: readonly { minX: number; maxX: number; minZ: number; maxZ: number }[], discs: readonly { x: number; z: number; r: number }[], mouths: readonly { angle: number; half: number }[], margin = 0.6): (x: number, z: number) => boolean {
+  const base = regionBlocked(cx, cz, rects, mouths, margin);
+  return (x, z) => base(x, z) || discs.some((d) => (d.x - x) ** 2 + (d.z - z) ** 2 < d.r * d.r);
 }
 
 /** Moss tuft with three glowing bulb sprouts (≈ 230 triangles). */
@@ -77,16 +168,17 @@ export interface ScatterView {
   dispose(): void;
 }
 
-function sample(area: ScatterArea, rng: Random, n: number, minGap: number, taken: { x: number; z: number }[]): { x: number; z: number }[] {
+function sample(area: ScatterArea, rng: Random, n: number, minGap: number, taken: { x: number; z: number }[], floor?: (x: number, z: number) => boolean): { x: number; z: number }[] {
   const out: { x: number; z: number }[] = [];
   const band = area.band ?? 7;
   let guard = 0;
   while (out.length < n && guard++ < n * 60) {
     const a = rng.range(0, Math.PI * 2);
-    const r = area.R - rng.range(1.2, band);
+    // Wall band, or (M11 floor dressing) anywhere in the hall, uniform by area.
+    const r = floor ? Math.sqrt(rng.next()) * (area.R - 1.6) : area.R - rng.range(1.2, band);
     const x = area.cx + Math.cos(a) * r;
     const z = area.cz + Math.sin(a) * r;
-    if (area.blocked(x, z)) continue;
+    if (floor ? floor(x, z) : area.blocked(x, z)) continue;
     if (taken.some((t) => (t.x - x) ** 2 + (t.z - z) ** 2 < minGap * minGap)) continue;
     const p = { x, z };
     out.push(p);
@@ -101,7 +193,10 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
   const taken: { x: number; z: number }[] = [];
   const dummy = new Object3D();
   const col = new Color();
-  const make = (geo: BufferGeometry, spots: { x: number; z: number }[], kind: 'tuft' | 'crystal'): Layer => {
+  type Kind = 'tuft' | 'crystal' | 'moss' | 'sprout' | 'mushroom' | 'pebble';
+  const SCALE: Record<Kind, [number, number]> = { tuft: [1.4, 2.5], crystal: [1.2, 2.3], moss: [0.8, 1.6], sprout: [0.7, 1.25], mushroom: [0.9, 1.8], pebble: [0.8, 1.6] };
+  const HUE: Record<Kind, [number, number]> = { tuft: [0.2, 0.42], crystal: [0.72, 0.84], moss: [0.22, 0.4], sprout: [0.3, 0.55], mushroom: [0.85, 1.05], pebble: [0.02, 0.08] };
+  const make = (geo: BufferGeometry, spots: { x: number; z: number }[], kind: Kind): Layer => {
     const anim = new InstancedBufferAttribute(new Float32Array(Math.max(1, spots.length) * 4), 4);
     geo.setAttribute('aAnim', anim);
     const mesh = new InstancedMesh(geo, mat, Math.max(1, spots.length));
@@ -109,15 +204,16 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
     mesh.matrixAutoUpdate = false;
     mesh.boundingSphere = new Sphere(new Vector3(area.cx, 1, area.cz), area.R + 2);
     spots.forEach((p, i) => {
-      const s = kind === 'tuft' ? rng.range(1.4, 2.5) : rng.range(1.2, 2.3);
+      const s = rng.range(SCALE[kind][0], SCALE[kind][1]);
       dummy.position.set(p.x, 0, p.z);
       dummy.rotation.set(0, rng.range(0, Math.PI * 2), 0);
       dummy.scale.setScalar(s);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       // Hue variety: tufts mint↔lime, crystals violet↔orchid.
-      col.setHSL(kind === 'tuft' ? rng.range(0.2, 0.42) : rng.range(0.72, 0.84), 0.35, rng.range(0.82, 1));
-      mesh.setColorAt(i, col.lerp(_white, 0.55));
+      col.setHSL(rng.range(HUE[kind][0], HUE[kind][1]) % 1, 0.35, rng.range(0.82, 1));
+      // M11 floor layers keep their authored vertex colours (a light hue variation only).
+      mesh.setColorAt(i, col.lerp(_white, kind === 'tuft' || kind === 'crystal' ? 0.55 : 0.82));
       anim.setXYZW(i, rng.range(0, 6.28), 0.2, 1, 0);
     });
     mesh.count = 0;
@@ -127,15 +223,33 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
   // Crystals first (they like the wall foot), tufts fill the band.
   const crystalSpots = sample(area, rng, area.crystals, 2.2, taken);
   const tuftSpots = sample(area, rng, area.tufts, 1.5, taken);
+  const f = area.floor;
+  // M11 mid-ground: extra tufts/crystals and the new floor layers between machines and paths.
+  if (f) {
+    crystalSpots.push(...sample(area, rng, f.crystals ?? 0, 2.0, taken, f.blocked));
+    tuftSpots.push(...sample(area, rng, f.tufts ?? 0, 1.4, taken, f.blocked));
+  }
   const crystals = make(crystalGeometry(), crystalSpots, 'crystal');
   const tufts = make(tuftGeometry(), tuftSpots, 'tuft');
+  const layers: Layer[] = [tufts, crystals];
+  /** Floor layers hidden on Low (min detail) — moss carpets stay (one cheap draw). */
+  const extra: { layer: Layer; minDetail: number }[] = [];
+  if (f) {
+    const moss = make(mossGeometry(), sample(area, rng, f.moss, 1.6, taken, f.blocked), 'moss');
+    const sprouts = make(sproutGeometry(), sample(area, rng, f.sprouts, 0.9, taken, f.blocked), 'sprout');
+    const mushrooms = make(mushroomGeometry(), sample(area, rng, f.mushrooms, 1.1, taken, f.blocked), 'mushroom');
+    const pebbles = make(pebbleGeometry(), sample(area, rng, f.pebbles, 1.3, taken, f.blocked), 'pebble');
+    layers.push(moss, sprouts, mushrooms, pebbles);
+    extra.push({ layer: sprouts, minDetail: 0.5 }, { layer: mushrooms, minDetail: 0.5 }, { layer: pebbles, minDetail: 0.5 });
+  }
   let detail = preset.detail;
   let lastHeal = -1;
   let priming = false;
   const apply = (heal: number) => {
-    for (const l of [tufts, crystals]) {
+    for (const l of layers) {
       // Sparse while damaged → lush when healed; the quality tier scales the whole layer.
-      const n = Math.round(l.total * Math.max(0.3, detail) * (0.3 + 0.7 * heal));
+      const off = extra.some((e) => e.layer === l && detail < e.minDetail);
+      const n = off ? 0 : Math.round(l.total * Math.max(0.3, detail) * (0.3 + 0.7 * heal));
       if (l.mesh.count !== n) l.mesh.count = n;
       l.mesh.visible = n > 0;
       // Glow follows health (aAnim.y = activity in the shared body shader).
@@ -156,14 +270,14 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
     },
     primeForWarmup(on) {
       priming = on;
-      if (on) for (const l of [tufts, crystals]) {
+      if (on) for (const l of layers) {
         l.mesh.count = Math.min(1, l.total);
         l.mesh.visible = l.total > 0;
       }
       else lastHeal = -1;
     },
     dispose() {
-      for (const l of [tufts, crystals]) {
+      for (const l of layers) {
         l.mesh.geometry.dispose();
         l.mesh.dispose();
         l.mesh.removeFromParent();
@@ -265,4 +379,33 @@ export function regionBlocked(cx: number, cz: number, rects: readonly { minX: nu
     const a = Math.atan2(z - cz, x - cx);
     return mouths.some((m) => Math.abs(Math.atan2(Math.sin(a - m.angle), Math.cos(a - m.angle))) < m.half);
   };
+}
+
+type Rect = { minX: number; maxX: number; minZ: number; maxZ: number };
+/**
+ * M11 mid-ground keep-clear test built from a region's layout data: build pads (all heights),
+ * shelves (solid), ramps, fixed sockets / inflow sockets / gas pockets (discs), plus extra path
+ * strips, landmark discs and the wall mouths.
+ */
+export function layoutBlocked(
+  cx: number,
+  cz: number,
+  layout: {
+    readonly pads: readonly Rect[];
+    readonly ramps?: readonly { readonly from: readonly number[]; readonly to: readonly number[]; readonly width: number }[];
+    readonly shelves?: readonly { readonly size: readonly number[]; readonly position: readonly number[] }[];
+    readonly sockets?: readonly { readonly position: readonly number[] }[];
+    readonly inflowSockets?: readonly { readonly position: readonly number[] }[];
+    readonly pockets?: readonly { readonly position: readonly number[] }[];
+  },
+  paths: readonly Rect[],
+  discs: readonly { x: number; z: number; r: number }[],
+  mouths: readonly { angle: number; half: number }[],
+): (x: number, z: number) => boolean {
+  const rects: Rect[] = [...layout.pads.map((p) => ({ minX: p.minX, maxX: p.maxX, minZ: p.minZ, maxZ: p.maxZ })), ...paths];
+  for (const r of layout.ramps ?? []) rects.push({ minX: Math.min(r.from[0]!, r.to[0]!) - r.width * 0.7, maxX: Math.max(r.from[0]!, r.to[0]!) + r.width * 0.7, minZ: Math.min(r.from[2]!, r.to[2]!) - r.width * 0.7, maxZ: Math.max(r.from[2]!, r.to[2]!) + r.width * 0.7 });
+  for (const s of layout.shelves ?? []) rects.push({ minX: s.position[0]! - s.size[0]! / 2, maxX: s.position[0]! + s.size[0]! / 2, minZ: s.position[2]! - s.size[2]! / 2, maxZ: s.position[2]! + s.size[2]! / 2 });
+  const d = [...discs];
+  for (const s of [...(layout.sockets ?? []), ...(layout.inflowSockets ?? []), ...(layout.pockets ?? [])]) d.push({ x: s.position[0]!, z: s.position[2]!, r: 2.4 });
+  return decorBlocked(cx, cz, rects, d, mouths, 0.7);
 }
