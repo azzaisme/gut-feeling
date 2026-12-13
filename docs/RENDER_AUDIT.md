@@ -323,3 +323,9 @@ Evidence: `gloop-basin.jpg`, `gloop-microbes.jpg`, `gloop-distal-hero.jpg`, `glo
 ≈ 1.9 k tris each instance at High); clearcoat adds one specular lobe per light + one env lookup on organic materials
 (GPU ALU, no extra pass); programs unchanged in count (physical replaces standard for those materials, compiled at
 boot); boot +≈ 0.1 s CPU for the goop bake.
+
+Gloop follow-up: the clearcoat lobe is part of the program key, so it follows the tier chosen at boot
+(`setGloopTier`): **Low keeps the single-lobe programs** (coat 0; the goop shapes, puddles, gummy rim and wet
+floor still apply), Medium/High get the wet coat. With the coat on Low, m8-memory ran past its 5-minute budget on
+SwiftShader; without it, 4.8 min with programs flat at 38. The m7 audio test raced the music-mood switch (it read
+the mood as soon as any sound played, menu music included); it now waits for the mood.

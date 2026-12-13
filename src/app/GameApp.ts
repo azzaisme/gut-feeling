@@ -11,7 +11,7 @@ import { buildBasinView, type BasinView } from '../render/BasinScene';
 import { buildDistalView, type DistalView } from '../render/DistalScene';
 import { PathogenViews } from '../render/PathogenViews';
 import { DISTAL } from '../data/distal';
-import { PERISTALSIS, setSharedEnvironment } from '../render/Materials';
+import { PERISTALSIS, setGloopTier, setSharedEnvironment } from '../render/Materials';
 import { VILLUS } from '../data/villus';
 import { BASIN } from '../data/basin';
 import { regionAtPoint } from '../data/world';
@@ -477,6 +477,8 @@ export class GameApp {
       // after a context restore). Assigned per material family (Materials.setSharedEnvironment).
       this.environment = buildCavernEnvironment(renderer.renderer);
       setSharedEnvironment(this.environment.texture);
+      // Gloop: the wet clearcoat lobe follows the boot tier (Low keeps cheaper programs).
+      setGloopTier(renderer.preset.level);
       // M13: landmark/scatter/cavern tessellation follows the tier picked at boot (shared factories).
       const built = withTessellation(renderer.preset.level, () => {
         const world = buildNicheView(renderer.preset);

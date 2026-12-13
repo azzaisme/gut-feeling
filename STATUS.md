@@ -23,6 +23,12 @@
 > animated violet column in the basin hero view is not attributed to a mesh (first misattributed to bloom —
 > corrected in the audit); machine-model squashed spheres not converted; landmark tessellation follows the boot tier.
 > Details below (*M13 render audit*) and in `docs/PERFORMANCE.md` §17.
+>
+> **Follow-up (owner: "look better and gloopier")** — gloop pass through the shared systems: wet clearcoat film on
+> flesh/villi/microbes (Medium/High; Low keeps cheaper programs) with small bright env light windows for crisp
+> glints, gummy light-through-edges, baked blobby swelling + melted base flare on machine bodies and scatter, a
+> deep-wine goo puddle under every machine (+1 draw), slick wet patches on the floor. Crops:
+> `docs/screenshots/m13-audit/gloop-*.jpg`; notes at the end of `docs/RENDER_AUDIT.md`.
 
 Current milestone: **M13 Global render & geometry audit** (branch `claude/m13-render-audit`, built on M12). M12, M11, M10, M9 and M8 evidence follow the M13 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container

@@ -438,6 +438,15 @@ ${KEEP_HUE_GLSL}`;
  * flesh, villi and microbes read slick and jelly-like instead of dry clay. One shared definition.
  */
 export const GLOOP = { flesh: { coat: 1, coatRoughness: 0.1 }, jelly: { coat: 1, coatRoughness: 0.06 }, villus: { coat: 0.9, coatRoughness: 0.12 } } as const;
+/**
+ * The clearcoat lobe is part of the program key, so it follows the tier chosen at boot (like
+ * landmark tessellation): Low keeps the cheaper single-lobe programs (coat 0), Medium/High coat.
+ */
+let coatOn = true;
+export function setGloopTier(level: 'low' | 'medium' | 'high'): void {
+  coatOn = level !== 'low';
+}
+const coat = (c: { coat: number; coatRoughness: number }) => ({ clearcoat: coatOn ? c.coat : 0, clearcoatRoughness: c.coatRoughness });
 export const FAMILY = { flesh: { roughness: 0.45, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
 const MACHINE_FAMILY_ROUGHNESS = `#include <roughnessmap_fragment>
 #ifndef GF_SAC
@@ -469,7 +478,7 @@ function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, 
 
 /** Opaque living tissue of machines (instanced): glossy, saturated, with a subsurface-like rim. */
 export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: FAMILY.flesh.roughness, metalness: 0, envMapIntensity: 0.55, clearcoat: GLOOP.flesh.coat, clearcoatRoughness: GLOOP.flesh.coatRoughness, emissive: new Color('#000000') });
+  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: FAMILY.flesh.roughness, metalness: 0, envMapIntensity: 0.55, ...coat(GLOOP.flesh), emissive: new Color('#000000') });
   machineShader(m, u, 'machine-body-v4');
   return withIbl(m);
 }
@@ -490,7 +499,7 @@ export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
  * (x phase, y mood/activity, z growth, w mode: 2 = asleep).
  */
 export function microbeMaterial(u: SharedUniforms, faceRadius: number, opts: { roughness?: number; emissive?: string; emissiveIntensity?: number } = {}): MeshStandardMaterial {
-  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: opts.roughness ?? FAMILY.jelly.roughness, metalness: 0, envMapIntensity: 0.7, clearcoat: GLOOP.jelly.coat, clearcoatRoughness: GLOOP.jelly.coatRoughness, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
+  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: opts.roughness ?? FAMILY.jelly.roughness, metalness: 0, envMapIntensity: 0.7, ...coat(GLOOP.jelly), emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
   machineShader(m, u, 'microbe-face-v2', 'face', { value: faceRadius });
   return withIbl(m);
 }
@@ -510,7 +519,7 @@ export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
  * `droop` 0–1 bends unhealthy villi over; healing stands them upright (spec §11 Stage 2 payoff).
  */
 export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
-  const m = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.3, clearcoat: GLOOP.villus.coat, clearcoatRoughness: GLOOP.villus.coatRoughness, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  const m = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.3, ...coat(GLOOP.villus), emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uDroop = droop;

@@ -57,6 +57,9 @@ test('audio: no context before a gesture, resumes on Start, five buses, voice ca
   for (const bus of ['master', 'music', 'sfx', 'neural', 'ambient'] as const) expect(a.buses[bus], bus).toBeGreaterThan(0);
   // Ambient beds and the music are really producing sound at the master output.
   await page.waitForFunction(() => window.__gf.audio().rms > 1e-4, null, { timeout: 15_000, polling: 100 });
+  // The music mood follows the scene at the audio observer's own rate: wait for it to switch from
+  // the menu (the rms check above can already be satisfied by the menu music).
+  await page.waitForFunction(() => window.__gf.audio().mood === 'calm', null, { timeout: 15_000, polling: 100 });
   expect((await audio(page)).mood).toBe('calm');
 
   // Voice caps: hammer one cue for ~1.2 s; never more live voices than its cap, the rest refused.
