@@ -535,14 +535,16 @@ scale/DPR, draws, triangles, GPU renderer string).
 | Tier · view | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
 |---|---|---|---|---|---|---|---|
 | Low · basin | 94 | 662,006 | 38 | 21.3 ms | 3.7 ms | 300 / 583 ms | 202.2 MB |
-| Medium · basin | 102 | 1,382,554 | 38 | 24.7 ms | 4.2 ms | 917 / 1,467 ms | 189.8 MB |
+| Medium · basin | 100 | 1,008,474 | 38 | 25.7 ms | 5.3 ms | 500 / 933 ms | 179.3 MB |
 | High · basin | 103 | 1,658,268 | 38 | 50.3 ms | 5.0 ms | 950 / 1,167 ms | 189.8 MB |
 | Low · distal | 105 | 777,808 | 38 | 16.2 ms | 3.1 ms | 317 / 817 ms | 202.2 MB |
-| Medium · distal | 111 | 1,357,644 | 38 | 29.9 ms | 4.2 ms | 800 / 1,183 ms | 179.3 MB |
+| Medium · distal | 111 | 1,008,828 | 38 | 21.8 ms | 5.0 ms | 533 / 783 ms | 202.2 MB |
 | High · distal | 114 | 1,671,350 | 38 | 20.8 ms | 4.3 ms | 967 / 1,433 ms | 179.3 MB |
 
 Against §15 (M11): draws unchanged (±2); **triangles** Low ×1.9/×2.3 (345 k → 662 k basin, 334 k → 778 k distal),
-Medium ×2.9/×3.2, High ×2.9/×3.1. **Programs stay 38.** Heap 65–88 MB → 179–202 MB (the dense geometry plus the Low
+Medium ×2.1/×2.4, High ×2.9/×3.1. (Medium rows are the final build — M11 machine models, no MSAA; with dense
+models + MSAA ×2 Medium measured 1.38 M/1.36 M triangles and 917/800 ms medians, which pushed two M7 e2e tests past
+their 60 s timeout on SwiftShader.) **Programs stay 38.** Heap 65–88 MB → 179–202 MB (the dense geometry plus the Low
 twins of every machine model; still under the 400 MB budget, §2).
 
 What changed and where the cost is:

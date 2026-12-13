@@ -73,11 +73,24 @@ line with all keys on the clipboard, persists on → reload → on, off → relo
 `m12-hud(-expanded).png`, `m12-villi.png`, `m12-midground-{basin,distal}.png`, `m12-microbes.png`,
 `m12-immune-cells.png`; sheets **`m12-hero-vs-reference.jpg`**, `m12-vs-m11.jpg`, `m12-compare-*.jpg` (M11 → M12).
 
-**Performance** — docs/PERFORMANCE.md §16: draws Low 94/105, Medium 102/111, High 103/114 (basin/distal);
-triangles Low 662 k/778 k, Medium 1.38 M/1.36 M, High 1.66 M/1.67 M; programs 38; heap 179–202 MB; SwiftShader
-frame medians Low 300–317 ms, Medium 800–917 ms, High 950–967 ms (function only).
+**Performance** — docs/PERFORMANCE.md §16: draws Low 94/105, Medium 100/111, High 103/114 (basin/distal);
+triangles Low 662 k/778 k, Medium 1.01 M/1.01 M, High 1.66 M/1.67 M; programs 38; heap 179–202 MB; SwiftShader
+frame medians Low 300–317 ms, Medium 500–533 ms, High 950–967 ms (function only).
 
-@@RESULTS@@
+| Command (2026-12-13, final build d70c43f + docs) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **25 files, 317 tests passed** (M11 308 + `StatsPanel.test.ts` 3 + `ArtPass4.test.ts` 6: channel banks, scatter variation, held tool, arch cells, Low model twins + geometry swap; model triangle ceilings raised in `ArtPass.test.ts`, program keys bumped) |
+| `npm run test:e2e` | **37 passed** (21.7 min) incl. new `m12.spec.ts` (Show performance toggle, Copy stats, persistence across reload) and the smoke program-count (no compile in play) check; `m8-memory` geo 100 / tex 8 / prog 38 flat over 10 cycles, heap 182.9 → 183.5 MB. An earlier full run with MSAA ×2 + dense models on Medium had 3 failures (two M7 timeouts, one M6 flake that passed on re-run) — fixed by keeping Medium on M11 models without MSAA |
+| `npm run build` | JS **1,241.18 kB (351.08 kB gzip)**; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings** |
+
+**Deferred to M13** (global rendering/geometry quality audit via shared factories and materials — the parent
+session stopped M12 here; no further per-object tweaks): thick refractive "honey" glass and real transmission;
+carved/pitted filigree cages; walkway raised edges and a visible river (the channels exist but floor dressing covers
+them); deeper background silhouettes/vistas; teal gumdrop microbe shapes; true lens DOF; held-tool hand, wear and
+metal reflections; PBR materials, AO, tone-mapping review; AA on Medium/Low and a proper LOD system (Low/Medium
+currently keep M11 machine models by a geometry swap); Low triangle growth from shared landmarks/scatter/cavern.
 
 **Remaining gaps vs the reference (honest)** — the M12 hero shots are clearly closer than M11 but still read as
 a stylised low-detail game next to a painted render: no real refraction/transmission, so the domes are glowing
