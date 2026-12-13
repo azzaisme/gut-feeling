@@ -85,3 +85,30 @@ describe('Held tool and arch cells (M12)', () => {
     expect(cells).toBeGreaterThan(1000);
   });
 });
+
+describe('Low keeps the M11 tessellation (M12)', async () => {
+  const { MODEL_BUILDERS } = await import('../render/MachineModels');
+  const { MODEL_BUILDERS_LOW } = await import('../render/MachineModelsLow');
+  const { MachineViews } = await import('../render/MachineViews');
+  it('every model has a lighter Low twin', () => {
+    let hi = 0;
+    let lo = 0;
+    for (const [k, b] of Object.entries(MODEL_BUILDERS)) {
+      const l = MODEL_BUILDERS_LOW[k];
+      expect(l, k).toBeDefined();
+      hi += b().body.getAttribute('position').count;
+      lo += l!().body.getAttribute('position').count;
+    }
+    expect(lo).toBeLessThan(hi / 2);
+  });
+  it('setDetail swaps machine geometries without changing attributes', () => {
+    const v = new MachineViews(new Scene(), uniforms());
+    const mesh = v.group.children.find((c) => c.name === 'machine-fermenter') as InstancedMesh;
+    const hiGeo = mesh.geometry;
+    v.setDetail(0.4);
+    expect(mesh.geometry).not.toBe(hiGeo);
+    expect(mesh.geometry.getAttribute('aAnim')).toBe(hiGeo.getAttribute('aAnim'));
+    v.setDetail(1);
+    expect(mesh.geometry).toBe(hiGeo);
+  });
+});

@@ -523,3 +523,44 @@ Where the new cost is and the levers:
 - **Villi**: near LOD 6 → 14 height segments (segment ridges displaced in the vertex shader); far LOD unchanged.
 - **Post**: Medium bloom (eighth-res chain, 0.75 strength); High bloom (quarter-res) + depth haze (depth texture on
   the existing scene target, quarter-res whole-scene blur mixed in beyond ~24–70 m). Low: none.
+
+## 16. M12 art pass 4 measurements (2026-12-13)
+
+Same stress scene, script and container as §14/§15 (`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10
+--stress=150 --campaign5 --links=250 --view=<v>`, e2e build, 281 structures, 247 links, 1280×720, DPR 1, adaptive
+off, **SwiftShader on 4 Xeon cores, no GPU** — frame times prove function only). Real-GPU numbers can now be
+reported by players with **Settings → Show performance → Copy stats** (one line: fps, frame p50/p95, tier, render
+scale/DPR, draws, triangles, GPU renderer string).
+
+| Tier · view | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
+|---|---|---|---|---|---|---|---|
+| Low · basin | 94 | 662,006 | 38 | 21.3 ms | 3.7 ms | 300 / 583 ms | 202.2 MB |
+| Medium · basin | 102 | 1,382,554 | 38 | 24.7 ms | 4.2 ms | 917 / 1,467 ms | 189.8 MB |
+| High · basin | 103 | 1,658,268 | 38 | 50.3 ms | 5.0 ms | 950 / 1,167 ms | 189.8 MB |
+| Low · distal | 105 | 777,808 | 38 | 16.2 ms | 3.1 ms | 317 / 817 ms | 202.2 MB |
+| Medium · distal | 111 | 1,357,644 | 38 | 29.9 ms | 4.2 ms | 800 / 1,183 ms | 179.3 MB |
+| High · distal | 114 | 1,671,350 | 38 | 20.8 ms | 4.3 ms | 967 / 1,433 ms | 179.3 MB |
+
+Against §15 (M11): draws unchanged (±2); **triangles** Low ×1.9/×2.3 (345 k → 662 k basin, 334 k → 778 k distal),
+Medium ×2.9/×3.2, High ×2.9/×3.1. **Programs stay 38.** Heap 65–88 MB → 179–202 MB (the dense geometry plus the Low
+twins of every machine model; still under the 400 MB budget, §2).
+
+What changed and where the cost is:
+- **Tessellation roughly doubled everywhere** (owner, 2026-12-13: "increase the polygon count for everything"):
+  every sphere/torus/cylinder/capsule/lathe/tube segment count in the render code ×2 (tube lengths ×1.5, capped),
+  struts 20 × 12, lathes 40/64 segments. Machine models total ≈ 241 k triangles (M11 ≈ 70 k); ceilings in
+  `ArtPass.test.ts` raised (heroes < 30 k, others < 20 k, total < 260 k, bacterium ≤ 800).
+- **Low keeps the M11 machine tessellation**: `MachineModelsLow.ts` is the M11 model set; `MachineViews.setDetail`
+  swaps each instanced batch's geometry by tier (same attributes and programs, swap happens in the settings
+  screen). Villus far LODs keep their M11 segment counts on every tier; near LODs are denser (wobbled 8 × 22 × 18).
+  Remaining Low growth is landmarks, scatter and cavern geometry (shared across tiers). Lever if Low must drop:
+  give `Scatter.ts`/`Cavern.ts` the same lo/hi swap.
+- **MSAA** on the post scene target: ×4 High, ×2 Medium (`PostFX.configure`; Low renders straight to the canvas
+  without AA, as before). The target is allocated un-flagged so the multisampled colour renderbuffer and the
+  resolve texture are both sRGB (three.js otherwise allocates a linear renderbuffer for XR-flagged targets and the
+  resolve blit fails). No program changes.
+- **High DOF**: four-tap widened sample of the existing quarter-res blur (no new pass), range 22–62 m, strength
+  0.72; bloom 0.55 → 0.62, knee 0.58 → 0.55; warm pink/peach grade — all in the existing post programs.
+- Art changes in existing program branches (glass liquid, organic frames, microbe jelly + eyes, villus shading,
+  tissue stream mirror strip and wetter floor): no new programs and no new draws (arch cells merge into the
+  arch lattice draw, channel banks into the tissue mesh, the held tool keeps its 2 draws).

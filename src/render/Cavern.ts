@@ -423,8 +423,8 @@ export function buildCavern(group: Group, uniforms: SharedUniforms, area: Cavern
   }
 
   const droop = { value: 0 };
-  const hiGeo = wobble(gradientCapsule(0.5, 2.0, 10, 24, '#ffffff', '#ffd2b0', 21), 0.035, 7);
-  const loGeo = gradientCapsule(0.5, 2.0, 6, 14, '#ffffff', '#ffd2b0');
+  const hiGeo = wobble(gradientCapsule(0.5, 2.0, 8, 22, '#ffffff', '#ffd2b0', 18), 0.035, 7);
+  const loGeo = gradientCapsule(0.5, 2.0, 3, 8, '#ffffff', '#ffd2b0');
   const mat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, mat, villi.length);
   const far = new InstancedMesh(loGeo, mat, villi.length);

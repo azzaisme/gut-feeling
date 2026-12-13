@@ -357,7 +357,7 @@ export function buildVillusView(scene: Scene, niche: SharedUniforms, preset: Qua
     colors.push(new Color().setHSL(rng.next() < 0.5 ? 0.02 + rng.range(0, 0.04) : 0.5 + rng.range(-0.04, 0.04), rng.range(0.35, 0.55), rng.range(0.72, 0.92)));
   }
   const hiGeo = gradientCapsule(0.55, 2.0, 10, 24, '#f08080', '#86f0d0');
-  const loGeo = gradientCapsule(0.55, 2.0, 4, 14, '#f08080', '#86f0d0');
+  const loGeo = gradientCapsule(0.55, 2.0, 2, 8, '#f08080', '#86f0d0');
   const forestMat = villusSwayMaterial(uniforms, droop);
   const near = new InstancedMesh(hiGeo, forestMat, matrices.length);
   const far = new InstancedMesh(loGeo, forestMat, matrices.length);

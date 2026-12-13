@@ -1,6 +1,6 @@
 # STATUS
 
-Current milestone: **M11 Art pass 3** (branch `claude/m11-art-pass-3`, built on M10). M10, M9 and M8 evidence follow the M11 section.
+Current milestone: **M12 Art pass 4** (branch `claude/m12-art-pass-4`, built on M11). M11, M10, M9 and M8 evidence follow the M12 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
 1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
@@ -18,10 +18,76 @@ named. M7 … M0 sections further down are kept as history.
 | M5 Automation | **Implemented and tested** |
 | M6 Full campaign | **Implemented and tested** |
 | M7 Presentation | **Implemented and tested** |
+| M12 Art pass 4 (owner-requested, after M11) | **Implemented and tested in this container** (see *M12 art pass 4*); real-GPU numbers can now be reported with Settings → Show performance |
 | M11 Art pass 3 (owner-requested, after M10) | **Implemented and tested in this container** (see *M11 art pass 3*); real-GPU frame rate not measured |
 | M10 Art fidelity (owner-requested, after M9) | **Implemented and tested in this container** (see *M10 art fidelity*); real-GPU frame rate not measured |
 | M9 Art pass (owner-requested, after M8) | **Implemented and tested in this container** (see *M9 art pass*); real-GPU frame rate not measured |
 | M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M12 art pass 4 (2026-12-13, owner reference `docs/reference/art-target.png`)
+
+Fourth art pass against the reference, driven by the M11 remaining gaps, plus a release performance overlay so the
+owner can report real-GPU numbers. DECISIONS.md (2026-12-13) applies: High budgets suspended, Low must stay working
+and reasonably cheap, no shader compiles during play (programs stay **38**), no runtime external assets,
+readability kept, no player health bar. Mid-pass the owner asked to "increase the polygon count for everything",
+which is done (see 9). All evidence was produced in this container on 2026-12-13 (SwiftShader, no GPU).
+
+**Part A — Show performance (release builds)**: Settings → *Show performance* (off by default, persisted with the
+other settings) shows a corner panel: fps, frame ms p50/p95 (rolling window), quality tier, render scale and DPR,
+draw calls, triangles and the GPU renderer string (`WEBGL_debug_renderer_info`, else "unknown"). *Copy stats* copies
+one line with every value (clipboard API, `execCommand` fallback). The panel refreshes at most 4 Hz into a reused
+values object, each value its own text node written only on change; nothing is allocated per frame
+(`src/ui/StatsPanel.ts`). e2e `e2e/m12.spec.ts`: off by default, toggle shows it, values fill, Copy stats puts one
+line with all keys on the clipboard, persists on → reload → on, off → reload → off.
+
+**Part B — what changed**
+1. *Fermenter / basin chamber* — one glass dome full of bright amber liquid: the caramel filigree cage now hugs the
+   glass (fewer, thicker meridians and rows → big rounded openings), clearer glass above the liquid (less milky
+   alpha and rim), a brighter, more saturated liquid with a hot gold core, a narrower window streak; the chamber
+   liquid sits at 56–70 % of the dome, the fermenter machine always reads 45–85 % full (still following its real
+   contents). Dormant frames are less chocolate-dark.
+2. *Distal arch* — ~120 bulbous, wobbly lime cells bulge through a green-tinted glass tube (merged into the lattice
+   draw), the tube's own liquid is dimmer and deeper green so the cells read; cells dim and the glass dulls while
+   the region is damaged.
+3. *Held link tool* — rebuilt after the reference: a chunky bronze barrel with brass ring bands, a raised cradle
+   holding a glowing teal glass capsule (rolled toward the eye), root-like veins and a glowing front lens.
+4. *Ground* — raised, rounded fleshy banks along the glowing channels (merged tissue), a glossy mirror strip and
+   ripple sparkles on the water, a wetter/glossier rose floor reflection. Basin/distal channels moved from the wall
+   band (where M10's floor villi hid them) onto the open floor.
+5. *Scatter* — per-instance skewed size distribution, separate width/height/depth stretch, slight lean and a
+   stronger tint/brightness spread.
+6. *Villi* — segment ridges, grooves and displacement much fainter (smooth sausage fingers with soft bumps).
+7. *Microbes* — jelly bodies (soft inner glow, pastel rim light, glint), big glossy oval eyes with two highlights,
+   blush and a small smile; white blood cells share it.
+8. *Post / palette* — High: MSAA ×4 (Medium ×2), a wider four-tap far blur (22–62 m), bloom 0.62 with a lower knee,
+   warm pink/peach grade.
+9. *Polygon count (owner request mid-pass)* — tessellation roughly doubled in every render file (models, scatter,
+   villi near LOD, cells, tool, landmarks, cavern); Low keeps the M11 machine models via `MachineModelsLow.ts`
+   (geometry swap by tier, same programs) and far villi keep the M11 LOD.
+
+**Screenshots** (`node scripts/screenshot-m12.mjs` on the e2e build, High, 2× DPR; `node scripts/compose-m12.mjs`):
+`docs/screenshots/m12-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, `m12-basin-hero(.png|-unhealthy)`,
+`m12-distal-hero(.png|-unhealthy)`, `m12-fermenter.png`, `m12-channel.png`, `m12-machines-{west,east,lineup}.png`,
+`m12-hud(-expanded).png`, `m12-villi.png`, `m12-midground-{basin,distal}.png`, `m12-microbes.png`,
+`m12-immune-cells.png`; sheets **`m12-hero-vs-reference.jpg`**, `m12-vs-m11.jpg`, `m12-compare-*.jpg` (M11 → M12).
+
+**Performance** — docs/PERFORMANCE.md §16: draws Low 94/105, Medium 102/111, High 103/114 (basin/distal);
+triangles Low 662 k/778 k, Medium 1.38 M/1.36 M, High 1.66 M/1.67 M; programs 38; heap 179–202 MB; SwiftShader
+frame medians Low 300–317 ms, Medium 800–917 ms, High 950–967 ms (function only).
+
+@@RESULTS@@
+
+**Remaining gaps vs the reference (honest)** — the M12 hero shots are clearly closer than M11 but still read as
+a stylised low-detail game next to a painted render: no real refraction/transmission, so the domes are glowing
+glass shells rather than thick sculpted honey glass; the basin cage is smoother tubes, not the reference's carved,
+pitted filigree; the fermenter machine in the stress save sits dormant during events, so its frame/liquid look
+dull there; the arch cells are bright but their glass is still pale; the held tool is chunkier but has no hand,
+wear or metal reflections; the glowing channels exist but floor dressing still covers most of them, so the
+reference's big river with raised banks is not on screen in the hero frames; walkways have no raised edges of
+their own (only channel banks); background silhouettes are the M10 cavern (no deep arched vistas); microbes are cute
+but not the reference's teal gumdrops; DOF is a distance blur, not a lens. Low grew to ~1.9–2.3× M11's triangles
+(landmarks/scatter/cavern are shared across tiers). Real integrated-GPU frame rates remain unmeasured — the new
+Show performance panel is the way to collect them.
 
 ## M11 art pass 3 (2026-12-13, owner reference `docs/reference/art-target.png`)
 

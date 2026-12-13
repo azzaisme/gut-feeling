@@ -35,6 +35,7 @@ import type { WorldState } from '../sim/WorldState';
 import { mergeParts } from './GeometryKit';
 import { effectiveValve } from '../sim/Automation';
 import { MODEL_BUILDERS, apertureGeometry, bacteriumGeometry, portGeometries } from './MachineModels';
+import { MODEL_BUILDERS_LOW } from './MachineModelsLow';
 import { machineBodyMaterial, machineSacMaterial, microbeMaterial, type SharedUniforms } from './Materials';
 
 export const MAX_PER_MODEL = 160;
@@ -341,6 +342,8 @@ export class MachineViews {
   /** Last synced placement of every drawn, demolishable machine (to animate its removal). */
   private readonly last = new Map<string, { key: string; x: number; y: number; z: number; yaw: number; phase: number; seen: number }>();
   private syncCount = 0;
+  /** M12: per-model high/low tessellation geometries (swapped by tier in setDetail). */
+  private readonly geoPairs: { mesh: InstancedMesh; hi: BufferGeometry; lo: BufferGeometry }[] = [];
   private sinceSync = 0;
   private harvestSources: { x: number; y: number; z: number; rate: number }[] = [];
   private moteAccum = 0;
@@ -354,16 +357,29 @@ export class MachineViews {
     this.disposables.push(this.bodyMat, this.sacMat);
     for (const [key, build] of Object.entries(MODEL_BUILDERS)) {
       const model = build();
+      // M12: a Low-tier twin with the M11 tessellation, sharing the per-instance attributes.
+      const low = MODEL_BUILDERS_LOW[key]?.() ?? null;
       const b = makeBatch(model.body, this.bodyMat, MAX_PER_MODEL, `machine-${key}`);
       this.body.set(key, b);
       this.group.add(b.mesh);
       this.disposables.push(model.body);
+      if (low) {
+        low.body.setAttribute('aAnim', b.anim);
+        this.geoPairs.push({ mesh: b.mesh, hi: model.body, lo: low.body });
+        this.disposables.push(low.body);
+      }
       if (model.sac) {
         const s = makeBatch(model.sac, this.sacMat, MAX_PER_MODEL, `machine-${key}-sac`, true);
         s.mesh.renderOrder = 2;
         this.sac.set(key, s);
         this.group.add(s.mesh);
         this.disposables.push(model.sac);
+        if (low?.sac) {
+          low.sac.setAttribute('aAnim', s.anim);
+          if (s.fill) low.sac.setAttribute('aFill', s.fill);
+          this.geoPairs.push({ mesh: s.mesh, hi: model.sac, lo: low.sac });
+          this.disposables.push(low.sac);
+        }
       }
     }
     const bact = bacteriumGeometry();
@@ -429,6 +445,12 @@ export class MachineViews {
   private bacteriaScale = 1;
   setDetail(detail: number): void {
     this.bacteriaScale = Math.max(0.4, Math.min(1, 0.4 + 0.6 * detail));
+    // M12: Low (detail < 0.5) draws the M11-tessellation models; Medium/High the dense ones.
+    const lowGeo = detail < 0.5;
+    for (const p of this.geoPairs) {
+      const g = lowGeo ? p.lo : p.hi;
+      if (p.mesh.geometry !== g) p.mesh.geometry = g;
+    }
   }
 
   /** Make every batch drawable once so the warm-up compiles all programs, then clear. */
