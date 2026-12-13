@@ -439,3 +439,43 @@ What the art pass costs and why it stays cheap:
 - **Links**: same merged tube per region; the bead chain is a shader band, packets unchanged in number.
 - **Lighting**: the fixed light set is unchanged (intensities/colours only); fog colour and tone-mapping
   exposure ease per region as uniforms (exposure is left to the ending tour while it runs). Bloom stays High-only.
+
+## 14. M10 art fidelity measurements (2026-12-13)
+
+Owner decision (DECISIONS.md, 2026-12-13): art fidelity first; the M7/M9 draw-call/triangle budgets are
+suspended for **High**. Recorded here for later tuning. Same stress scene and script as §11/§13
+(`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10 --stress=150 --campaign5 --links=250 --view=<v>`,
+e2e build): 281 structures, 247 links. 1280×720, DPR 1, adaptive off, **SwiftShader on 4 Xeon cores, no GPU** —
+frame times prove function only; real integrated-GPU frame rates remain unmeasured.
+
+| Tier · view | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
+|---|---|---|---|---|---|---|---|
+| Low · basin | 89 | 289,655 | 38 | 18.5 ms | 3.9 ms | 200 / 1150 ms | 73.1 MB |
+| Medium · basin | 88 | 367,207 | 38 | 18.8 ms | 3.7 ms | 217 / 1267 ms | 68.9 MB |
+| High · basin | 92 | 434,201 | 38 | 36.3 ms | 6.0 ms | 317 / 1083 ms | 64.8 MB |
+| Low · distal | 99 | 283,965 | 38 | 16.2 ms | 5.1 ms | 333 / 1183 ms | 64.8 MB |
+| Medium · distal | 102 | 342,737 | 38 | 8.8 ms | 3.3 ms | 183 / 467 ms | 64.8 MB |
+| High · distal | 106 | 420,755 | 38 | 14.3 ms | 3.1 ms | 300 / 1133 ms | 68.9 MB |
+
+Against §13 (M9, an earlier session — not a same-session A/B): Low · basin draws 87 → 89, triangles 221 k → 290 k
+(+31 %); Medium · basin 228 k → 367 k; Low · distal draws 92 → 99, triangles 198 k → 284 k. Programs 36 → 38, all
+compiled in the boot warm-up (e2e "no compile during play" checks and `m8-memory` prog 38 flat over 10 cycles).
+SwiftShader medians overlap M9's range (150–383 ms); High's CPU p95 in the basin is the highest sample.
+
+Where the cost is and how the tiers keep it down (levers for later tuning):
+- **Coral villi** (`src/render/Cavern.ts`): ~900–1,000 instanced villi per hall (wall layer, floor band, alcoves),
+  two LODs on the shared villus-sway program, +2 draws per drawn hall. Count × quality detail (Low 0.4, Medium 0.7,
+  High 1); near-LOD radius by tier (Low 7 m, Medium 14 m, High 22 m) so Low draws almost all with the ~100-triangle
+  capsule. Main triangle source; first thing to trim if Low/Medium need it (density or LOD radius).
+- **Alcove tunnels, mounds, vessels, chamber lattice**: merged into each hall's tissue mesh — zero extra draws,
+  ~10–20 k triangles per hall.
+- **Haze cards + shafts**: one additive draw per hall. **Floating bubbles/spores**: one Points draw per hall on
+  Medium/High, hidden on Low (CPU loop of ≤ 260 points only while the hall is drawn).
+- **Glass landmarks** (basin chamber, distal arch tube + lattice): instanced ×1 on the existing machine glass/body
+  programs (+1 draw basin, +2 distal).
+- **Microbes**: smoother blob (60 → 180 triangles) but half as many per colony.
+- **Tissue shader**: value-noise mottling, vessel ridges and wet-floor terms add fragment ALU on every tier (no
+  branches by tier); the biggest per-pixel addition of M10.
+- **Post**: High-only (unchanged policy): bloom intensity 0.32 → 0.55, lower threshold, plus a grade (saturation,
+  warm lift, vignette) in the existing composite pass — no extra passes. Medium still has no bloom (M7 measured it
+  doubling software frame time); a cheap Medium bloom was not added.

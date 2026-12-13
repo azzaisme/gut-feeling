@@ -1,6 +1,6 @@
 # STATUS
 
-Current milestone: **M9 Art pass** (branch `claude/m9-art-pass`, built on M8). M8 evidence follows the M9 section.
+Current milestone: **M10 Art fidelity** (branch `claude/m10-art-fidelity`, built on M9). M9 and M8 evidence follow the M10 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
 1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
@@ -18,8 +18,70 @@ named. M7 … M0 sections further down are kept as history.
 | M5 Automation | **Implemented and tested** |
 | M6 Full campaign | **Implemented and tested** |
 | M7 Presentation | **Implemented and tested** |
+| M10 Art fidelity (owner-requested, after M9) | **Implemented and tested in this container** (see *M10 art fidelity*); real-GPU frame rate not measured |
 | M9 Art pass (owner-requested, after M8) | **Implemented and tested in this container** (see *M9 art pass*); real-GPU frame rate not measured |
 | M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M10 art fidelity (2026-12-13, owner reference `docs/reference/art-target.png`)
+
+Second art pass, aiming to match the owner's reference as closely as possible. Per DECISIONS.md (2026-12-13) the
+M7/M9 draw/triangle budgets are suspended for High; tiers still work (Low reduced), no shader compiles during play,
+no runtime external assets, readability kept, no player health bar. All evidence below was produced in this
+container on 2026-12-13 (SwiftShader software WebGL, no GPU).
+
+**What changed (gap list from the M9 comparison)**
+1. *Environment density and enclosure* — new `src/render/Cavern.ts` for every hall: arched **alcove tunnels** cut
+   into the hall wall (real recessed vaults with nested rib arches that narrow into a glowing peach/gold haze),
+   ~900–1,000 instanced **coral villi** packed on the walls, along the floor band and inside the alcoves (healthy:
+   upright saturated coral/salmon with luminous rims and tips; damaged: drooping dull mauve), rounded **tissue
+   mounds**, branching **red vessels** on the floor band, haze cards and slanting **backlight shafts**, floating
+   **bubbles/spores**. The old dull basin crypt columns were replaced. Tissue shading: value-noise mottling (the
+   stripy ceiling is gone; the vault fades into a warm haze band), a **wet rose floor** with a procedural vessel
+   network and fake haze reflections at grazing angles. Collision, pads, sockets and routes untouched (decor is
+   placed with the same clearance rectangles; unit tests check it).
+2. *Hero machines and glow* — decorative per-model **visual scale** (fermenter ×1.32/1.6, beacon ×1.25/1.5, mucus
+   gland, enzyme gland, vacuole, vault, digester, …; footprints/ports/collision unchanged, overlays scaled to
+   match); deeper saturated **emissive liquids** (no longer washing out under ACES), stronger fresnel rims; thicker
+   glowing lattice and root legs; **glowing root pads** instead of dark bases (dark mauve socket bases brightened;
+   the contact-shadow decal no longer overdraws low bases); brighter round **bead chains**. Gentler status tints
+   (dormant/damaged/asleep no longer turn machines brown) — icons, motion, red flash and closed eyes unchanged.
+   The basin's central chamber is now a **glass dome with glowing amber liquid** (machine glass program, instanced
+   ×1; murky when stagnant), thick lattice and root legs; the distal healing arch is a **lime-glowing glass tube
+   wrapped in a cell lattice** (dull mauve when damaged).
+3. *Lighting and atmosphere* — brighter rose/peach fog so distant arches glow, stronger key light for form, alcove
+   haze and shafts, High bloom 0.32 → 0.55 with a lower threshold plus a grade (saturation, warm lift, vignette) in
+   the existing composite pass. Medium still has no bloom (M7 measurement); Low unchanged policy.
+4. *Cute microbes and scatter* — colony microbes ~2× bigger and smooth (half as many per colony), mint/lime/pink
+   guild hues with faces; white blood cells are spiky fluffy puffballs ×1.4 with faces. M9 scatter kept (denser
+   with healing).
+5. *HUD polish (optional)* — hotbar slots carry inline-SVG machine glyphs, objective rows show ☐/☑ ticks (symbol +
+   colour), rounded translucent glass panels. No information removed; no health bar.
+
+**Screenshots** (`node scripts/screenshot-m10.mjs` on the e2e build, High, 2× DPR; `node scripts/compose-m10.mjs`):
+`docs/screenshots/m10-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, reference-framed
+`m10-basin-hero.png`, `m10-distal-hero.png` (+ `-unhealthy`), `m10-machines-{west,east,lineup}.png`,
+`m10-microbes.png`, `m10-immune-cells.png`; M9 → M10 sheets `m10-compare-*.jpg`; `m10-vs-reference.jpg` (same
+composition as M9's) and `m10-hero-vs-reference.jpg`.
+
+**Performance** — docs/PERFORMANCE.md §14 (Low/Medium/High × basin/distal stress scene): draws 88–106, triangles
+284 k (Low) – 434 k (High), programs 38 (both new ones boot-compiled), heap 65–73 MB; SwiftShader frame medians
+183–333 ms (function only).
+
+| Command (2026-12-13) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **22 files, 301 tests passed** (M9 297 + `Cavern.test.ts` 4: alcoves avoid mouths, floor villi off paths/pads/mouths, tier scaling + draw count, window cut never removes floor; `ArtPass` microbe triangle cap 60 → 200, glass key v2) |
+| `npm run test:e2e` | @@E2E10@@ |
+| `npm run build` | JS **1,194.26 kB (340.68 kB gzip)** (+22 kB over M9), CSS 21.94 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **335.7 KiB** (1,188.3 KiB extracted), check ok |
+| `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings**; notices only (`.gitkeep` excluded, browser compatibility needs a hosted playtest, optional account integration, skills installed into `~/.claude/skills` as a CLI side effect) |
+
+**Remaining gaps vs the reference** — no real refraction/caustics/volumetric light or depth of field (approximated);
+the basin dome's liquid reads flatter and its lattice more orange than the reference's translucent caramel frame;
+coral villi are smooth capsules rather than the reference's bumpy, translucent fingers; floors lack the
+reference's raised path edges and strong glossy reflections; machines are scaled up but not as large as the
+painted hero props; no held tool/viewmodel like the reference's gun; Medium has no bloom; Low is ~30 % more
+triangles than M9 (tunable, §14). Real integrated-GPU frame rates remain unmeasured.
 
 ## M9 art pass (2026-12-13, owner reference `docs/reference/art-target.png`)
 
