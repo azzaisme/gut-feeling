@@ -29,6 +29,11 @@
 > glints, gummy light-through-edges, baked blobby swelling + melted base flare on machine bodies and scatter, a
 > deep-wine goo puddle under every machine (+1 draw), slick wet patches on the floor. Crops:
 > `docs/screenshots/m13-audit/gloop-*.jpg`; notes at the end of `docs/RENDER_AUDIT.md`.
+>
+> **Follow-up 2 (owner: "cover everything in mucus … kind of gross")** — shared mucus coat in every organic
+> program (glossy film everywhere, thick yellow-green slime blotches, pooled undersides, slow drip trails, glistening
+> highlights, milky smears on glass), mucus pools on the floor, slime drips and floor-reaching strings baked into
+> machines, the chamber cage and the arch. Crops: `docs/screenshots/m13-audit/mucus-*.jpg`.
 
 Current milestone: **M13 Global render & geometry audit** (branch `claude/m13-render-audit`, built on M12). M12, M11, M10, M9 and M8 evidence follow the M13 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container

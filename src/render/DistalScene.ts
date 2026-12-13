@@ -173,7 +173,7 @@ function buildArch(uniforms: SharedUniforms) {
     const lime = ['#9cf53e', '#b4ff5a', '#7ee83a', '#c8ff7a'][i % 4]!;
     lattice.push({ geometry: wobble(sphere(r, 24, 18), r * 0.09, 3.2, i), color: lime, color2: '#5cc82a', glow: 0.55 + rnd.next() * 0.25, position: [c.x, c.y, c.z], scale: [1, 0.92, 1.05] });
   }
-  const latticeGeo = mergeParts(lattice);
+  const latticeGeo = mergeParts(lattice, { drips: 48 });
   latticeGeo.scale(1, 1, ZS);
   const centre = new Vector3(a.center[0], 0, a.center[2]);
   const tubeMat = machineSacMaterial(uniforms);

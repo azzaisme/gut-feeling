@@ -41,7 +41,9 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
 
 /** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
 /** M13: opaque machine bodies get baked sphere-occluder AO + ground contact; gloop: blobby swell + melted base. */
-const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {}, goop: GOOP });
+const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {}, goop: GOOP, drips: DRIPS });
+/** Mucus drips per machine body (hanging from overhangs; some string down to the floor). */
+export const DRIPS = 7;
 /** Gloop amount for machine bodies (fraction of each part's radius). */
 export const GOOP = 0.18;
 

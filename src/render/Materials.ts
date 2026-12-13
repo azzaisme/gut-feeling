@@ -77,6 +77,58 @@ float gfNoise(vec2 p) {
   return mix(mix(gfHash(i), gfHash(i + vec2(1.0, 0.0)), u.x), mix(gfHash(i + vec2(0.0, 1.0)), gfHash(i + vec2(1.0, 1.0)), u.x), u.y);
 }`;
 
+/**
+ * Mucus coat (owner, after the gloop pass: "cover everything in mucus, I want it to feel kind of
+ * gross"). One shared GLSL block in every organic program — tissue, machines, glass, villi,
+ * microbes, the tool: a milky yellow-green slime film over the colour (thin everywhere, thick
+ * blotches, pooled on downward faces), mirror-glossy, with glistening highlights, a tinted slimy fresnel sheen and slow drip
+ * trails sliding down steep surfaces. It runs at the
+ * emissive stage — before the lights are evaluated — so it changes diffuse colour and roughness for
+ * real. `amount` is a GLSL float expression (per-program strength).
+ */
+export const MUCUS = { color: [0.78, 0.86, 0.36] as const, base: 0.2 };
+function mucusGlsl(amount: string, extra = ''): string {
+  const [r, g, b] = MUCUS.color;
+  return `
+{
+  vec3 muN = inverseTransformDirection(normal, viewMatrix);
+  float muRim = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+  vec3 muP = vWorld;
+  float muBlob = gfNoise(muP.xz * 1.1 + vec2(muP.y * 1.3, -muP.y * 0.9)) * 0.65 + gfNoise(muP.xz * 3.1 - muP.y * 2.2 + 5.0) * 0.35;
+  // Gravity: slime pools on downward faces.
+  float muDown = smoothstep(0.1, -0.6, muN.y);
+  // Drip trails: lanes along the surface's horizontal tangent, each sliding down at its own pace.
+  float muSteep = 1.0 - abs(muN.y);
+  // Two fixed world-axis lane sets (lanes along x on faces looking ±z, along z on faces looking ±x),
+  // so a thin curved strut never gets a different lane per pixel (that aliased into scratches).
+  float muTrail = 0.0;
+  for (int k = 0; k < 2; k++) {
+    float lane = (k == 0 ? vWorld.x : vWorld.z) * 5.0;
+    float id = floor(lane) + float(k) * 57.0;
+    float drip = gfNoise(vec2(id * 3.7, vWorld.y * 0.75 + uTime * (0.04 + 0.08 * gfHash(vec2(id, 1.7)))));
+    float w = 1.0 - abs(fract(lane) - 0.5) * 2.0;
+    float facing = k == 0 ? abs(muN.z) : abs(muN.x);
+    muTrail = max(muTrail, smoothstep(0.6, 0.85, drip) * smoothstep(0.2, 0.7, w) * smoothstep(0.35, 0.75, facing));
+  }
+  muTrail *= muSteep;
+  float mucusK = clamp(${MUCUS.base.toFixed(2)} + 0.55 * smoothstep(0.35, 0.8, muBlob) + 0.45 * muDown + 0.9 * muTrail, 0.0, 1.0) * (${amount});
+  vec3 muCol = vec3(${r.toFixed(2)}, ${g.toFixed(2)}, ${b.toFixed(2)});
+  // Thin film everywhere = clear and glossy (no colour); thick slime = yellow-green, semi-opaque.
+  float muThick = smoothstep(0.45, 0.85, mucusK);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + muCol * 0.55, muThick * 0.8);
+  roughnessFactor = mix(roughnessFactor, 0.05, mucusK);
+  // Glistening: tight highlights from a light above the viewer's shoulder (reads as wet slime from
+  // every angle), broader tinted sheen around them, and a slimy fresnel edge.
+  vec3 muV = normalize(vViewPosition);
+  vec3 muL = normalize((viewMatrix * vec4(-0.3, 1.0, 0.25, 0.0)).xyz);
+  float muH = max(dot(normal, normalize(muL + muV)), 0.0);
+  totalEmissiveRadiance += vec3(1.0, 1.0, 0.9) * pow(muH, 60.0) * 0.8 * mucusK;
+  totalEmissiveRadiance += muCol * pow(muH, 14.0) * 0.1 * muThick;
+  totalEmissiveRadiance += muCol * pow(muRim, 2.5) * 0.22 * mucusK;
+  ${extra}
+}`;
+}
+
 /** Up to six healing roots per region (thriving colonies): xyz + strength 0–1. */
 export const HEAL_SEEDS = 6;
 
@@ -161,7 +213,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         vesselK = 0.0;
         // Gloop: slick wet patches pooled on the floor (darker, more saturated, mirror-glossy).
         wetK = floorK * smoothstep(0.34, 0.6, gfNoise(vWorld.xz * 0.16 + 3.7) * 0.7 + gfNoise(vWorld.xz * 0.5 - 1.3) * 0.3) * (0.55 + 0.45 * healHere);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.66, 0.72), wetK);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.7, 0.62, 0.5) + vec3(0.2, 0.21, 0.1), wetK); // mucus pools
         // Floors lean rose/mauve (not orange) like the art target's wet tissue.
         float fl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(fl), diffuseColor.rgb, 0.7) * vec3(0.84, 0.64, 0.82), floorK);
@@ -215,6 +267,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
           #endif
           totalEmissiveRadiance += vec3(0.85, 1.0, 1.0) * streamK * smoothstep(0.93, 0.99, rip * rip2) * 0.5;
         }
+        ${mucusGlsl('(1.0 - streamK) * (1.0 - 0.6 * hazeK)')}
         ${WORLD_PULSE_GLSL}
         ${KEEP_HUE_GLSL}`,
       )
@@ -293,6 +346,7 @@ varying vec3 vLocal;
 #ifdef GF_FACE
 varying vec3 vFace;
 #endif
+${NOISE_GLSL}
 ${WORLD_PULSE_UNIFORMS}`;
 
 /** Shared: a soft fixed-direction specular glint (wet/glass highlight without extra lights). */
@@ -423,6 +477,13 @@ if (vFace.z < 16.0 && facing > 0.25) {
   totalEmissiveRadiance += vec3(1.0) * shine * fade * 1.1;
 }
 #endif
+#ifdef GF_SAC
+${mucusGlsl('0.6', 'diffuseColor.a = clamp(diffuseColor.a + mucusK * 0.22, 0.0, 0.97); // milky smears on the glass')}
+#elif defined(GF_FACE)
+${mucusGlsl('0.55')}
+#else
+${mucusGlsl('1.0 - 0.5 * metalK')}
+#endif
 ${WORLD_PULSE_GLSL}
 ${KEEP_HUE_GLSL}`;
 
@@ -525,7 +586,7 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
     shader.uniforms.uDroop = droop;
     bindWorldPulse(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying float vTipK;\nvarying vec2 vSeg;\nvarying vec3 vUpV;\nuniform float uDroop;\n${WORLD_PULSE_UNIFORMS}`)
+      .replace('#include <common>', `#include <common>\nvarying vec3 vWorld;\nvarying float vTipK;\nvarying vec2 vSeg;\nvarying vec3 vUpV;\nuniform float uDroop;\nuniform float uTime;\n${NOISE_GLSL}\n${WORLD_PULSE_UNIFORMS}`)
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -549,6 +610,7 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
         totalEmissiveRadiance += diffuseColor.rgb * (0.07 + 0.44 * vRim * vRim + 0.04 * vSeg.x * vRim) * liveV;
         totalEmissiveRadiance += vec3(1.0, 0.86, 0.8) * pow(vRim, 3.0) * 0.22 * liveV;
         totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.86, 0.74), 0.18) * vTip * (0.3 + 0.1 * sin(vWorld.x * 2.1 + vWorld.z * 1.7)) * liveV;
+        ${mucusGlsl('0.9')}
         ${WORLD_PULSE_GLSL}
         ${KEEP_HUE_GLSL}`,
       );

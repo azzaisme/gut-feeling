@@ -329,3 +329,21 @@ Gloop follow-up: the clearcoat lobe is part of the program key, so it follows th
 floor still apply), Medium/High get the wet coat. With the coat on Low, m8-memory ran past its 5-minute budget on
 SwiftShader; without it, 4.8 min with programs flat at 38. The m7 audio test raced the music-mood switch (it read
 the mood as soon as any sound played, menu music included); it now waits for the mood.
+
+## Mucus pass (owner: "cover everything in mucus, I want it to feel kind of gross")
+
+- **Shared mucus coat** (`mucusGlsl` in Materials.ts) in every organic program — tissue walls/floor, machine bodies
+  and frames, glass shells (milky smears raise their opacity), microbes (half strength, faces stay readable), villi,
+  the held tool (half strength on metal): a clear glossy film everywhere (roughness → 0.05), yellow-green semi-opaque
+  slime where it is thick (noise blotches, pooled on downward faces, drip trails), glistening highlights from a light
+  above the viewer's shoulder plus a tinted slimy fresnel. Drip trails slide slowly down steep faces on two fixed
+  world-axis lane sets (a first version derived lanes from the surface tangent, which spun around thin struts and
+  aliased into scratches; a trapped-bubble speckle was dropped for the same reason). Runs at the emissive stage,
+  before lighting, so colour and roughness change for real. Floor wet patches became yellow-green mucus pools.
+- **Hanging drips and strings** (`mergeParts(…, { drips })`): slime teardrops hanging from overhangs of every machine
+  body (7 each), the basin chamber cage (28) and the distal arch lattice (48); about a third stretch into strings
+  down to the floor with a splat. Same program and draw as the model.
+Evidence: `mucus-basin.jpg`, `mucus-fermenter.jpg`, `mucus-distal-hero.jpg`, `mucus-villi.jpg`. Cost: one shader
+block (two noise lookups + a small loop) in existing programs; drips ≈ +1 k triangles per machine model (model
+triangle ceiling in `ArtPass.test.ts` 260 k → 300 k at authored detail), +≈ 8 k on the cage, +≈ 14 k on the arch;
+0 draws; program count unchanged.

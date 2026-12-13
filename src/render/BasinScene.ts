@@ -252,7 +252,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
     ...filigreeCage(9, prof, 0.32, 0.1, '#eeae6c', { rows: [1, 3, 5], weave: 0.2, color2: '#dc8c64', offset: 0.1 }),
     ...frameRoots(14, ch.radius + 0.35, ch.radius + 2.2, 1.5, 0.3, '#e0985e', 0.05, '#c87660').map((pt) => ({ ...pt, position: [0, -1.2, 0] as [number, number, number] })),
     { geometry: wobble(torus(ch.radius + 0.3, 0.34, 20, 112), 0.08, 3), color: '#eaa862', color2: '#d88460', glow: FRAME + 0.45, rotation: [Math.PI / 2, 0, 0] },
-  ], { ao: { strength: 0.35, ground: false } });
+  ], { ao: { strength: 0.35, ground: false }, drips: 28, dripFloor: -1.2 });
   const frameMat = machineBodyMaterial(uniforms);
   const frame = glassLandmark(frameGeo, frameMat, 'basin-chamber-frame', new Vector3(ch.center[0], 1.2, ch.center[2]));
   group.add(frame.mesh);

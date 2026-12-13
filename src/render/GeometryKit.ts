@@ -2,7 +2,7 @@
  * Small procedural-geometry kit: paint vertex colours, add the `aGlow` emissive mask, transform
  * and merge parts into one non-indexed geometry (one draw per material), flip faces.
  */
-import { BufferAttribute, BufferGeometry, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, LatheGeometry, Matrix4, Euler, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type Curve } from 'three';
+import { BufferAttribute, BufferGeometry, CapsuleGeometry, CatmullRomCurve3, Color, ConeGeometry, CylinderGeometry, LatheGeometry, Matrix4, Euler, Quaternion, SphereGeometry, TorusGeometry, TubeGeometry, Vector2, Vector3, type Curve } from 'three';
 
 const THREE_GEOMS = { CapsuleGeometry };
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -78,6 +78,14 @@ export interface MergeOptions {
    * Fraction of part radius, e.g. 0.07. Frames and metal (aGlow ≥ 1.5) and faceted parts stay crisp.
    */
   goop?: number;
+  /**
+   * Mucus drips (owner: "cover everything in mucus"): up to `count` slime teardrops hanging from
+   * overhangs (downward-facing surfaces above the floor); about a third stretch into strings that
+   * reach the floor and splat into a small blob. Same program and draw as the model.
+   */
+  drips?: number;
+  /** Local y of the floor for drip strands (default 0). */
+  dripFloor?: number;
 }
 
 export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeometry {
@@ -85,6 +93,7 @@ export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeomet
   const faceted = parts.map((p) => /Octahedron|Icosahedron|Dodecahedron|Tetrahedron|Polyhedron|Box|Extrude/.test(p.geometry.type));
   const prepared = parts.map(preparePart);
   if (opts.goop) goopify(prepared, opts.goop, faceted);
+  if (opts.drips) for (const d of mucusDrips(prepared, opts.drips, faceted, opts.dripFloor ?? 0)) prepared.push(preparePart(d));
   if (opts.ao) bakeAo(prepared, opts.ao.strength ?? 0.5, opts.ao.ground ?? true);
   const merged = mergeGeometries(prepared, false);
   for (const g of prepared) g.dispose();
@@ -543,4 +552,46 @@ function goopify(parts: BufferGeometry[], amount: number, skip: boolean[] = []):
     }
     smoothNormals(g, 60); // thin stalks are skipped above; 90° rims stay crisp away from the threshold
   });
+}
+
+/** Slime colours for drips/strands (milky yellow-green, matches the shader's mucus film). */
+export const MUCUS_DRIP = { color: '#d2da8e', color2: '#eef2c0' };
+
+/** See MergeOptions.drips. Deterministic: candidates are hashed from their positions. */
+function mucusDrips(parts: BufferGeometry[], count: number, skip: boolean[], floor = 0): Part[] {
+  const cand: { x: number; y: number; z: number; h: number }[] = [];
+  parts.forEach((g, pi) => {
+    const glow = g.getAttribute('aGlow');
+    if (skip[pi] || (glow && glow.getX(0) >= 3.5)) return;
+    const pos = g.getAttribute('position');
+    const nor = g.getAttribute('normal');
+    if (!nor) return;
+    for (let i = 0; i < pos.count; i += 3) {
+      const y = pos.getY(i);
+      if (nor.getY(i) > -0.45 || y < floor + 0.22) continue;
+      cand.push({ x: pos.getX(i), y, z: pos.getZ(i), h: hash3(pos.getX(i) * 3.1, y * 5.7, pos.getZ(i) * 2.3) });
+    }
+  });
+  cand.sort((a, b) => a.h - b.h);
+  const picked: typeof cand = [];
+  for (const c of cand) {
+    if (picked.length >= count) break;
+    if (picked.some((p) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < 0.09)) continue;
+    picked.push(c);
+  }
+  const out: Part[] = [];
+  for (const c of picked) {
+    const len = Math.min((c.y - floor) * 0.6, 0.07 + c.h * 0.28);
+    const r = 0.022 + 0.03 * hash3(c.z, c.x, c.h);
+    out.push({ geometry: teardrop(r, len, 10), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1, position: [c.x, c.y - len + 0.01, c.z] });
+    if (hash3(c.h, c.y, c.x) < 0.38 && c.y - floor < 2.2) {
+      // A stretched string of slime down to the floor, sagging slightly outward, with a splat.
+      const out2 = Math.hypot(c.x, c.z) || 1;
+      const fx = c.x + (c.x / out2) * 0.12, fz = c.z + (c.z / out2) * 0.12;
+      const curve = new CatmullRomCurve3([new Vector3(c.x, c.y - len * 0.6, c.z), new Vector3((c.x + fx) / 2, floor + (c.y - floor) * 0.45, (c.z + fz) / 2), new Vector3(fx, floor + 0.03, fz)]);
+      out.push({ geometry: tube(curve, 10, 0.007 + r * 0.12, 5), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1 });
+      out.push({ geometry: mound(0.05 + r, 0.025, { segments: 10 }), color: MUCUS_DRIP.color, color2: MUCUS_DRIP.color2, glow: 0.1, position: [fx, floor, fz] });
+    }
+  }
+  return out;
 }
