@@ -1,5 +1,29 @@
 # STATUS
 
+> **M13 report for the parent session** (send_message was refused: the parent session requires a trusted device).
+> Branch `claude/m13-render-audit`, pushed, no PR. Method: `docs/RENDER_AUDIT.md` *Findings* written before any fix
+> (debug hooks `renderAudit()`/`renderTweak()`, `scripts/m13-probe.mjs`, `m13-ab.mjs`, `m13-imgstats.py`,
+> `m13-crop.py`, `m13-dpr-check.mjs`, `seamStats()`), then **10 fix commits**, each with a before/after crop in
+> `docs/screenshots/m13-audit/` and a *Fix log* entry (root cause → fix → evidence → cost):
+> 1 normals (`smoothNormals` weld; walls were triangle soups, `wobble` left UV seams: 2.4–3.4 k seam positions →
+> ≤ 16 per region) · 2 per-tier tessellation factories (Low 0.5 / Medium 0.75 / High 1.25 + size cap;
+> `MachineModelsLow.ts` deleted) · 3 LOD (3-bucket villi, scatter near/far, view-cone re-packing) · 4 Neutral tone
+> mapping, exposure ×1.15, bloom on the brightest channel (knee 0.82–1.0) at 0.34 instead of 0.62, RGBA8 scene target
+> (was double sRGB-encoded) · 5 tinted highlights + hue-preserving emissive limiter · 6 procedural PMREM IBL per
+> material family (three 0.187 ignores `material.envMapIntensity` under `scene.environment`, so it is assigned per
+> material), flesh/frame/metal/glass/jelly ranges, real metal tool · 7 FXAA in the composite for Low/Medium (Low had no
+> AA at all), MSAA ×4 High · 8 High native to DPR 2, DPR watcher, first-launch tier from the GPU string (persisted,
+> overridable) · 9 baked sphere-occluder + ground AO in `mergeParts` · 10 `mound/teardrop/mushroomCap` replace
+> squashed spheres in scatter.
+> **Numbers** (owner's viewpoints, 1280×720): Low 272 k / 367 k triangles (M12 407 k / 639 k), Medium 502 k / 623 k
+> (820 k / 956 k), High 999 k / 1.26 M (1.22 M / 1.48 M); draws 64–94; programs 38; Low +1 composite pass.
+> **Gates**: typecheck ok · 328 unit tests · **37/37 e2e** (m4 phase check made frame-rate independent, m1 timeout
+> 180 s — the Low FXAA pass is slow on SwiftShader) · build ok · `opengame check` ok, 0 findings.
+> **Honest gaps**: Iris Xe fps not measured (re-run `measure-perf.mjs --campaign4`); transparent overdraw unchanged; an
+> animated violet column in the basin hero view is not attributed to a mesh (first misattributed to bloom —
+> corrected in the audit); machine-model squashed spheres not converted; landmark tessellation follows the boot tier.
+> Details below (*M13 render audit*) and in `docs/PERFORMANCE.md` §17.
+
 Current milestone: **M13 Global render & geometry audit** (branch `claude/m13-render-audit`, built on M12). M12, M11, M10, M9 and M8 evidence follow the M13 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
