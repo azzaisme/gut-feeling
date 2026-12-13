@@ -137,15 +137,17 @@ export class GameRenderer {
     this.renderer.render(scene, this.camera);
     // The bloom path's three post programs are compiled on every tier (a later switch to Medium
     // must not compile during play); the scene programs are identical on both paths.
+    this.post.forceAll = true;
     this.post.render(this.renderer, scene, this.camera);
+    this.post.forceAll = false;
     this.renderer.info.reset();
   }
 
   render(scene: Scene): void {
     if (this.contextLost) return;
     this.renderer.info.reset();
-    if (this.preset.bloom) this.post.render(this.renderer, scene, this.camera);
-    else this.renderer.render(scene, this.camera);
+    // M13: every tier goes through the post chain (Low: scene → FXAA/grade composite only).
+    this.post.render(this.renderer, scene, this.camera);
   }
 
   dispose(): void {

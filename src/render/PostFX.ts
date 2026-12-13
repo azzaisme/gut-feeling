@@ -39,6 +39,12 @@ export class PostFX {
   private div = 4;
   /** M11: fake depth of field / distance haze (High only). */
   dof = false;
+  /** M13: FXAA in the composite (Low/Medium). */
+  fxaa = 0;
+  /** M13: bloom passes (Medium/High). */
+  bloomOn = true;
+  /** Warm-up: run every pass once whatever the tier. */
+  forceAll = false;
   /** Tier multiplier on the bloom strength (Medium is gentler). */
   tierIntensity = 1;
   private readonly quad: Mesh;
@@ -116,12 +122,37 @@ export class PostFX {
         uClip: { value: new Vector2(0.05, 220) },
         uRange: { value: new Vector2(22, 62) },
         uHazeTexel: { value: new Vector2(1, 1) },
+        uFxaa: { value: 0 },
+        uTexel: { value: new Vector2(1, 1) },
       },
       vertexShader: VERT,
       fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uIntensity; varying vec2 vUv;
         uniform sampler2D tHaze; uniform sampler2D tDepth; uniform float uDof; uniform vec2 uClip; uniform vec2 uRange; uniform vec2 uHazeTexel;
+        uniform float uFxaa; uniform vec2 uTexel;
+        // M13 (RENDER_AUDIT F2): FXAA (3.11 "console" variant) on the tone-mapped, display-ready scene
+        // — after tone mapping, before bloom/grade, so the blurred passes never re-alias it.
+        vec3 gfFxaa(vec2 uv) {
+          vec3 rgbM = texture2D(tScene, uv).rgb;
+          const vec3 L = vec3(0.299, 0.587, 0.114);
+          float lNW = dot(texture2D(tScene, uv + vec2(-1.0, -1.0) * uTexel).rgb, L);
+          float lNE = dot(texture2D(tScene, uv + vec2(1.0, -1.0) * uTexel).rgb, L);
+          float lSW = dot(texture2D(tScene, uv + vec2(-1.0, 1.0) * uTexel).rgb, L);
+          float lSE = dot(texture2D(tScene, uv + vec2(1.0, 1.0) * uTexel).rgb, L);
+          float lM = dot(rgbM, L);
+          float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+          float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+          if (lMax - lMin < max(0.0312, lMax * 0.125)) return rgbM;
+          vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+          float reduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0);
+          float rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + reduce);
+          dir = clamp(dir * rcp, -8.0, 8.0) * uTexel;
+          vec3 a = 0.5 * (texture2D(tScene, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture2D(tScene, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+          vec3 b = a * 0.5 + 0.25 * (texture2D(tScene, uv - dir * 0.5).rgb + texture2D(tScene, uv + dir * 0.5).rgb);
+          float lB = dot(b, L);
+          return (lB < lMin || lB > lMax) ? a : b;
+        }
         void main() {
-          vec3 s = texture2D(tScene, vUv).rgb;
+          vec3 s = uFxaa > 0.5 ? gfFxaa(vUv) : texture2D(tScene, vUv).rgb;
           if (uDof > 0.0) {
             // M11 fake depth of field: distant layers soften toward a blurred copy of the scene.
             float dz = texture2D(tDepth, vUv).x;
@@ -188,6 +219,11 @@ export class PostFX {
     }
     this.dof = level === 'high';
     this.tierIntensity = level === 'high' ? 1 : 0.75;
+    // M13 AA per tier: High MSAA ×4 (geometry edges) — Medium and Low FXAA in the composite (the
+    // canvas antialias flag cannot help a render-target path). Low skips the bloom passes entirely
+    // (scene → composite: one extra full-screen pass for AA + the shared grade).
+    this.fxaa = level === 'high' ? 0 : 1;
+    this.bloomOn = level !== 'low';
   }
 
   private pass(renderer: WebGLRenderer, mat: ShaderMaterial, target: WebGLRenderTarget | null): void {
@@ -202,16 +238,19 @@ export class PostFX {
     const prev = renderer.getRenderTarget();
     renderer.setRenderTarget(this.sceneRT);
     renderer.render(scene, camera);
-    this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
-    (this.bright.uniforms.uKnee!.value as Vector2).copy(this.knee);
-    (this.bright.uniforms.uTexel!.value as Vector2).set(1 / this.sceneRT.width, 1 / this.sceneRT.height);
-    this.pass(renderer, this.bright, this.a);
-    this.blur.uniforms.tSrc!.value = this.a.texture;
-    (this.blur.uniforms.uDir!.value as Vector2).set(1 / this.a.width, 0);
-    this.pass(renderer, this.blur, this.b);
-    this.blur.uniforms.tSrc!.value = this.b.texture;
-    (this.blur.uniforms.uDir!.value as Vector2).set(0, 1 / this.a.height);
-    this.pass(renderer, this.blur, this.a);
+    const bloom = this.bloomOn || this.forceAll;
+    if (bloom) {
+      this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
+      (this.bright.uniforms.uKnee!.value as Vector2).copy(this.knee);
+      (this.bright.uniforms.uTexel!.value as Vector2).set(1 / this.sceneRT.width, 1 / this.sceneRT.height);
+      this.pass(renderer, this.bright, this.a);
+      this.blur.uniforms.tSrc!.value = this.a.texture;
+      (this.blur.uniforms.uDir!.value as Vector2).set(1 / this.a.width, 0);
+      this.pass(renderer, this.blur, this.b);
+      this.blur.uniforms.tSrc!.value = this.b.texture;
+      (this.blur.uniforms.uDir!.value as Vector2).set(0, 1 / this.a.height);
+      this.pass(renderer, this.blur, this.a);
+    }
     if (this.dof) {
       // Whole-scene quarter-res blur for the distance haze (3 tiny passes, High only).
       this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
@@ -231,7 +270,9 @@ export class PostFX {
     this.composite.uniforms.tHaze!.value = this.c.texture;
     this.composite.uniforms.uDof!.value = this.dof ? 0.72 : 0;
     this.composite.uniforms.tBloom!.value = this.a.texture;
-    this.composite.uniforms.uIntensity!.value = this.intensity * this.tierIntensity;
+    this.composite.uniforms.uIntensity!.value = this.bloomOn ? this.intensity * this.tierIntensity : 0;
+    this.composite.uniforms.uFxaa!.value = this.fxaaOverride >= 0 ? this.fxaaOverride : this.fxaa;
+    (this.composite.uniforms.uTexel!.value as Vector2).set(1 / this.sceneRT.width, 1 / this.sceneRT.height);
     this.pass(renderer, this.composite, prev);
   }
 

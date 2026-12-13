@@ -254,3 +254,15 @@ light"). Evidence: `fix6-pbr-tool-glass.jpg` (metal tool with env reflections, g
 less plastic), `fix6-pbr-microbes.jpg`; unit tests for family ranges and the tool's metal parts. Cost: one
 256-px PMREM (≈ 6 MB VRAM incl. mips) generated once at boot; one extra `textureLod` pair per fragment on IBL
 materials; 0 draws/tris; programs unchanged in play (all compiled at boot).
+
+**Fix 7 — antialiasing across the pipeline (F2).** Root cause: the scene renders into a target on Medium/High, so
+the canvas `antialias` flag cannot apply; Medium's target had 0 samples and Low drew straight to an
+`antialias:false` canvas — no AA at all on the two tiers the average laptop uses. Fix: FXAA (3.11 console variant,
+early-out on low contrast) folded into the existing composite pass, sampling the tone-mapped display image (after
+tone mapping, before bloom/grade, so the blurred bloom/haze layers cannot re-alias it): on for Low and Medium; High
+keeps MSAA ×4 on the scene target. Low now goes scene → composite (FXAA + the shared grade/vignette; no bloom passes),
+so all tiers share one look. Evidence (settled A/B vs the fix-6 build, distal hero): hard-edge share **Low 0.41 →
+0.13, Medium 0.37 → 0.13** (High MSAA ≈ 0.15–0.19); `fix7-aa-low.jpg`, `fix7-aa-medium.jpg`. Cost: Medium +9 texture
+taps in the composite on edge pixels only (early-out elsewhere), no extra pass; **Low +1 full-screen pass** (scene
+target write + one composite read: at 1080p ≈ 2 × 8 MB of bandwidth per frame) and +1 draw; programs unchanged (the
+composite program existed on every tier and is warmed at boot).
