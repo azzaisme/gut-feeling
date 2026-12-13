@@ -626,7 +626,7 @@ export class MachineViews {
           const seg = Math.max(0, Math.min(1, (m.beacon.charge - k * 33.34) / 33.33));
           // Stacked inside the glass envelope and lattice cage, bottom → top (M9).
           _p.set(m.position[0], m.position[1] + (1.3 + k * 0.72) * vs[1], m.position[2]);
-          const sc = (0.2 + 0.18 * seg) * Math.max(0.3, m.maturation) * vs[0];
+          const sc = (0.26 + 0.14 * seg) * Math.max(0.3, m.maturation) * vs[0];
           _m.compose(_p, _q.identity(), _s.set(sc * 1.25, sc * 1.05, sc * 1.25));
           this.fill.mesh.setMatrixAt(fills, _m);
           this.fill.mesh.setColorAt(fills, _c.set('#4a3a5a').lerp(m.beacon.cooldown > 0 ? BEACON_COOL : BEACON_LOBES[k]!, seg));

@@ -435,6 +435,7 @@ export class Screens {
       section('Accessibility'),
       row('Reduced motion', check('set-motion', s.reducedMotion, 'reducedMotion'), 'Disables bob, sway, particles, flashes, fades and camera sweeps.'),
       row('Camera bob', check('set-bob', s.headBob, 'headBob')),
+      row('Held link tool', check('set-viewmodel', s.toolViewModel, 'toolViewModel'), 'Shows the glowing organic link tool in your hand (visual only).'),
       row('Subtitle size', select<SubtitleSize>('set-subtitles', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']], s.subtitleSize, 'subtitleSize')),
       row('High-contrast labels', check('set-contrast', s.highContrast, 'highContrast'), 'Port, flow and status labels on solid dark plates with bright text.'),
       row('Colour-blind-safe patterns', check('set-patterns', s.patterns, 'patterns'), 'Membranes carry a stripe pattern per resource; port labels always show a shape glyph.'),

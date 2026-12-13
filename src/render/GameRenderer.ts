@@ -84,6 +84,7 @@ export class GameRenderer {
     const next = QUALITY_PRESETS[level];
     const shadowChange = next.shadows !== this.preset.shadows;
     this.preset = next;
+    this.post.configure(next.level);
     this.userScale = userScale;
     this.adaptive.enabled = adaptive;
     if (!adaptive) this.adaptive.setScale(1);

@@ -122,8 +122,9 @@ export function decorBlocked(cx: number, cz: number, rects: readonly { minX: num
 /** Moss tuft with three glowing bulb sprouts (≈ 230 triangles). */
 function tuftGeometry(): BufferGeometry {
   const parts: Part[] = [
-    { geometry: wobble(new IcosahedronGeometry(0.42, 1), 0.06, 7), color: '#7fc25a', color2: '#4f9a48', glow: 0.12, position: [0, 0.05, 0], scale: [1.25, 0.45, 1] },
-    { geometry: wobble(new IcosahedronGeometry(0.3, 1), 0.05, 8, 2), color: '#a8d860', color2: '#6aa84a', glow: 0.12, position: [0.42, 0.04, 0.18], scale: [1, 0.5, 1] },
+    // M11: smooth (indexed) spheres — the faceted icosahedra read as flat green slabs up close.
+    { geometry: wobble(new SphereGeometry(0.42, 14, 8), 0.05, 7), color: '#74ac50', color2: '#4f8a46', glow: 0.1, position: [0, 0.05, 0], scale: [1.25, 0.45, 1] },
+    { geometry: wobble(new SphereGeometry(0.3, 12, 7), 0.04, 8, 2), color: '#98c458', color2: '#64984a', glow: 0.1, position: [0.42, 0.04, 0.18], scale: [1, 0.5, 1] },
   ];
   const bulbs: [number, number, number, string][] = [
     [-0.15, 0.62, 0.05, '#7ff6ff'],

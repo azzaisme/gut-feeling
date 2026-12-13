@@ -11,7 +11,9 @@
  * blurred highlights back. The three post programs are compiled in the boot warm-up.
  */
 import {
+  DepthTexture,
   Mesh,
+  PerspectiveCamera,
   OrthographicCamera,
   PlaneGeometry,
   SRGBColorSpace,
@@ -30,6 +32,15 @@ export class PostFX {
   private readonly sceneRT: WebGLRenderTarget;
   private readonly a: WebGLRenderTarget;
   private readonly b: WebGLRenderTarget;
+  /** M11 High depth haze: a quarter-res blurred copy of the whole scene (no threshold). */
+  private readonly c: WebGLRenderTarget;
+  private readonly d: WebGLRenderTarget;
+  /** M11: bloom resolution divisor (4 on High, 8 on the cheap Medium bloom). */
+  private div = 4;
+  /** M11: fake depth of field / distance haze (High only). */
+  dof = false;
+  /** Tier multiplier on the bloom strength (Medium is gentler). */
+  tierIntensity = 1;
   private readonly quad: Mesh;
   private readonly cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly bright: ShaderMaterial;
@@ -41,23 +52,28 @@ export class PostFX {
 
   constructor() {
     this.sceneRT = new WebGLRenderTarget(1, 1, { depthBuffer: true, stencilBuffer: false });
+    // M11: depth as a texture (same render, no extra pass) for the High distance haze.
+    this.sceneRT.depthTexture = new DepthTexture(1, 1);
     this.sceneRT.texture.colorSpace = SRGBColorSpace;
     // three.js keeps tone mapping + output colour space for XR targets; mark ours the same way so
     // the scene's programs are identical to the direct-to-screen path (no recompiles per tier).
     (this.sceneRT as unknown as { isXRRenderTarget: boolean }).isXRRenderTarget = true;
     this.a = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.b = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
+    this.c = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
+    this.d = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.bright = new ShaderMaterial({
-      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() } },
+      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uKnee: { value: new Vector2(0.58, 0.95) } },
       vertexShader: VERT,
-      fragmentShader: `uniform sampler2D tSrc; uniform vec2 uTexel; varying vec2 vUv;
+      fragmentShader: `uniform sampler2D tSrc; uniform vec2 uTexel; uniform vec2 uKnee; varying vec2 vUv;
         void main() {
           // 4-tap box downsample, then a soft-knee threshold on display luma.
           vec3 c = texture2D(tSrc, vUv + uTexel * vec2(-1.0, -1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, -1.0)).rgb
                  + texture2D(tSrc, vUv + uTexel * vec2(-1.0, 1.0)).rgb + texture2D(tSrc, vUv + uTexel * vec2(1.0, 1.0)).rgb;
           c *= 0.25;
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-          float k = smoothstep(0.58, 0.95, l);
+          // uKnee (lo, hi): the bloom threshold; (-2, -1) passes everything (haze downsample).
+          float k = smoothstep(uKnee.x, uKnee.y, l);
           gl_FragColor = vec4(c * k, 1.0);
         }`,
       depthTest: false,
@@ -77,11 +93,28 @@ export class PostFX {
       depthWrite: false,
     });
     this.composite = new ShaderMaterial({
-      uniforms: { tScene: { value: this.sceneRT.texture }, tBloom: { value: this.b.texture }, uIntensity: { value: this.intensity } },
+      uniforms: {
+        tScene: { value: this.sceneRT.texture },
+        tBloom: { value: this.b.texture },
+        uIntensity: { value: this.intensity },
+        tHaze: { value: this.d.texture },
+        tDepth: { value: this.sceneRT.depthTexture },
+        uDof: { value: 0 },
+        uClip: { value: new Vector2(0.05, 220) },
+        uRange: { value: new Vector2(24, 70) },
+      },
       vertexShader: VERT,
       fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uIntensity; varying vec2 vUv;
+        uniform sampler2D tHaze; uniform sampler2D tDepth; uniform float uDof; uniform vec2 uClip; uniform vec2 uRange;
         void main() {
           vec3 s = texture2D(tScene, vUv).rgb;
+          if (uDof > 0.0) {
+            // M11 fake depth of field: distant layers soften toward a blurred copy of the scene.
+            float dz = texture2D(tDepth, vUv).x;
+            float vz = uClip.x * uClip.y / (uClip.y - dz * (uClip.y - uClip.x));
+            float k = smoothstep(uRange.x, uRange.y, vz) * uDof;
+            s = mix(s, texture2D(tHaze, vUv).rgb, k);
+          }
           vec3 b = texture2D(tBloom, vUv).rgb;
           // Screen blend: highlights glow without clipping the image or washing out darks.
           vec3 c = 1.0 - (1.0 - s) * (1.0 - b * uIntensity);
@@ -106,11 +139,26 @@ export class PostFX {
     const h = Math.max(1, this.size.y);
     if (this.sceneRT.width !== w || this.sceneRT.height !== h) {
       this.sceneRT.setSize(w, h);
-      const qw = Math.max(1, Math.round(w / 4));
-      const qh = Math.max(1, Math.round(h / 4));
+    }
+    const qw = Math.max(1, Math.round(w / this.div));
+    const qh = Math.max(1, Math.round(h / this.div));
+    if (this.a.width !== qw || this.a.height !== qh) {
       this.a.setSize(qw, qh);
       this.b.setSize(qw, qh);
     }
+    const hw = Math.max(1, Math.round(w / 4));
+    const hh = Math.max(1, Math.round(h / 4));
+    if (this.dof && (this.c.width !== hw || this.c.height !== hh)) {
+      this.c.setSize(hw, hh);
+      this.d.setSize(hw, hh);
+    }
+  }
+
+  /** M11 tier set-up: High = quarter-res bloom + depth haze; Medium = cheap eighth-res bloom. */
+  configure(level: 'low' | 'medium' | 'high'): void {
+    this.div = level === 'high' ? 4 : 8;
+    this.dof = level === 'high';
+    this.tierIntensity = level === 'high' ? 1 : 0.75;
   }
 
   private pass(renderer: WebGLRenderer, mat: ShaderMaterial, target: WebGLRenderTarget | null): void {
@@ -134,8 +182,25 @@ export class PostFX {
     this.blur.uniforms.tSrc!.value = this.b.texture;
     (this.blur.uniforms.uDir!.value as Vector2).set(0, 1 / this.a.height);
     this.pass(renderer, this.blur, this.a);
+    if (this.dof) {
+      // Whole-scene quarter-res blur for the distance haze (3 tiny passes, High only).
+      this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
+      (this.bright.uniforms.uKnee!.value as Vector2).set(-2, -1);
+      this.pass(renderer, this.bright, this.c);
+      (this.bright.uniforms.uKnee!.value as Vector2).set(0.58, 0.95);
+      this.blur.uniforms.tSrc!.value = this.c.texture;
+      (this.blur.uniforms.uDir!.value as Vector2).set(1.5 / this.c.width, 0);
+      this.pass(renderer, this.blur, this.d);
+      this.blur.uniforms.tSrc!.value = this.d.texture;
+      (this.blur.uniforms.uDir!.value as Vector2).set(0, 1.5 / this.c.height);
+      this.pass(renderer, this.blur, this.c);
+      const pc = camera as PerspectiveCamera;
+      if (pc.isPerspectiveCamera) (this.composite.uniforms.uClip!.value as Vector2).set(pc.near, pc.far);
+    }
+    this.composite.uniforms.tHaze!.value = this.c.texture;
+    this.composite.uniforms.uDof!.value = this.dof ? 0.55 : 0;
     this.composite.uniforms.tBloom!.value = this.a.texture;
-    this.composite.uniforms.uIntensity!.value = this.intensity;
+    this.composite.uniforms.uIntensity!.value = this.intensity * this.tierIntensity;
     this.pass(renderer, this.composite, prev);
   }
 
@@ -143,6 +208,8 @@ export class PostFX {
     this.sceneRT.dispose();
     this.a.dispose();
     this.b.dispose();
+    this.c.dispose();
+    this.d.dispose();
     this.quad.geometry.dispose();
     this.bright.dispose();
     this.blur.dispose();

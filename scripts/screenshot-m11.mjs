@@ -196,7 +196,7 @@ if (want('healthy') || want('lineup') || want('microbes') || want('hud') || want
     });
     await view([110.5, 46.2], [110.5, 1.6, 58], 10, 0);
     await save('machines-west');
-    await view([140.5, 46.2], [140.5, 1.6, 58], 10, 0);
+    await view([139.5, 49.5], [139.5, 1.6, 60], 10, 0);
     await save('machines-east');
     await view([125, 43.5], [125, 1.2, 58], 10, 0);
     await save('machines-lineup');

@@ -479,3 +479,37 @@ Where the cost is and how the tiers keep it down (levers for later tuning):
 - **Post**: High-only (unchanged policy): bloom intensity 0.32 → 0.55, lower threshold, plus a grade (saturation,
   warm lift, vignette) in the existing composite pass — no extra passes. Medium still has no bloom (M7 measured it
   doubling software frame time); a cheap Medium bloom was not added.
+
+## 15. M11 art pass 3 measurements (2026-12-13)
+
+Same stress scene, script and container as §14 (`node scripts/measure-perf.mjs http://127.0.0.1:4173/ <tier> 10
+--stress=150 --campaign5 --links=250 --view=<v>`, e2e build, 281 structures, 247 links, 1280×720, DPR 1, adaptive
+off, **SwiftShader on 4 Xeon cores, no GPU** — frame times prove function only; real integrated-GPU frame rates
+remain unmeasured). DECISIONS.md (2026-12-13): High budgets suspended; Low must stay reasonably cheap.
+
+| Tier · view | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
+|---|---|---|---|---|---|---|---|
+| Low · basin | 91 | 340,975 | 38 | 14.7 ms | 6.1 ms | 233 / 417 ms | 73.1 MB |
+| Medium · basin | 93 | 473,357 | 38 | 28.8 ms | 6.2 ms | 267 / 483 ms | 87.5 MB |
+| High · basin | 99 | 580,687 | 38 | 23.4 ms | 4.4 ms | 433 / 550 ms | 64.8 MB |
+| Low · distal | 102 | 332,093 | 38 | 20.7 ms | 5.3 ms | 250 / 450 ms | 73.1 MB |
+| Medium · distal | 106 | 425,387 | 38 | 17.0 ms | 3.5 ms | 283 / 533 ms | 64.8 MB |
+| High · distal | 110 | 544,819 | 38 | 34.5 ms | 5.9 ms | 383 / 550 ms | 87.5 MB |
+
+Against §14 (M10, same machine, different session): draws Low +2/+3, Medium +5/+4, High +7/+4; triangles Low +18 %
+(basin 290 k → 341 k, distal 284 k → 332 k), Medium +29 %/+24 %, High +34 %/+29 %. **Programs stay 38** — every M11
+look is a branch of an existing program (organic frames = `aGlow ≥ 2` in the machine body program; floor pools =
+the tissue stream branch; villi segments in the villus program; link near-fade in the membrane program; the
+program cache keys were bumped and are compiled in the boot warm-up as before). SwiftShader medians are higher on
+High (more vertices and fragment work on a CPU rasteriser), Low/Medium overlap §14's range.
+
+Where the new cost is and the levers:
+- **Organic filigree frames** (fermenter, beacon, mucus gland froth, vacuole/vault cradles, vent flutes; basin
+  chamber frame +1 draw; distal arch lattice rebuilt as staggered cells): vertex cost on every tier (models are
+  shared). Model triangle ceiling raised in `ArtPass.test.ts` (hero frame models < 8,000, others < 5,000, total
+  < 72,000). Lever: fewer cage rows / strut segments per tier (one geometry per tier would cost no draws).
+- **Mid-ground floor dressing** (`Scatter.ts` floor layers: moss carpets, bulb sprouts, mushrooms, pebble cells +
+  extra tufts/crystals): +4 instanced draws per drawn hall on Medium/High; Low keeps only the moss carpets (+1)
+  at 0.4 density; all counts follow healing. Floor pools are merged into the tissue mesh (0 draws).
+- **Villi**: near LOD 6 → 14 height segments (segment ridges displaced in the vertex shader); far LOD unchanged.
+- **Post**: unchanged (High-only bloom). Medium bloom and a fake depth-of-field were **not** added this pass.

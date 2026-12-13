@@ -20,6 +20,7 @@ import { throttledLinks } from '../sim/Network';
 import { RESOURCES } from '../data/resources';
 import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
 import { ToolViews } from '../render/ToolViews';
+import { ToolViewModel } from '../render/ToolViewModel';
 import { createNewGame } from '../sim/Entities';
 import { FixedClock } from '../sim/FixedClock';
 import { Simulation } from '../sim/Simulation';
@@ -141,6 +142,8 @@ export class GameApp {
   private machineViews: MachineViews | null = null;
   private membraneViews: MembraneViews | null = null;
   private toolViews: ToolViews | null = null;
+  /** M11 held link tool (camera child, toggleable). */
+  private viewModel: ToolViewModel | null = null;
   private readonly catalogue: Catalogue;
   private readonly inspector: Inspector;
   private collisionKey = '';
@@ -467,6 +470,10 @@ export class GameApp {
       this.membraneViews = new MembraneViews(this.world.scene, this.world.uniforms);
       this.membraneViews.setPatterns(this.settings.get().patterns);
       this.toolViews = new ToolViews(this.world.scene);
+      // The camera joins the scene so its child (the held tool) is drawn.
+      this.world.scene.add(renderer.camera);
+      this.viewModel = new ToolViewModel(renderer.camera, this.world.uniforms);
+      this.viewModel.setEnabled(s.toolViewModel);
 
       this.screens.setBootProgress(0.75, 'Preparing shaders…');
       await nextFrame();
@@ -481,6 +488,7 @@ export class GameApp {
       this.machineViews.primeForWarmup(true);
       this.membraneViews.primeForWarmup(true);
       this.toolViews.primeForWarmup(true);
+      this.viewModel.primeForWarmup(true);
       this.villus.primeForWarmup(true);
       this.basin.primeForWarmup(true);
       this.distal.primeForWarmup(true);
@@ -1320,6 +1328,7 @@ export class GameApp {
     this.basin?.applyQuality(r.preset);
     this.distal?.applyQuality(r.preset);
     this.machineViews?.setDetail(r.preset.detail);
+    this.viewModel?.setEnabled(s.toolViewModel);
     if (this.world) {
       this.world.applyQuality(r.preset);
       if (prevShadows !== r.preset.shadows) {
@@ -1405,13 +1414,16 @@ export class GameApp {
         if (it.moveX !== 0 || it.moveZ !== 0) this.hud.fadeHint();
         this.placePlayerCamera(session.controller, dt, s.headBob && !reducedMotion);
         session.gameplay.frame(input, dt, this.elapsed);
+        this.viewModel?.update(dt, this.elapsed, { visible: true, linking: session.gameplay.mode === 'link', moving: it.moveX !== 0 || it.moveZ !== 0, motion: s.headBob && !reducedMotion });
         input.endFrame();
         this.updateFlowLabels(session, dt);
       } else if (state === 'ENDING' && this.ending) {
+        this.viewModel?.update(dt, this.elapsed, { visible: false, linking: false, moving: false, motion: false });
         const f = this.ending.update(Math.min(dt, 0.1));
         this.screens.setEnding(f.beat, f.line, f.fade);
         if (f.done) this.finishEnding();
       } else if (state === 'MENU' || state === 'BOOT') {
+        this.viewModel?.update(dt, this.elapsed, { visible: false, linking: false, moving: false, motion: false });
         this.placeMenuCamera(reducedMotion ? 0 : this.elapsed);
       } else if (state === 'INTRO' && session) {
         this.intro.t += dt;

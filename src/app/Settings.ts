@@ -16,6 +16,8 @@ export interface Settings {
   /** Field of view in degrees, 65–100. */
   fov: number;
   headBob: boolean;
+  /** M11: show the held organic link tool in the lower right (visual only). */
+  toolViewModel: boolean;
   reducedMotion: boolean;
   /** Volumes 0–1 per bus (spec §13.3 master/music/SFX/neural; §14 ambient bus). */
   masterVolume: number;
@@ -50,6 +52,7 @@ export function defaultSettings(prefersReducedMotion = false): Settings {
     invertY: false,
     fov: 75,
     headBob: true,
+    toolViewModel: true,
     reducedMotion: prefersReducedMotion,
     masterVolume: 0.8,
     musicVolume: 0.6,
@@ -85,6 +88,7 @@ export function sanitizeSettings(raw: unknown, defaults: Settings): Settings {
     invertY: bool(r.invertY, defaults.invertY),
     fov: num(r.fov, 65, 100, defaults.fov),
     headBob: bool(r.headBob, defaults.headBob),
+    toolViewModel: bool(r.toolViewModel, defaults.toolViewModel),
     reducedMotion: bool(r.reducedMotion, defaults.reducedMotion),
     masterVolume: num(r.masterVolume, 0, 1, defaults.masterVolume),
     musicVolume: num(r.musicVolume, 0, 1, defaults.musicVolume),

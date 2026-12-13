@@ -439,7 +439,7 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
         float liveV = 1.0 - 0.6 * uDroop;
         totalEmissiveRadiance += diffuseColor.rgb * (0.07 + 0.42 * vRim * vRim + 0.12 * vSeg.x * vRim) * liveV;
         totalEmissiveRadiance += vec3(1.0, 0.86, 0.8) * pow(vRim, 3.0) * 0.22 * liveV;
-        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.9, 0.78), 0.45) * vTip * (0.38 + 0.12 * sin(vWorld.x * 2.1 + vWorld.z * 1.7)) * liveV;
+        totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.86, 0.74), 0.18) * vTip * (0.3 + 0.1 * sin(vWorld.x * 2.1 + vWorld.z * 1.7)) * liveV;
         ${WORLD_PULSE_GLSL}`,
       );
     shader.vertexShader = shader.vertexShader

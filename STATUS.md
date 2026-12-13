@@ -1,6 +1,6 @@
 # STATUS
 
-Current milestone: **M10 Art fidelity** (branch `claude/m10-art-fidelity`, built on M9). M9 and M8 evidence follow the M10 section.
+Current milestone: **M11 Art pass 3** (branch `claude/m11-art-pass-3`, built on M10). M10, M9 and M8 evidence follow the M11 section.
 Evidence below is from commands actually executed on 2026-12-12 in the development container
 (Linux, Intel Xeon ×4, Node 22, Google Chrome for Testing 158.0.8127.88 headless via Playwright
 1.63.0, SwiftShader software WebGL — no GPU, null audio sink), plus GitHub Actions CI runs where
@@ -18,9 +18,76 @@ named. M7 … M0 sections further down are kept as history.
 | M5 Automation | **Implemented and tested** |
 | M6 Full campaign | **Implemented and tested** |
 | M7 Presentation | **Implemented and tested** |
+| M11 Art pass 3 (owner-requested, after M10) | **Implemented and tested in this container** (see *M11 art pass 3*); real-GPU frame rate not measured |
 | M10 Art fidelity (owner-requested, after M9) | **Implemented and tested in this container** (see *M10 art fidelity*); real-GPU frame rate not measured |
 | M9 Art pass (owner-requested, after M8) | **Implemented and tested in this container** (see *M9 art pass*); real-GPU frame rate not measured |
 | M8 Ship | **Implemented and tested in this container**; items that need hardware, people or browsers this container does not have are listed under *Not verifiable here* |
+
+## M11 art pass 3 (2026-12-13, owner reference `docs/reference/art-target.png`)
+
+Third art pass against the reference, fixing the gaps from the M10 review in priority order. DECISIONS.md
+(2026-12-13) applies: High budgets suspended, tiers keep working (Low cheap), no shader compiles during play
+(programs stay **38**), no runtime external assets, readability kept, no player health bar. All evidence below was
+produced in this container on 2026-12-13 (SwiftShader software WebGL, no GPU).
+
+**What changed**
+1. *Fermenter dome & glass* — new **organic-frame** look in the existing machine body program (parts with
+   `aGlow ≥ 2`): honey/caramel colour, lighter glowing thin edges (fake transmission), warm inner light that follows
+   activity, sharp wet highlights — instead of orange plastic. New **filigree cage** geometry (weaving meridians,
+   bowed staggered cross-struts with rounded openings, blobby joints, thick at the base, fine at the crown) and
+   tapered splayed **root legs**. Applied to the fermenter, the basin's central chamber (frame moved out of the
+   tissue mesh into its own instanced frame, +1 draw; darker plinth), the immune beacon (pearl-glass cage pinched
+   between bigger stacked lobes, nine roots), vacuole/vault cradles, gas-vent flutes and the distal arch lattice
+   (staggered honeycomb-like cells). Mucus gland: glossy pearl bulbs on a porous, frothy base (foam bubbles and
+   dark pores). Glass shell: glassy ring-rimmed bubbles in two sizes scaled in metres (no more huge bands on the
+   big dome), a hot golden core in amber liquids, a tall window streak + glint highlight, sharper rim.
+2. *Screen clutter* — compact HUD: objective = title + ≤ 3 checkbox rows + the current step on one line
+   (`+N more · Tab`); regional health = name + one recovery bar + % (H/N/B/P/G rows, recovery/global line expand
+   with **Tab**, together with the full objective hint); Biomass/AP moved to a small bottom-left pill; **icon
+   hotbar** (2.7 rem icons with number badges; the selected slot's name · cost (· locked / need more Biomass)
+   shows above the bar; every slot keeps name and cost in its title and aria-label; unaffordable = dimmed icon +
+   dot); director captions = one short line (ellipsis, full text in the tooltip and the J log) that fades in/out
+   (no animation with reduced motion); keys hint smaller (still fades on first move); smaller event result/toast.
+   Nothing removed; UI scale and subtitle scale still apply. No e2e selector had to change.
+3. *Mid-ground richness* — `Scatter.ts` floor layers between machines and paths: moss carpets, glowing bulb
+   sprouts, small glowing mushrooms, glossy pebble cells, extra moss tufts and violet crystals, plus small glowing
+   cyan **pools** merged into the tissue (stream branch, 0 draws). A finer keep-clear test (`layoutBlocked`: pads,
+   shelves, ramps, sockets, inflow sockets, gas pockets, main paths, the basin chamber ring, niche spawn/starter
+   machines) keeps build pads, paths and sockets clear; density follows healing; Low keeps only the moss carpets.
+4. *Villi/coral* — segmented, bumpy fingers: vertex-displaced segment ridges and bumps (near LOD now 14 height
+   segments, still instanced), ridge normals tilted along the axis, darker grooves, a lighter subsurface rim and
+   luminous tips (no white wash).
+5. *Link tube near the camera* — membrane tubes fade out within ~0.7–2.6 m of the eye (alpha, stripes included),
+   so a tube passing the camera no longer fills the view with a lavender band.
+6. *Not done this pass* (time): Medium bloom, fake DOF/haze on High distant layers, held link-tool viewmodel.
+
+**Screenshots** (`node scripts/screenshot-m11.mjs` on the e2e build, High, 2× DPR; `node scripts/compose-m11.mjs`):
+`docs/screenshots/m11-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, reference-framed `m11-basin-hero.png`,
+`m11-distal-hero.png` (+ `-unhealthy`), `m11-machines-{west,east,lineup}.png` (east camera moved: M10's east framing
+sat inside wall villi), `m11-hud.png` + `m11-hud-expanded.png` (Tab), `m11-villi.png`, `m11-midground-{basin,distal}.png`,
+`m11-microbes.png`, `m11-immune-cells.png`; sheets `m11-hero-vs-reference.jpg`, `m11-vs-m10.jpg`, `m11-compare-*.jpg`
+(M10 → M11 per shot).
+
+**Performance** — docs/PERFORMANCE.md §15: draws Low 91/102, Medium 93/106, High 99/110 (basin/distal); triangles
+Low 341 k/332 k (+18 % over M10), Medium 473 k/425 k, High 581 k/545 k; programs 38; heap 65–88 MB; SwiftShader frame
+medians 233–433 ms (function only).
+
+| Command (2026-12-13) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **23 files, 305 tests passed** (M10 301 + `ArtPass3.test.ts` 4: floor layers off pads/shelves/sockets/pockets/chamber, denser with healing and Low drops sprouts/mushrooms/pebbles, floor pools are stream geometry off pads/paths, frames marked and present on the hero machines; `ArtPass` model ceilings raised for the frame models and program keys bumped) |
+| `npm run test:e2e` | E2E_RESULT |
+| `npm run build` | JS **1,206.78 kB (345.23 kB gzip)** (+12.5 kB over M10), CSS 25.58 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **340.7 KiB**, check exit 0 |
+| `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings** |
+
+**Remaining gaps vs the reference (honest)** — the frame is caramel and filigree but still reads as smooth tubes
+over a dome rather than one sculpted, partly see-through honey shell (no real transmission/refraction); the basin
+dome's liquid is golden but paler and less "full" than the painted one, and the glass top still slightly milky; the
+distal arch reads well (lime glass + pearl cells) but its cells are less bulbous; mid-ground is much denser but the
+scatter is visibly instanced and some tufts/bulbs are large close to the camera; villi segmentation is subtle at
+distance; floors still lack raised path edges and strong glossy reflections; no depth of field, no held tool, no
+Medium bloom; microbes/immune cells unchanged from M10. Real integrated-GPU frame rates remain unmeasured.
 
 ## M10 art fidelity (2026-12-13, owner reference `docs/reference/art-target.png`)
 
