@@ -8,7 +8,7 @@
  *   marked by a negative aGlow that the tissue shader turns into flowing luminous water.
  * Purely decorative: no collision, never on build pads or walkways.
  */
-import { BufferAttribute, BufferGeometry, Color, CylinderGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, SphereGeometry, Vector3, type Group, type Material } from 'three';
+import { BufferAttribute, BufferGeometry, CatmullRomCurve3, Color, CylinderGeometry, TubeGeometry, IcosahedronGeometry, InstancedBufferAttribute, InstancedMesh, Object3D, OctahedronGeometry, Sphere, SphereGeometry, Vector3, type Group, type Material } from 'three';
 import { FRAME } from './MachineModels';
 import { Random } from '../sim/Random';
 import { mergeParts, wobble, type Part } from './GeometryKit';
@@ -205,16 +205,21 @@ export function buildScatter(group: Group, uniforms: SharedUniforms, area: Scatt
     mesh.matrixAutoUpdate = false;
     mesh.boundingSphere = new Sphere(new Vector3(area.cx, 1, area.cz), area.R + 2);
     spots.forEach((p, i) => {
-      const s = rng.range(SCALE[kind][0], SCALE[kind][1]);
+      // M12: every instance differs — a skewed size distribution (many small, few large), separate
+      // width/height/depth stretch, a slight lean and a stronger tint/brightness spread — so the
+      // layers read as grown, not stamped.
+      const u = rng.next();
+      const s = SCALE[kind][0] + (SCALE[kind][1] - SCALE[kind][0]) * u * u;
+      const sy = s * rng.range(0.72, 1.3);
       dummy.position.set(p.x, 0, p.z);
-      dummy.rotation.set(0, rng.range(0, Math.PI * 2), 0);
-      dummy.scale.setScalar(s);
+      dummy.rotation.set(rng.range(-0.12, 0.12), rng.range(0, Math.PI * 2), rng.range(-0.12, 0.12));
+      dummy.scale.set(s * rng.range(0.8, 1.2), sy, s * rng.range(0.8, 1.2));
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-      // Hue variety: tufts mint↔lime, crystals violet↔orchid.
-      col.setHSL(rng.range(HUE[kind][0], HUE[kind][1]) % 1, 0.35, rng.range(0.82, 1));
-      // M11 floor layers keep their authored vertex colours (a light hue variation only).
-      mesh.setColorAt(i, col.lerp(_white, kind === 'tuft' || kind === 'crystal' ? 0.55 : 0.82));
+      // Hue variety: tufts mint↔lime, crystals violet↔orchid; floor layers keep their authored
+      // vertex colours with a visible hue/brightness spread.
+      col.setHSL(rng.range(HUE[kind][0], HUE[kind][1]) % 1, rng.range(0.3, 0.6), rng.range(0.7, 1));
+      mesh.setColorAt(i, col.lerp(_white, kind === 'tuft' || kind === 'crystal' ? 0.45 : 0.62));
       anim.setXYZW(i, rng.range(0, 6.28), 0.2, 1, 0);
     });
     mesh.count = 0;
@@ -293,13 +298,17 @@ const _white = new Color(1, 1, 1);
  * A meandering stream ribbon in the wall band of a round region: arcs between `a0` and `a1`
  * (radians), broken wherever `blocked` is true. Returns tissue parts (aGlow −2 centre, −3 edges).
  */
-export function streamParts(cx: number, cz: number, radius: number, arcs: readonly [number, number][], blocked: (x: number, z: number) => boolean, width = 1.3, y = 0.045): Part[] {
+export function streamParts(cx: number, cz: number, radius: number, arcs: readonly [number, number][], blocked: (x: number, z: number) => boolean, width = 1.3, y = 0.045, banks = false): Part[] {
   const parts: Part[] = [];
   for (const [a0, a1] of arcs) {
     const steps = Math.max(4, Math.ceil((Math.abs(a1 - a0) * radius) / 0.7));
     let run: Vector3[] = [];
     const flush = () => {
-      if (run.length >= 3) parts.push({ geometry: ribbon(run, width, y), color: '#ffffff' });
+      if (run.length >= 3) {
+        parts.push({ geometry: ribbon(run, width, y), color: '#ffffff' });
+        // M12: raised, rounded fleshy banks on both sides of the channel (merged tissue, 0 draws).
+        if (banks && run.length >= 4) for (const sgn of [-1, 1]) parts.push({ geometry: bank(run, width, sgn), color: '#f09aa0', color2: '#d06a7a', glow: 0.04 });
+      }
       run = [];
     };
     for (let i = 0; i <= steps; i++) {
@@ -313,6 +322,43 @@ export function streamParts(cx: number, cz: number, radius: number, arcs: readon
     flush();
   }
   return parts;
+}
+
+/**
+ * M12: a soft, rounded, half-sunk flesh rim along one side of a channel (a flattened tube following
+ * the ribbon's edge, thicker in the middle of the run, tapering into the floor at both ends).
+ */
+function bank(pts: Vector3[], width: number, sgn: number): BufferGeometry {
+  const side = new Vector3();
+  const off: Vector3[] = pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)]!;
+    const b = pts[Math.min(pts.length - 1, i + 1)]!;
+    side.set(-(b.z - a.z), 0, b.x - a.x).normalize();
+    const t = i / (pts.length - 1);
+    const w = (width / 2) * Math.min(1, Math.sin(t * Math.PI) * 2.5 + 0.15) + 0.2;
+    return new Vector3(p.x + side.x * w * sgn, 0, p.z + side.z * w * sgn);
+  });
+  const curve = new CatmullRomCurve3(off);
+  const segs = Math.max(4, pts.length * 2);
+  const radial = 8;
+  const g = new TubeGeometry(curve, segs, 0.26, radial, false);
+  const pos = g.getAttribute('position');
+  const c = new Vector3();
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    curve.getPointAt(t, c);
+    const k = Math.min(1, Math.sin(t * Math.PI) * 3);
+    for (let j = 0; j <= radial; j++) {
+      const v = i * (radial + 1) + j;
+      const x = c.x + (pos.getX(v) - c.x) * (0.6 + 0.4 * k);
+      const z = c.z + (pos.getZ(v) - c.z) * (0.6 + 0.4 * k);
+      // Flatten into a low, rounded lip whose crown sits ~0.14 m above the floor.
+      const yy = pos.getY(v) * 0.55 * k - 0.01;
+      pos.setXYZ(v, x, yy, z);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 /** Flat ribbon along a polyline: 3 vertices across (edge, centre, edge) for soft glowing edges. */

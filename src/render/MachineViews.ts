@@ -57,7 +57,7 @@ interface Batch {
  * Models without an entry show no liquid.
  */
 const LIQUID: Readonly<Record<string, string | null>> = {
-  fermenter: '#ff9a1a',
+  fermenter: '#ffb024',
   vacuole: null,
   reserveVault: null,
   collector: '#ffb890',
@@ -510,7 +510,10 @@ export class MachineViews {
         if (lf.f > 0.01) {
           const lo = sacB.minY ?? 0;
           const hi = sacB.maxY ?? 1;
-          const level = key === 'reserveVault' ? 0.35 + 1.9 * lf.f : lo + (hi - lo) * (0.06 + 0.9 * lf.f);
+          // M12: the fermenter always reads as a dome full of glowing liquid (45–85 %, still rising
+          // and falling with its real contents).
+          const frac = key === 'fermenter' ? 0.45 + 0.4 * lf.f : 0.06 + 0.9 * lf.f;
+          const level = key === 'reserveVault' ? 0.35 + 1.9 * lf.f : lo + (hi - lo) * frac;
           sacB.fill.setXYZW(i, level, lf.color.r, lf.color.g, lf.color.b);
         } else sacB.fill.setX(i, NO_LIQUID);
       }

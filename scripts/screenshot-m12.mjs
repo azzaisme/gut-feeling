@@ -95,7 +95,7 @@ if (want('unhealthy')) {
   await save('distal-hero-unhealthy');
 }
 
-if (want('healthy') || want('lineup') || want('microbes') || want('hud') || want('villi') || want('midground')) {
+if (want('healthy') || want('fermenter') || want('lineup') || want('microbes') || want('hud') || want('villi') || want('midground')) {
   await newGame();
   await page.evaluate(() => window.__gf.test.runReferenceCampaign5(3600));
   await page.evaluate(() => window.__gf.test.runTicks(120));
@@ -108,6 +108,18 @@ if (want('healthy') || want('lineup') || want('microbes') || want('hud') || want
     await save('basin-hero');
     await view(...HERO.distal);
     await save('distal-hero');
+  }
+  if (want('fermenter')) {
+    // M12: a grown fermenter close up (glass dome full of glowing amber liquid in its caramel cage).
+    const f = await page.evaluate(() => {
+      const g = window.__gf.game();
+      const m = g.structures.find((s) => s.defId === 'fermenter' && s.mature);
+      return m ? window.__gf.test.machinesNear(0, 0, 400).find((x) => x.id === m.id) ?? null : null;
+    });
+    if (f) {
+      await view([f.x + 3.2, f.z + 4.2], [f.x, 1.4, f.z], 10);
+      await save('fermenter');
+    }
   }
   if (want('hud')) {
     // HUD close-up (M11 compact HUD) and the same moment with Tab (expanded panels + diagnostics).
@@ -134,6 +146,9 @@ if (want('healthy') || want('lineup') || want('microbes') || want('hud') || want
     await save('midground-distal');
     await view([132, -12], [146, 0.4, -2], 10);
     await save('midground-basin');
+    // M12: a glowing channel with its raised fleshy banks and glossy reflection strip.
+    await view([117.9, -12.1], [108.2, 0, -15.4], 10);
+    await save('channel');
   }
   if (want('microbes')) {
     // Colony microbes close up (the reference factory's colonies in the villus forest).

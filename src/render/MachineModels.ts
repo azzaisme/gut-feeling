@@ -407,14 +407,15 @@ function fermenter(): MachineModel {
   const bell = lathe(prof, 30);
   // M11: a honey/caramel filigree frame over the glass (weaving meridians, bowed cross-struts,
   // blobby joints; thick at the base, fine at the crown) on splayed root legs.
-  const archProf: [number, number][] = [[1.46, 0.42], [1.47, 0.95], [1.33, 1.6], [1.1, 2.2], [0.78, 2.66], [0.36, 2.98]];
+  // M12: the cage hugs the glass so the dome reads as one glowing vessel.
+  const archProf: [number, number][] = [[1.42, 0.42], [1.43, 0.95], [1.3, 1.6], [1.08, 2.2], [0.75, 2.64], [0.34, 2.96]];
   const caramel = '#e8a070';
   const caramel2 = '#d88472';
   return {
     body: mergeParts([
       rootPad(1.5),
       { geometry: wobble(lathe([[1.45, 0], [1.42, 0.3], [1.3, 0.45], [0, 0.45]], 28), 0.04, 2.5), color: '#d86a7e', color2: '#b04a66', position: [0, 0.05, 0] },
-      ...filigreeCage(9, archProf, 0.12, 0.045, caramel, { rows: [1, 3, 4], weave: 0.2, color2: caramel2 }),
+      ...filigreeCage(7, archProf, 0.1, 0.04, caramel, { rows: [1, 4], weave: 0.22, color2: caramel2 }),
       ...frameRoots(9, 1.45, 2.25, 0.7, 0.16, caramel, 0.2, caramel2),
       // Gas chimney on the crown (distinct silver outlet).
       { geometry: lathe([[0.32, 0], [0.22, 0.25], [0.18, 0.45], [0.26, 0.6]], 14), color: RESOURCES.gas.color, glow: 0.6, position: [0, 2.85, 0] },

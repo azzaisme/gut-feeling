@@ -95,13 +95,13 @@ describe('Glass machines and microbes (M9)', () => {
     expect(shells.length).toBeGreaterThan(10);
     for (const s of shells) expect(s.geometry.getAttribute('aFill'), s.name).toBeDefined();
     const bact = views.group.children.find((c) => c.name === 'colony-bacteria') as InstancedMesh;
-    expect((bact.material as { customProgramCacheKey(): string }).customProgramCacheKey()).toBe('microbe-face-v1');
+    expect((bact.material as { customProgramCacheKey(): string }).customProgramCacheKey()).toBe('microbe-face-v2');
     views.dispose();
   });
   it('uses three fixed program keys (body, glass, microbe) shared by every instance', () => {
     const u = uniforms();
     expect(machineBodyMaterial(u).customProgramCacheKey()).toBe('machine-body-v4');
-    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v3');
+    expect(machineSacMaterial(u).customProgramCacheKey()).toBe('machine-glass-v4');
     expect(microbeMaterial(u, 0.1).customProgramCacheKey()).toBe(microbeMaterial(u, 0.34).customProgramCacheKey());
   });
 });

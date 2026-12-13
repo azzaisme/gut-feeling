@@ -99,8 +99,11 @@ function hallWall(cx: number, cz: number, R: number, H: number, gaps: readonly {
 }
 
 const ARCH_DAMAGED = new Color('#7a5a6a');
-const ARCH_HEALED = new Color('#8cf03c');
+const ARCH_HEALED = new Color('#6ad82a');
 const _archLiq = new Color();
+const ARCH_TINT_DAMAGED = new Color(0.55, 0.45, 0.5);
+const ARCH_TINT_HEALED = new Color(0.62, 1.0, 0.5);
+const _archTint = new Color();
 
 /**
  * The healing arch as a hero landmark (M10, art target bottom): a fat translucent glass tube glowing
@@ -152,6 +155,23 @@ function buildArch(uniforms: SharedUniforms) {
       lattice.push({ geometry: new TubeGeometry(new CatmullRomCurve3([a, mid, b]), 6, 0.075 + ((i + k) % 3) * 0.015, 5, false), color: '#ffe0dc', color2: '#f0bcc4', glow: FRAME + 0.25 });
       lattice.push({ geometry: new SphereGeometry(0.15, 7, 5), color: '#fff0ec', glow: FRAME + 0.3, position: [a.x, a.y, a.z] });
     }
+  }
+  // M12 (art target: the arch is packed with bulbous glowing green cells): plump wobbly lime cells
+  // bulging through the glass wall, in the lattice's draw (body program, not
+  // frame-marked, so they glow from the machine emissive and get the glossy rim + glint).
+  const rnd = new Random('distal-arch-cells');
+  for (let i = 0; i < 120; i++) {
+    const t = 0.02 + (i / 120) * 0.96 + (rnd.next() - 0.5) * 0.012;
+    const ii = Math.round(t * 60);
+    const p = curve.getPointAt(t);
+    const n = frames.normals[ii]!;
+    const b = frames.binormals[ii]!;
+    const th = rnd.next() * Math.PI * 2;
+    const r = 0.4 + rnd.next() * 0.36;
+    const d = R0 - r * 0.5;
+    const c = p.clone().addScaledVector(n, Math.cos(th) * d).addScaledVector(b, Math.sin(th) * d);
+    const lime = ['#9cf53e', '#b4ff5a', '#7ee83a', '#c8ff7a'][i % 4]!;
+    lattice.push({ geometry: wobble(new SphereGeometry(r, 12, 9), r * 0.09, 3.2, i), color: lime, color2: '#5cc82a', glow: 0.55 + rnd.next() * 0.25, position: [c.x, c.y, c.z], scale: [1, 0.92, 1.05] });
   }
   const latticeGeo = mergeParts(lattice);
   latticeGeo.scale(1, 1, ZS);
@@ -267,7 +287,8 @@ function tissueParts(): Part[] {
   parts.push({ geometry: wobble(lathe([[0.9, 0], [0.7, 0.4], [0.45, 1.0], [0.6, 1.25], [0.75, 1.3]], 20), 0.05, 3), color: '#7a5a72', color2: '#5a3e56', glow: 0.2, position: [ox + 5, 0, oz - 2.5] });
   // M9: luminous stream round the wall band (merged into the tissue mesh).
   const blockedD = regionBlocked(cx, cz, DISTAL_DECOR_CLEAR, [{ angle: -Math.PI / 2, half: north + 0.15 }, { angle: Math.PI / 2, half: south + 0.15 }]);
-  parts.push(...streamParts(cx, cz, R - 4.4, [[0, Math.PI * 2]], blockedD));
+  // M12: moved in from R − 4.4 (hidden under the M10 floor villi band) onto the open floor.
+  parts.push(...streamParts(cx, cz, R - 10.5, [[0, Math.PI * 2]], blockedD, 1.3, 0.045, true));
   parts.push(...poolParts('distal', cx, cz, R, distalFloorBlocked(), 10));
   return parts;
 }
@@ -379,6 +400,7 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
   group.add(sheet);
   disposables.push(sheetGeo, sheetMat);
   const arch = buildArch(uniforms);
+  let archTintAt = -1;
   group.add(arch.tube.mesh, arch.lattice.mesh);
   disposables.push(arch.tube, arch.lattice, arch.tubeMat, arch.latticeMat);
 
@@ -604,8 +626,16 @@ export function buildDistalView(scene: Scene, niche: SharedUniforms, preset: Qua
       heal.visible = h > 0.02;
       sheetMat.emissive.copy(damagedEmissive).lerp(healedEmissive, h);
       _archLiq.copy(ARCH_DAMAGED).lerp(ARCH_HEALED, h);
-      arch.tube.set(100, _archLiq, 0.2 + 0.8 * h, false);
-      arch.lattice.set(-100, _archLiq, 0.2 + 0.8 * h, false);
+      // M12: green-tinted glass full of lime liquid with bulbous cells bulging through it; the
+      // cells dim and the glass dulls while the region is damaged.
+      arch.tube.set(100, _archLiq, 0.1 + 0.45 * h, false);
+      arch.lattice.set(-100, _archLiq, 0.15 + 0.85 * h, h < 0.2);
+      if (Math.abs(archTintAt - h) > 0.02) {
+        archTintAt = h;
+        _archTint.copy(ARCH_TINT_DAMAGED).lerp(ARCH_TINT_HEALED, h);
+        arch.tube.mesh.setColorAt(0, _archTint);
+        arch.tube.mesh.instanceColor!.needsUpdate = true;
+      }
       consoleLevel += (consoleTarget - consoleLevel) * Math.min(1, dt * 0.6);
       crown.visible = consoleLevel > 0.02;
       if (crown.visible) {

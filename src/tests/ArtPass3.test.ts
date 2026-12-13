@@ -118,7 +118,7 @@ describe('Item 6: post per tier and the held link tool (M11)', async () => {
       const m = (o as { material?: { customProgramCacheKey?: () => string } }).material;
       if (m?.customProgramCacheKey) keys.add(m.customProgramCacheKey());
     });
-    expect([...keys].sort()).toEqual(['machine-body-v4', 'machine-glass-v3']);
+    expect([...keys].sort()).toEqual(['machine-body-v4', 'machine-glass-v4']);
     vm.dispose();
   });
   it('the setting defaults on and survives sanitising', () => {

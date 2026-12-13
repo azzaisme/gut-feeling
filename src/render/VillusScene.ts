@@ -170,7 +170,7 @@ function tissueParts(): Part[] {
   parts.push(...capillaryArch());
   // M9: a shallow luminous stream winding round the wall band (merged into the tissue mesh).
   const blockedV = regionBlocked(cx, cz, VILLUS_CLEAR, [{ angle: Math.PI, half: west + 0.15 }, { angle: 0, half: east + 0.15 }]);
-  parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedV));
+  parts.push(...streamParts(cx, cz, R - 4.2, [[0, Math.PI * 2]], blockedV, 1.3, 0.045, true));
   parts.push(...poolParts('villus', cx, cz, R, villusFloorBlocked(), 8));
   return parts;
 }

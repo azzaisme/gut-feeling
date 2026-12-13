@@ -157,7 +157,7 @@ function tissueParts(): Part[] {
   // Food inlet orifice in the dome.
   parts.push({ geometry: new TorusGeometry(2.0, 0.55, 10, 32), color: '#f2b27c', glow: 0.8, position: [NICHE.inlet[0], NICHE.domeHeight - 0.8, NICHE.inlet[2]], rotation: [Math.PI / 2, 0, 0] });
   // M9: a shallow luminous stream round the wall band (merged into the tissue mesh).
-  parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked()));
+  parts.push(...streamParts(0, 0, NICHE.radius - 3.6, [[0, Math.PI * 2]], nicheBlocked(), 1.3, 0.045, true));
   parts.push(...poolParts('niche', 0, 0, NICHE.radius, nicheFloorBlocked(), 4));
   return parts;
 }

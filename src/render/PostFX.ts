@@ -48,7 +48,7 @@ export class PostFX {
   private readonly composite: ShaderMaterial;
   private readonly size = new Vector2();
   /** Bloom strength (restrained; raised slightly during the ending). */
-  intensity = 0.55;
+  intensity = 0.62;
 
   constructor() {
     this.sceneRT = new WebGLRenderTarget(1, 1, { depthBuffer: true, stencilBuffer: false });
@@ -63,7 +63,7 @@ export class PostFX {
     this.c = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.d = new WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false });
     this.bright = new ShaderMaterial({
-      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uKnee: { value: new Vector2(0.58, 0.95) } },
+      uniforms: { tSrc: { value: null as Texture | null }, uTexel: { value: new Vector2() }, uKnee: { value: new Vector2(0.55, 0.93) } },
       vertexShader: VERT,
       fragmentShader: `uniform sampler2D tSrc; uniform vec2 uTexel; uniform vec2 uKnee; varying vec2 vUv;
         void main() {
@@ -101,11 +101,12 @@ export class PostFX {
         tDepth: { value: this.sceneRT.depthTexture },
         uDof: { value: 0 },
         uClip: { value: new Vector2(0.05, 220) },
-        uRange: { value: new Vector2(24, 70) },
+        uRange: { value: new Vector2(22, 62) },
+        uHazeTexel: { value: new Vector2(1, 1) },
       },
       vertexShader: VERT,
       fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uIntensity; varying vec2 vUv;
-        uniform sampler2D tHaze; uniform sampler2D tDepth; uniform float uDof; uniform vec2 uClip; uniform vec2 uRange;
+        uniform sampler2D tHaze; uniform sampler2D tDepth; uniform float uDof; uniform vec2 uClip; uniform vec2 uRange; uniform vec2 uHazeTexel;
         void main() {
           vec3 s = texture2D(tScene, vUv).rgb;
           if (uDof > 0.0) {
@@ -113,7 +114,12 @@ export class PostFX {
             float dz = texture2D(tDepth, vUv).x;
             float vz = uClip.x * uClip.y / (uClip.y - dz * (uClip.y - uClip.x));
             float k = smoothstep(uRange.x, uRange.y, vz) * uDof;
-            s = mix(s, texture2D(tHaze, vUv).rgb, k);
+            // M12: a wider, softer far blur — four taps of the quarter-res blurred copy spread by
+            // the blur amount (cheap bokeh-like widening; 4 fetches of a small texture).
+            vec2 o = uHazeTexel * (1.0 + 2.5 * k);
+            vec3 hz = texture2D(tHaze, vUv + vec2(o.x, o.y)).rgb + texture2D(tHaze, vUv + vec2(-o.x, o.y)).rgb
+                    + texture2D(tHaze, vUv + vec2(o.x, -o.y)).rgb + texture2D(tHaze, vUv + vec2(-o.x, -o.y)).rgb;
+            s = mix(s, hz * 0.25, k);
           }
           vec3 b = texture2D(tBloom, vUv).rgb;
           // Screen blend: highlights glow without clipping the image or washing out darks.
@@ -122,6 +128,8 @@ export class PostFX {
           float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
           c = mix(vec3(l), c, 1.14);
           c += vec3(0.035, 0.012, 0.01) * (1.0 - l);
+          // M12: warm pink/peach grade — peach mids, a rosy tint in the highlights.
+          c *= mix(vec3(1.0), vec3(1.035, 0.985, 0.97), smoothstep(0.2, 0.9, l));
           vec2 vq = vUv - 0.5;
           c *= 1.0 - 0.32 * smoothstep(0.32, 0.85, length(vq * vec2(1.25, 1.0)));
           gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
@@ -187,18 +195,19 @@ export class PostFX {
       this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
       (this.bright.uniforms.uKnee!.value as Vector2).set(-2, -1);
       this.pass(renderer, this.bright, this.c);
-      (this.bright.uniforms.uKnee!.value as Vector2).set(0.58, 0.95);
+      (this.bright.uniforms.uKnee!.value as Vector2).set(0.55, 0.93);
       this.blur.uniforms.tSrc!.value = this.c.texture;
       (this.blur.uniforms.uDir!.value as Vector2).set(1.5 / this.c.width, 0);
       this.pass(renderer, this.blur, this.d);
       this.blur.uniforms.tSrc!.value = this.d.texture;
       (this.blur.uniforms.uDir!.value as Vector2).set(0, 1.5 / this.c.height);
       this.pass(renderer, this.blur, this.c);
+      (this.composite.uniforms.uHazeTexel!.value as Vector2).set(1 / this.c.width, 1 / this.c.height);
       const pc = camera as PerspectiveCamera;
       if (pc.isPerspectiveCamera) (this.composite.uniforms.uClip!.value as Vector2).set(pc.near, pc.far);
     }
     this.composite.uniforms.tHaze!.value = this.c.texture;
-    this.composite.uniforms.uDof!.value = this.dof ? 0.55 : 0;
+    this.composite.uniforms.uDof!.value = this.dof ? 0.72 : 0;
     this.composite.uniforms.tBloom!.value = this.a.texture;
     this.composite.uniforms.uIntensity!.value = this.intensity * this.tierIntensity;
     this.pass(renderer, this.composite, prev);
