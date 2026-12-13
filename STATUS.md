@@ -59,7 +59,13 @@ attributed to one mesh). All later A/Bs settle 24 frames and capture the first v
 407 k/639 k), Medium 502 k/623 k (820 k/956 k), High 999 k/1.26 M (1.22 M/1.48 M); draws 64–94; programs 38.
 Low gains one full-screen composite (FXAA + grade). Frame rate on the Iris Xe is **not measured** here.
 
-RESULTS_TABLE_PLACEHOLDER
+| Command (2026-12-13, final build) | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | **26 files, 328 tests passed** (new `RenderQuality.test.ts` 14: smooth normals/no seams on every scene mesh and machine model, per-tier segment counts and size caps, Low < Medium < High models, PBR family ranges + per-family IBL, metal tool parts, baked AO, GPU-string tier pick + persistence, DPR policy; scatter/cavern/tier tests updated for LOD buckets and `setTier`) |
+| `npm run test:e2e` | **37 passed** (28.8 min); m8-memory geo 101 / tex 9 / prog 38 flat over 10 cycles, heap 110.6 → 111.1 MB. First full run: 35/37 — m4 asserted the order was still `travel` right after dispatch (Low on SwiftShader is slower per frame, so the 3–6 s trip can be over) and m1 hit 120 s under load; m4's check made frame-rate independent, m1 given 180 s |
+| `npm run build` | JS **1,234.83 kB (355.45 kB gzip)**; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings** |
 
 **Remaining gaps (honest)**
 - **Real-GPU numbers**: the ≥ 45 fps Medium / ≥ 30 fps High targets on Iris Xe are unverified; triangles fell 35–43 %
