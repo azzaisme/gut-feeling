@@ -40,6 +40,9 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
 }
 
 /** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
+/** M13: opaque machine bodies get baked sphere-occluder AO + ground contact (GeometryKit.mergeParts). */
+const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {} });
+
 export const FRAME = 2;
 /** aGlow offset marking metal parts (M13 material family: metalness 0.92, roughness 0.34). */
 export const METAL = 4;
@@ -148,7 +151,7 @@ function rootPad(radius: number, color = '#f08a8a'): Part {
 function collector(): MachineModel {
   const funnel = lathe([[0.5, 0], [0.55, 0.3], [0.5, 0.8], [0.62, 1.3], [0.95, 1.85], [1.4, 2.35], [1.5, 2.45], [1.38, 2.5]], 56);
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.35),
       { geometry: wobble(funnel, 0.04, 3), color: '#f59a92', color2: '#d8687e' },
       { geometry: torus(1.42, 0.09, 16, 72), color: '#ffcf8a', glow: 0.9, position: [0, 2.47, 0], rotation: [Math.PI / 2, 0, 0] },
@@ -164,7 +167,7 @@ function digester(): MachineModel {
   const seg = (x: number, r: number): Part => ({ geometry: sphere(r, 40, 28), color: '#ffe2ea', position: [x, 0.95, 0], scale: [1, 0.85, 0.9] });
   const lobe = (res: 'sugar' | 'amino' | 'lipid' | 'fibre', p: [number, number, number]): Part => ({ geometry: sphere(0.28, 24, 20), color: RESOURCES[res].color, glow: 0.8, position: p });
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.5),
       // Muscular segment rings and a cradle hold three glass stomach segments (live liquid).
       { geometry: torus(0.66, 0.07, 12, 48), color: '#e0708a', glow: 0.1, position: [-0.42, 0.95, 0], rotation: [0, Math.PI / 2, 0], scale: [1, 0.86, 1] },
@@ -185,7 +188,7 @@ function digester(): MachineModel {
 
 function vacuole(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.95),
       { geometry: lathe([[0.75, 0], [0.8, 0.15], [0.55, 0.4], [0.35, 0.5]], 40), color: '#ee8a8e', color2: '#c85a72' },
       { geometry: torus(0.62, 0.05, 12, 48), color: '#fff0f4', glow: 0.6, position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0] },
@@ -199,7 +202,7 @@ function vacuole(): MachineModel {
 
 function starterColony(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: wobble(cylinder(1.15, 1.3, 0.24, 48, 1), 0.06, 2.6), color: '#c86070', color2: '#a04860', position: [0, 0.1, 0] },
       { geometry: wobble(sphere(0.75, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2), 0.05, 3), color: '#a8c070', color2: '#7aa050', glow: 0.25, position: [0, 0.18, 0], scale: [1.2, 0.35, 1.2] },
     ]),
@@ -209,7 +212,7 @@ function starterColony(): MachineModel {
 
 function relay(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.45),
       { geometry: cylinder(0.12, 0.2, 0.45, 16), color: '#c9706a', position: [0, 0.3, 0] },
       { geometry: new TorusKnotGeometry(0.22, 0.07, 48, 8, 2, 3), color: '#f0a08c', glow: 0.5, position: [0, 0.55, 0] },
@@ -220,7 +223,7 @@ function relay(): MachineModel {
 
 function distributor(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.75),
       { geometry: capsule(0.2, 0.5, 8, 20), color: '#f09a96', color2: '#d26c80', position: [0, 0.4, -0.25], rotation: [Math.PI / 2.6, 0, 0] },
       { geometry: capsule(0.16, 0.5, 8, 20), color: '#f09a96', color2: '#d26c80', position: [-0.3, 0.42, 0.3], rotation: [-Math.PI / 2.8, 0, Math.PI / 5] },
@@ -239,7 +242,7 @@ function uptakeSocket(): MachineModel {
     bristles.push({ geometry: capsule(0.06, 0.32, 4, 12), color: '#ffb1a0', glow: 0.5, position: [Math.cos(a) * 0.62, 0.38, Math.sin(a) * 0.62], rotation: [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 44), color: '#f0909a', color2: '#ffb4a0', glow: 0.2 },
       ...bristles,
     ]),
@@ -254,7 +257,7 @@ function fibreOverflow(): MachineModel {
     fringe.push({ geometry: cone(0.08, 0.55, 10), color: RESOURCES.fibre.color, glow: 0.4, position: [Math.cos(a) * 0.55, 0.42, Math.sin(a) * 0.55], rotation: [Math.sin(a) * 0.4, 0, -Math.cos(a) * 0.4] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.8, 0], [0.75, 0.22], [0.45, 0.3], [0.2, 0.05], [0, 0.02]], 40), color: '#e89a80', color2: '#c87060', glow: 0.2 }, ...fringe]),
+    body: mergeBody([{ geometry: lathe([[0.8, 0], [0.75, 0.22], [0.45, 0.3], [0.2, 0.05], [0, 0.02]], 40), color: '#e89a80', color2: '#c87060', glow: 0.2 }, ...fringe]),
     sac: null,
   };
 }
@@ -266,7 +269,7 @@ function wasteDrain(): MachineModel {
     gills.push({ geometry: sphere(0.16, 16, 12), color: '#6d4a4f', position: [Math.cos(a) * 0.62, 0.18, Math.sin(a) * 0.62], scale: [1.6, 0.6, 0.6], rotation: [0, -a, 0] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: lathe([[0.85, 0], [0.82, 0.2], [0.5, 0.26], [0.3, 0.0]], 44), color: '#8a5a5a', color2: '#5f3d44' },
       { geometry: cylinder(0.32, 0.32, 0.02, 32), color: '#24141a', position: [0, 0.03, 0] },
       ...gills,
@@ -280,7 +283,7 @@ function wasteDrain(): MachineModel {
 /** Y-shaped living node whose two outlet lobes contract with the output ratio (port buds scale). */
 function splitter(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.8),
       { geometry: capsule(0.24, 0.55, 8, 24), color: '#f3a49a', color2: '#d4707e', position: [0, 0.45, -0.3], rotation: [Math.PI / 2.4, 0, 0] },
       { geometry: wobble(sphere(0.3, 28, 20), 0.03, 6), color: '#ffb8a8', color2: '#e88a90', glow: 0.4, position: [-0.42, 0.5, 0.35], scale: [1, 0.9, 1.25] },
@@ -296,7 +299,7 @@ function splitter(): MachineModel {
 /** Inverted Y: two translucent inlet sacs and a single rhythmic outlet. */
 function merger(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.8),
       { geometry: capsule(0.2, 0.45, 8, 24), color: '#e39383', color2: '#c66e6e', position: [-0.35, 0.42, -0.3], rotation: [-Math.PI / 2.6, 0, -Math.PI / 6] },
       { geometry: capsule(0.2, 0.45, 8, 24), color: '#e39383', color2: '#c66e6e', position: [0.35, 0.42, -0.3], rotation: [-Math.PI / 2.6, 0, Math.PI / 6] },
@@ -322,7 +325,7 @@ function absorptionNode(): MachineModel {
     }
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: lathe([[0.95, 0], [0.9, 0.22], [0.7, 0.38], [0.3, 0.3], [0, 0.22]], 48), color: '#f0909a', color2: '#ffb4a0', glow: 0.2 },
       ...brush,
     ]),
@@ -337,7 +340,7 @@ function waterRecycler(): MachineModel {
     layers.push({ geometry: wobble(cylinder(0.75 - i * 0.08, 0.8 - i * 0.08, 0.22, 44, 1), 0.03, 5, i), color: i % 2 ? '#c98a8a' : '#e3a69a', color2: '#b07074', glow: 0.25, position: [0.25, 0.35 + i * 0.3, -0.1] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.25),
       ...layers,
       { geometry: lathe([[0.18, 0], [0.24, 0.3], [0.16, 0.5]], 24), color: '#6d4a4f', position: [1.1, 0.2, 0.4], rotation: [0, 0, -Math.PI / 2] },
@@ -364,7 +367,7 @@ function generalistColony(): MachineModel {
     const a = i * 0.9;
     buds.push({ geometry: sphere(0.22 + (i % 3) * 0.05, 24, 16), color: '#f6c48a', color2: '#e8a070', glow: 0.35, position: [Math.cos(a) * 0.6, 0.32, Math.sin(a) * 0.6] });
   }
-  return { body: mergeParts([...colonyPad('#b8c878', '#88a858'), ...buds]), sac: null };
+  return { body: mergeBody([...colonyPad('#b8c878', '#88a858'), ...buds]), sac: null };
 }
 
 /** Fibre guild: a forest of thin swaying filaments. */
@@ -376,7 +379,7 @@ function fibreColony(): MachineModel {
     const h = 0.8 + (i % 5) * 0.22;
     fil.push({ geometry: capsule(0.045, h, 4, 10), color: '#8fe07a', color2: '#5fae54', glow: 0.5, position: [Math.cos(a) * r, 0.3 + h / 2, Math.sin(a) * r], rotation: [Math.sin(a) * 0.18, 0, -Math.cos(a) * 0.18] });
   }
-  return { body: mergeParts([...colonyPad('#8cbc60', '#5f9a48'), ...fil]), sac: null };
+  return { body: mergeBody([...colonyPad('#8cbc60', '#5f9a48'), ...fil]), sac: null };
 }
 
 /** Protein guild: stacked capsule cells. */
@@ -388,7 +391,7 @@ function proteinColony(): MachineModel {
       caps.push({ geometry: capsule(0.15, 0.22, 6, 16), color: '#f08ab8', color2: '#c65a8c', glow: 0.4, position: [Math.cos(a) * 0.62, 0.34 + k * 0.34, Math.sin(a) * 0.62], rotation: [0, 0, Math.PI / 2 + k * 0.4] });
     }
   }
-  return { body: mergeParts([...colonyPad('#e890b0', '#c06890'), ...caps]), sac: null };
+  return { body: mergeBody([...colonyPad('#e890b0', '#c06890'), ...caps]), sac: null };
 }
 
 /** Tissue seep: a wet cleft in the floor that wells clean water. */
@@ -399,7 +402,7 @@ function waterSeep(): MachineModel {
     lips.push({ geometry: sphere(0.2, 20, 16), color: '#d98a80', position: [Math.cos(a) * 0.6, 0.12, Math.sin(a) * 0.6], scale: [1.4, 0.6, 0.8], rotation: [0, -a, 0] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.18], [0.45, 0.22], [0.25, 0.06], [0, 0.04]], 44), color: '#c9776e', color2: '#a65a5c' }, ...lips]),
+    body: mergeBody([{ geometry: lathe([[0.85, 0], [0.8, 0.18], [0.45, 0.22], [0.25, 0.06], [0, 0.04]], 44), color: '#c9776e', color2: '#a65a5c' }, ...lips]),
     sac: mergeParts([{ geometry: sphere(0.4, 32, 20, 0, Math.PI * 2, 0, Math.PI / 2), color: '#7fe8ff', glow: 0.6, position: [0, 0.05, 0], scale: [1, 0.5, 1] }]),
   };
 }
@@ -417,7 +420,7 @@ function fermenter(): MachineModel {
   const caramel = '#e8a070';
   const caramel2 = '#d88472';
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.5),
       { geometry: wobble(lathe([[1.45, 0], [1.42, 0.3], [1.3, 0.45], [0, 0.45]], 56), 0.04, 2.5), color: '#d86a7e', color2: '#b04a66', position: [0, 0.05, 0] },
       ...filigreeCage(7, archProf, 0.1, 0.04, caramel, { rows: [1, 4], weave: 0.22, color2: caramel2 }),
@@ -448,7 +451,7 @@ function enzymeGland(): MachineModel {
     crystals.push({ geometry: new OctahedronGeometry(0.16, 0), color: '#c49aff', color2: '#9a6aff', glow: 0.95, position: [Math.cos(a) * r, 1.15 + h * 0.4, Math.sin(a) * r], scale: [1, h / 0.16 * 0.5, 1], rotation: [Math.sin(a) * tilt, a, -Math.cos(a) * tilt] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.25, '#e07a86'),
       { geometry: wobble(lathe([[1.15, 0], [1.12, 0.3], [0.95, 0.75], [0.6, 1.05], [0, 1.1]], 48), 0.05, 3), color: '#f08e92', color2: '#c8607a', glow: 0.1 },
       ...pods,
@@ -469,7 +472,7 @@ function gasVent(): MachineModel {
     flutes.push(strut([[c * 0.62, 0.3, s2 * 0.62], [c * 0.32, 1.0, s2 * 0.32], [c * 0.3, 1.7, s2 * 0.3], [c * 0.66, 2.35, s2 * 0.66], [c * 0.78, 2.5, s2 * 0.78]], 0.09, 0.05, '#f4e8f0', 0.2, 19));
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: wobble(lathe([[0.95, 0], [0.9, 0.2], [0.62, 0.35], [0.5, 0.6]], 44), 0.04, 3), color: '#d87a8c', color2: '#b05a72' },
       ...flutes,
       { geometry: torus(0.76, 0.07, 12, 56), color: '#c9f5ea', glow: 0.8, position: [0, 2.48, 0], rotation: [Math.PI / 2, 0, 0] },
@@ -485,7 +488,7 @@ function gasVent(): MachineModel {
 /** Routing valve: a pinching muscular sphincter (its aperture is a live per-instance ring). */
 function routingValve(): MachineModel {
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(0.7),
       { geometry: capsule(0.22, 0.9, 8, 24), color: '#d98a8a', color2: '#b0606a', position: [0, 0.45, 0], rotation: [Math.PI / 2, 0, 0] },
       { geometry: wobble(torus(0.38, 0.17, 20, 48), 0.03, 6), color: '#c0606e', color2: '#983e52', glow: 0.2, position: [0, 0.5, 0] },
@@ -503,7 +506,7 @@ function scfaSocket(): MachineModel {
     bristles.push({ geometry: capsule(0.06, 0.4, 4, 12), color: '#7dffc8', glow: 0.6, position: [Math.cos(a) * 0.6, 0.4, Math.sin(a) * 0.6], rotation: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 44), color: '#e8909c', color2: '#ffb4a0', glow: 0.25 }, ...bristles]),
+    body: mergeBody([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.32], [0.25, 0.12], [0.0, 0.08]], 44), color: '#e8909c', color2: '#ffb4a0', glow: 0.25 }, ...bristles]),
     sac: null,
   };
 }
@@ -534,7 +537,7 @@ function mucusGland(): MachineModel {
     lobes.push({ geometry: new CircleGeometry(0.06, 16), color: '#6a3a50', position: [Math.cos(a) * 0.99, 0.38, Math.sin(a) * 0.99], rotation: [0, -a + Math.PI / 2, 0] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.25, '#e8a0b8'),
       { geometry: wobble(lathe([[1.1, 0], [1.08, 0.3], [0.98, 0.55], [0.7, 0.75], [0, 0.8]], 48), 0.07, 4), color: '#f6e2ea', color2: '#e2c4d4', glow: FRAME },
       ...lobes,
@@ -576,7 +579,7 @@ function defensiveColony(): MachineModel {
     emblem.push({ geometry: sphere(0.085, 16, 12), color: '#8dffb0', glow: 1, position: [Math.cos(a) * 0.15, 1.62 + Math.sin(a) * 0.15, -0.28], scale: [1, 1, 0.6] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       ...colonyPad('#a8c070', '#7a9a50'),
       ...buds,
       // A low shield-like dome at the root (protective, not offensive).
@@ -603,7 +606,7 @@ function immuneBeacon(): MachineModel {
     dendrites.push({ geometry: capsule(0.04, 0.5, 4, 10), color: '#f0e0ff', glow: 0.6, position: [Math.cos(a) * 0.22, 3.55, Math.sin(a) * 0.22], rotation: [Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.0, '#d87a9a'),
       { geometry: wobble(lathe([[0.55, 0], [0.42, 0.25], [0.2, 0.55], [0.14, 0.75]], 32), 0.03, 3), color: '#e8a8c8', color2: '#c07aa8', glow: 0.2 },
       // M11: pale pearl-glass filigree cage pinched between the lobes, on many splayed roots.
@@ -624,7 +627,7 @@ function reliefOutlet(): MachineModel {
     gills.push({ geometry: torus(0.5, 0.06, 8, 20, Math.PI * 0.7), color: '#a08070', color2: '#806050', glow: 0.2, position: [Math.cos(a) * 0.55, 0.45, Math.sin(a) * 0.55], rotation: [Math.PI / 2, 0, a] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       { geometry: wobble(lathe([[0.9, 0], [0.86, 0.3], [0.66, 0.6], [0.42, 0.66], [0.3, 0.2], [0.0, 0.05]], 48), 0.04, 3), color: '#dc9488', color2: '#b8706a', glow: 0.2 },
       ...gills,
       { geometry: torus(0.44, 0.07, 12, 44), color: '#ffb07a', glow: 0.8, position: [0, 0.66, 0], rotation: [Math.PI / 2, 0, 0] },
@@ -643,7 +646,7 @@ function mucusSocket(): MachineModel {
     nubs.push({ geometry: sphere(0.1, 16, 12), color: '#f2ecff', glow: 0.7, position: [Math.cos(a) * 0.68, 0.26, Math.sin(a) * 0.68] });
   }
   return {
-    body: mergeParts([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.3], [0.25, 0.1], [0.0, 0.06]], 44), color: '#ec92ac', color2: '#ffbcc8', glow: 0.25 }, ...nubs]),
+    body: mergeBody([{ geometry: lathe([[0.85, 0], [0.8, 0.2], [0.55, 0.3], [0.25, 0.1], [0.0, 0.06]], 44), color: '#ec92ac', color2: '#ffbcc8', glow: 0.25 }, ...nubs]),
     sac: mergeParts([{ geometry: sphere(0.45, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), color: '#f6f2ff', glow: 0.5, position: [0, 0.06, 0], scale: [1, 0.4, 1] }]),
   };
 }
@@ -657,7 +660,7 @@ function reserveVault(): MachineModel {
   }
   const marks: Part[] = [0.25, 0.5, 0.75].map((f): Part => ({ geometry: torus(1.32, 0.035, 8, 64), color: '#fff0e4', glow: 0.55, position: [0, 0.35 + 1.9 * f, 0], rotation: [Math.PI / 2, 0, 0] }));
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.55),
       ...lobes,
       { geometry: lathe([[1.1, 0], [1.2, 0.2], [0.9, 0.45], [0.6, 0.5]], 48), color: '#f0908e', color2: '#cc6478' },
@@ -682,7 +685,7 @@ function nutrientMixer(): MachineModel {
     lobes.push({ geometry: wobble(sphere(0.62, 32, 24), 0.04, 3, i), color: '#f5b0b0', color2: tints[i]!, glow: 0.3, position: [Math.cos(a) * 0.85, 0.85, Math.sin(a) * 0.85], scale: [0.85, 1.25, 0.85], rotation: [0, -a, 0.35] });
   }
   return {
-    body: mergeParts([
+    body: mergeBody([
       rootPad(1.5),
       ...lobes,
       { geometry: wobble(lathe([[0.55, 0], [0.6, 0.5], [0.45, 1.4], [0.25, 1.9], [0.32, 2.05]], 36), 0.03, 3), color: '#f4b0aa', color2: '#d07890' },
@@ -701,7 +704,7 @@ function regulator(): MachineModel {
     parts.push({ geometry: capsule(0.04, 0.55, 4, 10), color: '#e0c8ff', glow: 0.5, position: [Math.cos(a) * 0.28, 1.15, Math.sin(a) * 0.28], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
     parts.push({ geometry: sphere(0.09, 16, 12), color: '#f4e8ff', glow: 0.9, position: [Math.cos(a) * 0.55, 1.38, Math.sin(a) * 0.55] });
   }
-  return { body: mergeParts(parts), sac: mergeParts([{ geometry: sphere(0.3, 28, 20), color: '#efe0ff', glow: 0.5, position: [0, 1.15, 0] }]) };
+  return { body: mergeBody(parts), sac: mergeParts([{ geometry: sphere(0.3, 28, 20), color: '#efe0ff', glow: 0.5, position: [0, 1.15, 0] }]) };
 }
 
 /** Adaptive regulator: a larger branching synapse crown; the forecast indicator is live (MachineViews). */
@@ -714,7 +717,7 @@ function adaptiveRegulator(): MachineModel {
     for (const k of [-0.35, 0.35]) parts.push({ geometry: capsule(0.03, 0.35, 4, 8), color: '#f0e4ff', glow: 0.6, position: [Math.cos(a + k * 0.4) * 0.78, 2.25, Math.sin(a + k * 0.4) * 0.78], rotation: [Math.sin(a + k) * 1.2, 0, -Math.cos(a + k) * 1.2] });
     parts.push({ geometry: sphere(0.08, 16, 12), color: '#ffffff', glow: 1, position: [Math.cos(a) * 0.86, 2.4, Math.sin(a) * 0.86] });
   }
-  return { body: mergeParts(parts), sac: mergeParts([{ geometry: sphere(0.42, 32, 20), color: '#efe0ff', glow: 0.5, position: [0, 1.75, 0], scale: [1, 0.8, 1] }]) };
+  return { body: mergeBody(parts), sac: mergeParts([{ geometry: sphere(0.42, 32, 20), color: '#efe0ff', glow: 0.5, position: [0, 1.75, 0], scale: [1, 0.8, 1] }]) };
 }
 
 /** Aperture ring for valves and vents: scaled per instance by actual openness (spec §12.2). */

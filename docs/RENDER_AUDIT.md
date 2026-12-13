@@ -280,3 +280,14 @@ Medium 1600×900 @1.25 on 2×, High 2560×1440 @2 on 2×), scene/bloom targets f
 after 1000×600), High scene target 4 samples; detected tier in this container = low (SwiftShader). Unit tests:
 GPU strings, persistence rules, DPR policy. Cost: High on 2× displays renders 1.31× the pixels it did (2.0² vs 1.75²)
 — High only; Iris-Xe laptops at DPR 1 are unaffected.
+
+**Fix 9 — ambient occlusion and contact (F12).** Root cause: no occlusion term anywhere, so parts that meet
+(lobes on a body, roots in the floor, moss bumps) read as separate primitives floating on each other. Fix (cheap,
+all tiers, no shadow maps): `mergeParts(parts, { ao })` bakes a sphere-occluder AO (each part's bounding sphere
+occludes the other parts' vertices, normal-weighted solid angle; overlaps count as half-covered; max −60 %) plus a
+ground-contact term near y = 0 into the vertex colours. Used by every machine body (`mergeBody`), every ground
+scatter layer and the basin chamber frame (no ground term there); the machine contact discs (M7) remain. Evidence:
+`fix9-ao-basin.jpg`, `fix9-ao-fermenter.jpg` (darker joints and floor contact, open tops unchanged); unit test
+"darkens vertices near the floor and between parts". Cost: 0 at runtime (colours only); boot +≈ 0.1–0.2 s CPU per
+machine tier build (Node: all models Low 151 → 224 ms, High 243 → 435 ms). SSAO/GTAO was not added: on the Iris
+Xe the frame is GPU-bound and a depth-normal pass plus a full-res AO pass would cost more than the whole bloom chain.

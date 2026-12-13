@@ -65,8 +65,18 @@ export function preparePart(part: Part): BufferGeometry {
   return g;
 }
 
-export function mergeParts(parts: Part[]): BufferGeometry {
+export interface MergeOptions {
+  /**
+   * M13 baked ambient occlusion (RENDER_AUDIT F12), multiplied into the vertex colours: each part is
+   * a sphere occluder for the vertices of the other parts (solid-angle approximation weighted by the
+   * normal), plus a ground-contact term near y = 0 for models standing on the floor. Zero runtime cost.
+   */
+  ao?: { strength?: number; ground?: boolean };
+}
+
+export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeometry {
   const prepared = parts.map(preparePart);
+  if (opts.ao) bakeAo(prepared, opts.ao.strength ?? 0.5, opts.ao.ground ?? true);
   const merged = mergeGeometries(prepared, false);
   for (const g of prepared) g.dispose();
   if (!merged) throw new Error('mergeParts failed');
@@ -316,4 +326,49 @@ export function latheOf(points: Vector2[], segments = 32): LatheGeometry {
 }
 export function tube(curve: Curve<Vector3>, tubular = 32, radius = 0.1, radial = 8, closed = false): TubeGeometry {
   return new TubeGeometry(curve, seg(tubular, 3, curve.getLength()), radius, seg(radial, 4, TAU * radius), closed);
+}
+
+/** Sphere-occluder AO baked into each prepared part's colours (see MergeOptions.ao). */
+function bakeAo(parts: BufferGeometry[], strength: number, ground: boolean): void {
+  const spheres = parts.map((g) => {
+    g.computeBoundingSphere();
+    return g.boundingSphere!;
+  });
+  let floorH = 0;
+  for (const s of spheres) floorH = Math.max(floorH, s.radius);
+  floorH = Math.min(0.6, Math.max(0.15, floorH * 0.25));
+  for (let p = 0; p < parts.length; p++) {
+    const g = parts[p]!;
+    const pos = g.getAttribute('position');
+    const nor = g.getAttribute('normal');
+    const col = g.getAttribute('color');
+    if (!nor || !col) continue;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const nx = nor.getX(i), ny = nor.getY(i), nz = nor.getZ(i);
+      let occ = 0;
+      for (let j = 0; j < spheres.length; j++) {
+        if (j === p) continue;
+        const s = spheres[j]!;
+        const dx = s.center.x - x, dy = s.center.y - y, dz = s.center.z - z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const r2 = s.radius * s.radius;
+        // Inside another part's bound (an overlap/joint) counts as half-covered, not fully dark.
+        if (d2 < r2 * 0.25) {
+          occ += 0.25;
+          continue;
+        }
+        const d = Math.sqrt(d2);
+        const facing = Math.max(0, (dx * nx + dy * ny + dz * nz) / d);
+        occ += facing * Math.min(1, r2 / d2) * 0.6;
+      }
+      let ao = 1 - Math.min(0.6, occ * strength);
+      if (ground) {
+        // Contact darkening near the floor, strongest on downward/sideways faces.
+        const k = Math.min(1, Math.max(0, y / floorH));
+        ao *= 1 - (1 - k * k) * (0.38 - 0.18 * Math.max(0, ny));
+      }
+      col.setXYZ(i, col.getX(i) * ao, col.getY(i) * ao, col.getZ(i) * ao);
+    }
+  }
 }

@@ -165,3 +165,30 @@ describe('M13 first-launch tier and DPR policy', async () => {
     expect(effectivePixelRatio(P.high, 1, 1920, 1080)).toBe(1);
   });
 });
+
+describe('M13 baked AO', async () => {
+  const { mergeParts, sphere: sph } = await import('../render/GeometryKit');
+  it('darkens vertices near the floor and between parts, leaves open tops lit', () => {
+    const parts = () => [
+      { geometry: sph(0.5, 24, 16), color: '#ffffff', position: [0, 0.5, 0] as [number, number, number] },
+      { geometry: sph(0.3, 16, 12), color: '#ffffff', position: [0.75, 0.3, 0] as [number, number, number] },
+    ];
+    const plain = mergeParts(parts());
+    const ao = mergeParts(parts(), { ao: {} });
+    const pos = ao.getAttribute('position');
+    const c0 = plain.getAttribute('color');
+    const c1 = ao.getAttribute('color');
+    let bottom = 1, top = 0, between = 1;
+    for (let i = 0; i < pos.count; i++) {
+      const k = c1.getX(i) / c0.getX(i);
+      expect(k).toBeGreaterThan(0.3);
+      expect(k).toBeLessThanOrEqual(1);
+      if (pos.getY(i) < 0.05) bottom = Math.min(bottom, k);
+      if (pos.getY(i) > 0.98) top = Math.max(top, k);
+      if (Math.abs(pos.getX(i) - 0.5) < 0.04 && pos.getY(i) > 0.3 && pos.getY(i) < 0.6) between = Math.min(between, k);
+    }
+    expect(bottom).toBeLessThan(0.8);
+    expect(between).toBeLessThan(0.9);
+    expect(top).toBeGreaterThan(0.95);
+  });
+});
