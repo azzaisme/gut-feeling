@@ -21,6 +21,18 @@ if (uWPStrength > 0.001) {
 }`;
 const WORLD_PULSE_UNIFORMS = 'uniform vec4 uWPOrigin;\nuniform float uWPStrength;\nuniform vec3 uWPColor;';
 
+/**
+ * M13 (RENDER_AUDIT F6): hue-preserving emissive limiter. Overlapping emissive terms used to clip
+ * channels to white; this soft-knees the *brightest channel* (linear, before tone mapping) and
+ * scales the whole vector by the same factor, so a hot amber stays amber and keeps its pattern.
+ * Knee 0.9, ceiling 1.7 (Neutral tone mapping then compresses the top smoothly).
+ */
+const KEEP_HUE_GLSL = `
+{
+  float gfM = max(totalEmissiveRadiance.r, max(totalEmissiveRadiance.g, totalEmissiveRadiance.b));
+  if (gfM > 0.9) totalEmissiveRadiance *= (0.9 + 0.8 * (1.0 - exp(-(gfM - 0.9) / 0.8))) / gfM;
+}`;
+
 function bindWorldPulse(shader: WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uWPOrigin = WORLD_PULSE.origin;
   shader.uniforms.uWPStrength = WORLD_PULSE.strength;
@@ -168,7 +180,8 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
           #endif
           totalEmissiveRadiance += vec3(0.85, 1.0, 1.0) * streamK * smoothstep(0.93, 0.99, rip * rip2) * 0.5;
         }
-        ${WORLD_PULSE_GLSL}`,
+        ${WORLD_PULSE_GLSL}
+        ${KEEP_HUE_GLSL}`,
       )
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, floorK * (0.4 + 0.6 * healHere) * (1.0 - vesselK));');
   };
@@ -301,11 +314,13 @@ vec3 liqDeep = pow(liqCol, vec3(1.7));
 vec3 liqHot = min(liqCol * vec3(1.1, 1.08, 0.6) + vec3(0.05, 0.03, 0.0), vec3(1.0));
 vec3 liqGlow = mix(liqDeep, liqHot, core * core * 0.85);
 totalEmissiveRadiance += liqGlow * liq * (0.4 + 0.42 * actF) * pulse * liveS * (0.6 + 0.4 * core) * depthGlow;
-totalEmissiveRadiance += (liqCol + 0.45) * meniscus * 1.7 * liveS + mix(vec3(1.0, 0.97, 0.9), liqHot, 0.45) * bub * 1.1 * liveS;
-totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.5) * rimM * rimM * rimM * mix(0.62, 0.9, liq);
+// M13: meniscus and bubbles glow in the liquid's own hue (no white added to every channel).
+totalEmissiveRadiance += liqHot * meniscus * 1.25 * liveS + mix(vec3(1.0, 0.97, 0.9), liqHot, 0.7) * bub * 0.9 * liveS;
+totalEmissiveRadiance += mix(shell, vec3(1.0, 0.93, 0.86), 0.25) * rimM * rimM * rimM * mix(0.45, 0.7, liq);
 // Strong glass highlights: a sharp glint and a tall window streak.
 float streak = smoothstep(0.92, 0.985, dot(normal, normalize(vec3(-0.62, 0.28, 0.73)))) + 0.5 * smoothstep(0.95, 0.995, dot(normal, normalize(vec3(0.55, 0.55, 0.63))));
-totalEmissiveRadiance += vec3(1.0) * (glint * 1.2 + streak * 0.5);
+// M13: highlights tinted by what lies behind the glass (liquid or shell), not pure white.
+totalEmissiveRadiance += mix(vec3(1.0, 0.97, 0.93), liqHot, 0.3 * liq) * (glint * 0.7 + streak * 0.32);
 diffuseColor.a = clamp(diffuseColor.a + streak * 0.35, 0.0, 0.97);
 #endif
 // M11 organic frames (lattice, filigree cages, root legs): parts with aGlow >= 2 are drawn as
@@ -328,7 +343,7 @@ if (frameK > 0.5) {
   totalEmissiveRadiance += fc * vec3(1.0, 0.82, 0.6) * (0.05 + 0.1 * actF) * pulse * liveF;
   // Glassy wet highlights: a sharp glint and a soft sheen band.
   float sheen = pow(max(dot(normal, normalize(vec3(0.25, 0.85, 0.45))), 0.0), 9.0);
-  totalEmissiveRadiance += vec3(1.0, 0.97, 0.92) * (glint * 1.4 + sheen * 0.22);
+  totalEmissiveRadiance += honey * (glint * 0.65 + sheen * 0.16);
 }
 #endif
 vec3 glowCol = diffuseColor.rgb * glowV * (0.55 + 1.2 * actF) * pulse;
@@ -337,7 +352,7 @@ if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
 #ifndef GF_SAC
 // Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
-totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + vec3(1.0, 0.95, 0.9) * glint * (modeF > 1.5 ? 0.1 : 0.35)) * (1.0 - frameK);
+totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK);
 #endif
 #ifdef GF_FACE
 // ---- M12 jelly microbes: soft translucent body (light wraps round the edge, a lighter jelly core
@@ -347,8 +362,8 @@ totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 :
   float jRim = rimM * rimM;
   vec3 jelly = min(diffuseColor.rgb * 1.25 + 0.08, vec3(1.0));
   totalEmissiveRadiance += jelly * (0.1 + 0.55 * jRim) * (modeF > 1.5 ? 0.45 : 1.0);
-  totalEmissiveRadiance += vec3(1.0, 0.95, 0.98) * pow(rimM, 4.0) * 0.35;
-  totalEmissiveRadiance += vec3(1.0) * glint * 0.6;
+  totalEmissiveRadiance += mix(jelly, vec3(1.0, 0.95, 0.98), 0.5) * pow(rimM, 4.0) * 0.25;
+  totalEmissiveRadiance += mix(jelly, vec3(1.0), 0.6) * glint * 0.32;
 }
 if (vFace.z < 16.0 && facing > 0.25) {
   vec2 fp = vFace.xy;
@@ -371,7 +386,8 @@ if (vFace.z < 16.0 && facing > 0.25) {
   totalEmissiveRadiance += vec3(1.0) * shine * fade * 1.1;
 }
 #endif
-${WORLD_PULSE_GLSL}`;
+${WORLD_PULSE_GLSL}
+${KEEP_HUE_GLSL}`;
 
 type MachineVariant = 'body' | 'sac' | 'face';
 
@@ -460,7 +476,8 @@ export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }):
         totalEmissiveRadiance += diffuseColor.rgb * (0.07 + 0.44 * vRim * vRim + 0.04 * vSeg.x * vRim) * liveV;
         totalEmissiveRadiance += vec3(1.0, 0.86, 0.8) * pow(vRim, 3.0) * 0.22 * liveV;
         totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(1.0, 0.86, 0.74), 0.18) * vTip * (0.3 + 0.1 * sin(vWorld.x * 2.1 + vWorld.z * 1.7)) * liveV;
-        ${WORLD_PULSE_GLSL}`,
+        ${WORLD_PULSE_GLSL}
+        ${KEEP_HUE_GLSL}`,
       );
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uDroop;\nvarying vec3 vWorld;\nvarying float vTipK;\nvarying vec2 vSeg;\nvarying vec3 vUpV;')

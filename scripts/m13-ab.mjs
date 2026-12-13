@@ -43,6 +43,16 @@ const frames = async (n) => {
   const f0 = await page.evaluate(() => window.__gf.frames());
   await page.waitForFunction(([f, k]) => window.__gf.frames() >= f + k, [f0, n], { timeout: 180000 });
 };
+const dyn = await page.evaluate(() => {
+  const g = window.__gf.game();
+  const near = (id) => window.__gf.test.machinesNear(0, 0, 400).find((x) => x.id === id);
+  const f = g.structures.find((s) => s.defId === 'fermenter' && s.mature);
+  const c = g.structures.find((m) => /Colony$/.test(m.defId) && m.region === 'villus' && m.mature);
+  const fa = f ? near(f.id) : null;
+  const ca = c ? near(c.id) : null;
+  return { fermenter: fa ? [[fa.x + 3.2, fa.z + 4.2], [fa.x, 1.4, fa.z]] : null, microbes: ca ? [[ca.x + 1.6, ca.z + 2.4], [ca.x, 0.35, ca.z]] : null };
+});
+Object.assign(VIEWS, Object.fromEntries(Object.entries(dyn).filter(([, v]) => v)));
 for (const v of views) {
   await page.evaluate(([p, l]) => {
     window.__gf.test.teleport(p[0], 0, p[1], 0);

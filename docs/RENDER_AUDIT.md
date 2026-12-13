@@ -227,3 +227,13 @@ or colour conversion twice (post shaders are raw `ShaderMaterial`s writing displ
 frames, M12 worktree build vs this build, High): `fix4-tonemap-bloom-basin.jpg`, `fix4-tonemap-bloom-distal.jpg`;
 basin hero saturation 0.49 → **0.56**, distal hero 0.50 → **0.53**, mean luma −0.04 (less milky lift). Cost: 0
 draws, 0 triangles, programs 38 (tone mapping is part of every program key; all compiled at boot as before).
+
+**Fix 5 — emissive colour (F6).** Root cause: pure-white emissive terms (glints ×0.35–1.4, window streak, white
+fresnel rims, `(liqCol + 0.45)` meniscus, white bubbles) added on top of each other with no limit, clipping channels
+to white and erasing hue and pattern. Fix (shared programs, no new variants): highlight terms take the hue of what
+they sit on (liquid, honey frame, jelly, body colour) and are 45–55 % weaker; the meniscus/bubbles glow in the
+liquid's own colour; a hue-preserving soft limiter (`KEEP_HUE_GLSL`: knee 0.9 → ceiling 1.7 on the brightest
+channel, whole vector scaled) runs last in the machine/glass/microbe, tissue and villus emissive. Evidence (settled
+A/B, fix-4 worktree build vs this build, High): `fix5-emissive-fermenter.jpg` (amber meniscus instead of a white
+band, frame highlights honey instead of white plastic), `fix5-emissive-microbes.jpg`; fermenter view saturation 0.61
+→ **0.65**, clipped share 4.6 % → **3.8 %**. Cost: a few ALU per fragment in existing programs; 0 draws/tris/programs.
