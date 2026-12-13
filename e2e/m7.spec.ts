@@ -202,7 +202,9 @@ test('settings: keybind remap with conflict (cancel, swap, reserved), UI scale, 
   await page.getByRole('button', { name: 'Reset to defaults' }).click();
   const d = await settings(page);
   expect(d.bindings.catalogue![0]).toBe('KeyB');
-  expect(d).toMatchObject({ uiScale: 1, quality: 'medium', reducedMotion: false });
+  // M13: the default tier is the GPU-detected one (SwiftShader → low in CI/containers).
+  const detected = await page.evaluate(() => (window.__gf as unknown as { detectedTier(): string }).detectedTier());
+  expect(d).toMatchObject({ uiScale: 1, quality: detected, reducedMotion: false });
   expect(errors).toEqual([]);
 });
 

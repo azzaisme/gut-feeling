@@ -121,8 +121,29 @@ export class SettingsStore {
   /** Last persistence error, surfaced in the settings screen instead of pretending success. */
   lastError: string | null = null;
 
-  constructor(private readonly storage: KeyValueStore | null, private readonly defaults: Settings) {
+  /** True when nothing was stored yet (first launch, or storage unavailable). */
+  readonly firstLaunch: boolean;
+
+  constructor(private readonly storage: KeyValueStore | null, private defaults: Settings) {
+    this.firstLaunch = this.stored() === null;
     this.value = this.load();
+  }
+
+  /**
+   * M13: a hardware-detected default quality tier. It becomes the default (also for "Reset to
+   * defaults"); on first launch it is applied and persisted; a stored choice is never overridden.
+   */
+  setDetectedQuality(q: QualityLevel): void {
+    this.defaults = { ...this.defaults, quality: q };
+    if (this.firstLaunch && this.value.quality !== q) this.update({ quality: q });
+  }
+
+  private stored(): string | null {
+    try {
+      return this.storage?.getItem(SETTINGS_KEY) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   get(): Readonly<Settings> {

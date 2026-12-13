@@ -129,3 +129,39 @@ describe('M13 material families (PBR ranges)', async () => {
     expect(organic).toBeGreaterThan(100);
   });
 });
+
+describe('M13 first-launch tier and DPR policy', async () => {
+  const { tierForGpu, QUALITY_PRESETS: P, effectivePixelRatio } = await import('../render/QualityPresets');
+  const { SettingsStore, defaultSettings, SETTINGS_KEY } = await import('../app/Settings');
+  it('picks Low for software, Medium for integrated, High for discrete GPUs', () => {
+    expect(tierForGpu('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)')).toBe('low');
+    expect(tierForGpu('llvmpipe (LLVM 15.0.7, 256 bits)')).toBe('low');
+    expect(tierForGpu('ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x000046A6) Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('medium');
+    expect(tierForGpu('ANGLE (Intel, Intel(R) UHD Graphics 620 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('medium');
+    expect(tierForGpu('ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('medium');
+    expect(tierForGpu('Apple M2')).toBe('medium');
+    expect(tierForGpu('ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('high');
+    expect(tierForGpu('ANGLE (AMD, AMD Radeon RX 6700 XT Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('high');
+    expect(tierForGpu('unknown')).toBe('medium');
+    expect(tierForGpu(null)).toBe('medium');
+  });
+  it('applies and persists the detected tier only on first launch; a stored choice wins', () => {
+    const mem = new Map<string, string>();
+    const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
+    const a = new SettingsStore(kv, defaultSettings(false));
+    a.setDetectedQuality('high');
+    expect(a.get().quality).toBe('high');
+    expect(JSON.parse(mem.get(SETTINGS_KEY)!).quality).toBe('high');
+    a.update({ quality: 'low' });
+    const b = new SettingsStore(kv, defaultSettings(false));
+    b.setDetectedQuality('high');
+    expect(b.get().quality).toBe('low');
+    b.reset();
+    expect(b.get().quality).toBe('high');
+  });
+  it('High renders at native DPR up to 2 (no upscale blur on a 2× display); Low stays at 1', () => {
+    expect(effectivePixelRatio(P.high, 2, 1440, 900)).toBe(2);
+    expect(effectivePixelRatio(P.low, 2, 1440, 900)).toBe(1);
+    expect(effectivePixelRatio(P.high, 1, 1920, 1080)).toBe(1);
+  });
+});

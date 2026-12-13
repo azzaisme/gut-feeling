@@ -27,6 +27,12 @@ export class GameRenderer {
   private cssWidth = 1;
   private cssHeight = 1;
   private readonly onResize = () => this.resize();
+  /** M13: a devicePixelRatio change without a window resize (monitor move, zoom) also resizes. */
+  private dprQuery: MediaQueryList | null = null;
+  private readonly onDpr = () => {
+    this.resize();
+    this.watchDpr();
+  };
   private readonly onLost: (e: Event) => void;
   private readonly onRestored: () => void;
 
@@ -77,7 +83,14 @@ export class GameRenderer {
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     window.addEventListener('resize', this.onResize);
+    this.watchDpr();
     this.resize();
+  }
+
+  private watchDpr(): void {
+    this.dprQuery?.removeEventListener('change', this.onDpr);
+    this.dprQuery = typeof window.matchMedia === 'function' ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`) : null;
+    this.dprQuery?.addEventListener('change', this.onDpr);
   }
 
   get canvas(): HTMLCanvasElement {
@@ -152,6 +165,7 @@ export class GameRenderer {
 
   dispose(): void {
     window.removeEventListener('resize', this.onResize);
+    this.dprQuery?.removeEventListener('change', this.onDpr);
     this.canvas.removeEventListener('webglcontextlost', this.onLost);
     this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.renderer.setAnimationLoop(null);

@@ -18,7 +18,7 @@ import { regionAtPoint } from '../data/world';
 import { activeModifiers } from '../sim/EventModifiers';
 import { throttledLinks } from '../sim/Network';
 import { RESOURCES } from '../data/resources';
-import { isQualityLevel, type QualityLevel } from '../render/QualityPresets';
+import { isQualityLevel, tierForGpu, type QualityLevel } from '../render/QualityPresets';
 import { ToolViews } from '../render/ToolViews';
 import { ToolViewModel } from '../render/ToolViewModel';
 import { createNewGame } from '../sim/Entities';
@@ -462,6 +462,10 @@ export class GameApp {
         onScaleChange: (_c, line) => console.info(line),
       });
       this.renderer = renderer;
+      // M13: first-launch tier from the GPU (software → Low, integrated → Medium, discrete → High);
+      // a stored choice always wins, and Settings can override it (persisted).
+      this.detectedTier = tierForGpu(gpuRendererString(renderer.renderer.getContext()));
+      this.settings.setDetectedQuality(this.detectedTier);
       const s = this.settings.get();
       renderer.setQuality(this.qualityLevel(s), s.resolutionScale, this.adaptiveEnabled(s));
       renderer.camera.fov = s.fov;
@@ -1751,6 +1755,8 @@ export class GameApp {
   }
 
   private gpuQueried = false;
+  /** M13: tier picked from the GPU renderer string at boot. */
+  private detectedTier: QualityLevel = 'medium';
   private environment: { texture: Texture; dispose(): void } | null = null;
 
   perfSnapshot(): PerfSnapshot {
@@ -1926,6 +1932,8 @@ export class GameApp {
         if (o.fxaa !== undefined) r.post.fxaaOverride = o.fxaa;
         return r.post.describe();
       },
+      /** M13: the GPU-detected default tier (first-launch pick). */
+      detectedTier: () => this.detectedTier,
       renderAudit: () => (this.renderer && this.world ? renderAuditOf(this.renderer, this.world.scene) : null),
       /** Clears the rolling frame stats so a measurement window starts clean. */
       resetFrameStats: () => {

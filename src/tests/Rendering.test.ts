@@ -14,13 +14,13 @@ const feed = (a: AdaptiveResolution, frameMs: number, seconds: number, cpuMs = 2
 };
 
 describe('Quality presets', () => {
-  it('caps devicePixelRatio at 1.0 / 1.25 / 1.75', () => {
+  it('caps devicePixelRatio at 1.0 / 1.25 / 2 (M13: High native up to 2×)', () => {
     expect(QUALITY_PRESETS.low.dprCap).toBe(1);
     expect(QUALITY_PRESETS.medium.dprCap).toBe(1.25);
-    expect(QUALITY_PRESETS.high.dprCap).toBe(1.75);
+    expect(QUALITY_PRESETS.high.dprCap).toBe(2);
     expect(effectivePixelRatio(QUALITY_PRESETS.low, 2, 1280, 720)).toBe(1);
     expect(effectivePixelRatio(QUALITY_PRESETS.medium, 2, 1280, 720)).toBe(1.25);
-    expect(effectivePixelRatio(QUALITY_PRESETS.high, 3, 1280, 720)).toBe(1.75);
+    expect(effectivePixelRatio(QUALITY_PRESETS.high, 3, 1280, 720)).toBe(2);
     expect(effectivePixelRatio(QUALITY_PRESETS.high, 1, 1280, 720)).toBe(1);
   });
 

@@ -22,7 +22,7 @@ export const QUALITY_PRESETS: Readonly<Record<QualityLevel, QualityPreset>> = {
   // M7: bloom was High-only (it doubled software-rendered frame time on Medium, §11). M11 (owner:
   // art fidelity first): Medium gets a cheap eighth-resolution bloom (PostFX.configure); Low none.
   medium: { level: 'medium', label: 'Medium', dprCap: 1.25, maxDevicePixels: 2560 * 1440, shadows: false, shadowMapSize: 0, detail: 0.7, bloom: true },
-  high: { level: 'high', label: 'High', dprCap: 1.75, maxDevicePixels: 3840 * 2160, shadows: false, shadowMapSize: 0, detail: 1.0, bloom: true },
+  high: { level: 'high', label: 'High', dprCap: 2, maxDevicePixels: 3840 * 2160, shadows: false, shadowMapSize: 0, detail: 1.0, bloom: true },
 };
 
 export function isQualityLevel(v: unknown): v is QualityLevel {
@@ -51,4 +51,20 @@ export function effectivePixelRatio(
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : hi));
+}
+
+/**
+ * M13 first-launch tier from the WebGL renderer string (UNMASKED_RENDERER_WEBGL, e.g. "ANGLE (Intel,
+ * Intel(R) Iris(R) Xe Graphics …)"): software rasterisers → Low, integrated GPUs → Medium, discrete
+ * GPUs → High, unknown → Medium. Only a default: the player's choice in Settings wins and persists.
+ */
+export function tierForGpu(rendererString: string | null | undefined): QualityLevel {
+  const r = (rendererString ?? '').toLowerCase();
+  if (!r || r === 'unknown') return 'medium';
+  if (/swiftshader|llvmpipe|softpipe|software|microsoft basic render|mesa offscreen/.test(r)) return 'low';
+  // Phones/tablets: integrated and power-limited.
+  if (/adreno|mali|powervr|apple a\d|videocore/.test(r)) return 'low';
+  if (/nvidia|geforce|rtx|gtx|quadro|radeon rx|radeon pro|radeon r9|radeon hd [6-9]\d{3}|\brx ?\d{3,4}|arc\(tm\) a\d|intel\(r\) arc a|arc a\d/.test(r)) return 'high';
+  if (/intel|iris|uhd|hd graphics|radeon\(tm\) graphics|radeon graphics|vega \d+ graphics|apple m\d|apple gpu/.test(r)) return 'medium';
+  return 'medium';
 }

@@ -266,3 +266,17 @@ so all tiers share one look. Evidence (settled A/B vs the fix-6 build, distal he
 taps in the composite on edge pixels only (early-out elsewhere), no extra pass; **Low +1 full-screen pass** (scene
 target write + one composite read: at 1080p ≈ 2 × 8 MB of bandwidth per frame) and +1 draw; programs unchanged (the
 composite program existed on every tier and is warmed at boot).
+
+**Fix 8 — resolution / DPR and first-launch tier (F14, F15).** Root causes: High was capped at 1.75 so a 2× display
+was upsampled 1.75 → 2 by the browser (a fine resampling grid over the whole image); a DPR change without a resize
+was not observed; every player started on Medium. Fix: High cap 2 (the 3840×2160 device-pixel budget still
+applies; Medium 1.25 and Low 1.0 unchanged — Low/Medium stay cheap); a `matchMedia('(resolution: …dppx)')` watcher
+re-runs `resize()` on DPR changes; `tierForGpu()` maps the unmasked renderer string to a default (software → Low,
+phone GPUs → Low, integrated Intel/AMD-APU/Apple-M → Medium, discrete NVIDIA/AMD RX/Intel Arc → High, unknown →
+Medium), applied and persisted on first launch only (`SettingsStore.setDetectedQuality`; a stored choice always
+wins; "Reset to defaults" returns to the detected tier). Evidence: `fix8-dpr-high-2x.jpg`;
+`fix8-dpr-check.jsonl` (`scripts/m13-dpr-check.mjs`): drawing buffer = CSS × ratio on every tier (Low 1280×720 @1,
+Medium 1600×900 @1.25 on 2×, High 2560×1440 @2 on 2×), scene/bloom targets follow a resize (High 2000×1200 + 500×300
+after 1000×600), High scene target 4 samples; detected tier in this container = low (SwiftShader). Unit tests:
+GPU strings, persistence rules, DPR policy. Cost: High on 2× displays renders 1.31× the pixels it did (2.0² vs 1.75²)
+— High only; Iris-Xe laptops at DPR 1 are unaffected.
