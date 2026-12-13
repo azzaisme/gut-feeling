@@ -429,7 +429,7 @@ export function buildBasinView(scene: Scene, niche: SharedUniforms, preset: Qual
       cavern.animate(seconds, dt, reducedMotion);
       ferment += (fermentTarget - ferment) * Math.min(1, dt * 0.8);
       _liq.copy(murky).lerp(amber, uniforms.heal.value);
-      dome.set((ch.height - 1.2) * (0.42 + 0.3 * ferment), _liq, 0.35 + ferment * 0.65, false);
+      dome.set((ch.height - 1.2) * (0.5 + 0.22 * ferment), _liq, 0.35 + ferment * 0.65, false);
       frame.set(-100, _liq, 0.3 + ferment * 0.6, uniforms.heal.value < 0.15);
       if (!reducedMotion) {
         motes.rotation.y = seconds * 0.006;

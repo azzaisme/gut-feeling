@@ -85,3 +85,46 @@ describe('Organic frames (M11)', () => {
     }
   });
 });
+
+describe('Item 6: post per tier and the held link tool (M11)', async () => {
+  const { QUALITY_PRESETS: Q } = await import('../render/QualityPresets');
+  const { PostFX } = await import('../render/PostFX');
+  const { ToolViewModel } = await import('../render/ToolViewModel');
+  const { PerspectiveCamera } = await import('three');
+  const { defaultSettings, sanitizeSettings } = await import('../app/Settings');
+  it('Low has no bloom, Medium a cheap bloom without haze, High bloom + depth haze', () => {
+    expect(Q.low.bloom).toBe(false);
+    expect(Q.medium.bloom).toBe(true);
+    const p = new PostFX();
+    p.configure('medium');
+    expect(p.dof).toBe(false);
+    expect(p.tierIntensity).toBeLessThan(1);
+    p.configure('high');
+    expect(p.dof).toBe(true);
+    p.dispose();
+  });
+  it('the held tool is a camera child on the shared programs, hidden off-play and when disabled', () => {
+    const cam = new PerspectiveCamera();
+    const vm = new ToolViewModel(cam, uniforms());
+    expect(cam.children).toContain(vm.group);
+    expect(vm.group.visible).toBe(false);
+    vm.update(0.016, 1, { visible: true, linking: true, moving: true, motion: true });
+    expect(vm.group.visible).toBe(true);
+    vm.setEnabled(false);
+    vm.update(0.016, 1, { visible: true, linking: false, moving: false, motion: false });
+    expect(vm.group.visible).toBe(false);
+    const keys = new Set<string>();
+    vm.group.traverse((o) => {
+      const m = (o as { material?: { customProgramCacheKey?: () => string } }).material;
+      if (m?.customProgramCacheKey) keys.add(m.customProgramCacheKey());
+    });
+    expect([...keys].sort()).toEqual(['machine-body-v4', 'machine-glass-v3']);
+    vm.dispose();
+  });
+  it('the setting defaults on and survives sanitising', () => {
+    const d = defaultSettings();
+    expect(d.toolViewModel).toBe(true);
+    expect(sanitizeSettings({ toolViewModel: false }, d).toolViewModel).toBe(false);
+    expect(sanitizeSettings({ toolViewModel: 'x' }, d).toolViewModel).toBe(true);
+  });
+});

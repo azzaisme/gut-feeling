@@ -59,7 +59,13 @@ produced in this container on 2026-12-13 (SwiftShader software WebGL, no GPU).
    luminous tips (no white wash).
 5. *Link tube near the camera* — membrane tubes fade out within ~0.7–2.6 m of the eye (alpha, stripes included),
    so a tube passing the camera no longer fills the view with a lavender band.
-6. *Not done this pass* (time): Medium bloom, fake DOF/haze on High distant layers, held link-tool viewmodel.
+6. *Item 6 (made required by the owner mid-pass)* — **Medium bloom** (cheap: eighth-resolution chain, 0.75
+   strength; Low still none); **High depth haze / fake DOF** (the scene target now carries a depth texture; a
+   quarter-res whole-scene blur is mixed in from ~24 m to ~70 m, so distant arches and coral soften like the
+   reference); **held organic link tool** (`src/render/ToolViewModel.ts`: a caramel grip with ring bands and ribs,
+   a glass chamber of glowing mint liquid with bubbles streaming to a glowing nozzle; brighter and raised while the
+   link tool is active, gentle bob when walking unless reduced motion/bob is off; not a gun; Settings → *Held link
+   tool* toggle, default on; hidden in menus and the ending). All on existing programs (38).
 
 **Screenshots** (`node scripts/screenshot-m11.mjs` on the e2e build, High, 2× DPR; `node scripts/compose-m11.mjs`):
 `docs/screenshots/m11-{niche,villus,basin,distal}-{unhealthy,healthy}.png`, reference-framed `m11-basin-hero.png`,
@@ -68,26 +74,28 @@ sat inside wall villi), `m11-hud.png` + `m11-hud-expanded.png` (Tab), `m11-villi
 `m11-microbes.png`, `m11-immune-cells.png`; sheets `m11-hero-vs-reference.jpg`, `m11-vs-m10.jpg`, `m11-compare-*.jpg`
 (M10 → M11 per shot).
 
-**Performance** — docs/PERFORMANCE.md §15: draws Low 91/102, Medium 93/106, High 99/110 (basin/distal); triangles
-Low 341 k/332 k (+18 % over M10), Medium 473 k/425 k, High 581 k/545 k; programs 38; heap 65–88 MB; SwiftShader frame
-medians 233–433 ms (function only).
+**Performance** — docs/PERFORMANCE.md §15 (final build): draws Low 94/105, Medium 102/113, High 105/116
+(basin/distal); triangles Low 345 k/334 k (+19 % over M10), Medium 476 k/426 k, High 581 k/547 k; programs 38; heap
+65–88 MB; SwiftShader frame medians Low 233–267 ms, Medium 367–383 ms (the new bloom), High 400–417 ms (function
+only; real-GPU frame rates unmeasured).
 
 | Command (2026-12-13) | Result |
 |---|---|
 | `npm run typecheck` | exit 0 |
-| `npm test` | **23 files, 305 tests passed** (M10 301 + `ArtPass3.test.ts` 4: floor layers off pads/shelves/sockets/pockets/chamber, denser with healing and Low drops sprouts/mushrooms/pebbles, floor pools are stream geometry off pads/paths, frames marked and present on the hero machines; `ArtPass` model ceilings raised for the frame models and program keys bumped) |
-| `npm run test:e2e` | E2E_RESULT |
-| `npm run build` | JS **1,206.78 kB (345.23 kB gzip)** (+12.5 kB over M10), CSS 25.58 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
-| `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **340.7 KiB**, check exit 0 |
+| `npm test` | **23 files, 308 tests passed** (M10 301 + `ArtPass3.test.ts` 7: post per tier (Low none, Medium cheap bloom, High bloom + haze), held tool is a camera child on the two shared programs and hides off-play/when disabled, the setting defaults on and sanitises; floor layers off pads/shelves/sockets/pockets/chamber, denser with healing and Low drops sprouts/mushrooms/pebbles, floor pools are stream geometry off pads/paths, frames marked and present on the hero machines; `ArtPass` model ceilings raised for the frame models and program keys bumped) |
+| `npm run test:e2e` | **36 passed** (17.9 min) on the final e2e build (and 36 passed, 17.0 min, on the build before item 6); no behaviour assertion or selector changed; `m8-memory` geo 100 / tex 8 / prog 38 flat over 10 cycles, heap 72.1 → 72.8 MB |
+| `npm run build` | JS **1,211.49 kB (346.71 kB gzip)** (+17 kB over M10), CSS 25.65 kB; test bridge absent (`grep -c runReferenceCampaign` → 0) |
+| `npm run zip` / `zip:check` | `Gut_Feeling_itch.zip` 4 files, **342.2 KiB**, check exit 0 |
 | `opengame check . --build --json` (`@opengamehq/cli@0.13.19` via npx, no login/deploy) | `ok: true`, **0 findings** |
 
 **Remaining gaps vs the reference (honest)** — the frame is caramel and filigree but still reads as smooth tubes
 over a dome rather than one sculpted, partly see-through honey shell (no real transmission/refraction); the basin
 dome's liquid is golden but paler and less "full" than the painted one, and the glass top still slightly milky; the
-distal arch reads well (lime glass + pearl cells) but its cells are less bulbous; mid-ground is much denser but the
+distal arch reads well (lime glass + pearl cells) but its cells are less bulbous; the held tool is simpler than the
+reference's (no hand, fewer details); mid-ground is much denser but the
 scatter is visibly instanced and some tufts/bulbs are large close to the camera; villi segmentation is subtle at
-distance; floors still lack raised path edges and strong glossy reflections; no depth of field, no held tool, no
-Medium bloom; microbes/immune cells unchanged from M10. Real integrated-GPU frame rates remain unmeasured.
+distance; floors still lack raised path edges and strong glossy reflections; the depth haze is a blur, not a true lens DOF;
+microbes/immune cells unchanged from M10. Real integrated-GPU frame rates remain unmeasured.
 
 ## M10 art fidelity (2026-12-13, owner reference `docs/reference/art-target.png`)
 

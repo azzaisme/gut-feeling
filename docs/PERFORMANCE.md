@@ -487,29 +487,39 @@ Same stress scene, script and container as §14 (`node scripts/measure-perf.mjs 
 off, **SwiftShader on 4 Xeon cores, no GPU** — frame times prove function only; real integrated-GPU frame rates
 remain unmeasured). DECISIONS.md (2026-12-13): High budgets suspended; Low must stay reasonably cheap.
 
+Final M11 build (art changes + item 6: Medium eighth-res bloom, High depth haze, held link tool):
+
 | Tier · view | Draw calls | Triangles | Programs | CPU p95 | Tick p95 | Frame median / p95 | Heap |
 |---|---|---|---|---|---|---|---|
-| Low · basin | 91 | 340,975 | 38 | 14.7 ms | 6.1 ms | 233 / 417 ms | 73.1 MB |
-| Medium · basin | 93 | 473,357 | 38 | 28.8 ms | 6.2 ms | 267 / 483 ms | 87.5 MB |
-| High · basin | 99 | 580,687 | 38 | 23.4 ms | 4.4 ms | 433 / 550 ms | 64.8 MB |
-| Low · distal | 102 | 332,093 | 38 | 20.7 ms | 5.3 ms | 250 / 450 ms | 73.1 MB |
-| Medium · distal | 106 | 425,387 | 38 | 17.0 ms | 3.5 ms | 283 / 533 ms | 64.8 MB |
-| High · distal | 110 | 544,819 | 38 | 34.5 ms | 5.9 ms | 383 / 550 ms | 87.5 MB |
+| Low · basin | 94 | 344,639 | 38 | 15.6 ms | 4.0 ms | 233 / 633 ms | 64.8 MB |
+| Medium · basin | 102 | 476,117 | 38 | 28.1 ms | 7.5 ms | 383 / 617 ms | 87.5 MB |
+| High · basin | 105 | 580,747 | 38 | 27.3 ms | 6.0 ms | 417 / 567 ms | 64.8 MB |
+| Low · distal | 105 | 334,235 | 38 | 22.4 ms | 6.0 ms | 267 / 533 ms | 87.5 MB |
+| Medium · distal | 113 | 425,951 | 38 | 27.8 ms | 6.3 ms | 367 / 550 ms | 64.8 MB |
+| High · distal | 116 | 546,665 | 38 | 27.2 ms | 4.1 ms | 400 / 550 ms | 68.9 MB |
 
-Against §14 (M10, same machine, different session): draws Low +2/+3, Medium +5/+4, High +7/+4; triangles Low +18 %
-(basin 290 k → 341 k, distal 284 k → 332 k), Medium +29 %/+24 %, High +34 %/+29 %. **Programs stay 38** — every M11
-look is a branch of an existing program (organic frames = `aGlow ≥ 2` in the machine body program; floor pools =
-the tissue stream branch; villi segments in the villus program; link near-fade in the membrane program; the
-program cache keys were bumped and are compiled in the boot warm-up as before). SwiftShader medians are higher on
-High (more vertices and fragment work on a CPU rasteriser), Low/Medium overlap §14's range.
+Intermediate M11 run (same session, before item 6 — art only): Low 91/102 draws, 341 k/332 k tris; Medium 93/106,
+473 k/425 k; High 99/110, 581 k/545 k; medians 233–433 ms. So item 6 costs: the held tool +2 draws (~1 k tris) on
+every tier; the Medium bloom +4 post draws and, on SwiftShader, median 267 → 383 ms (basin) / 283 → 367 ms
+(distal) — the same "full-screen copy" cost M7 measured (on a GPU this is one RGBA8 target + a 1/8-res chain);
+the High depth haze +3 quarter-res passes (High medians within noise of the art-only run). If Medium must be
+cheaper on real laptops, `QUALITY_PRESETS.medium.bloom = false` restores M10 exactly (no programs change).
+
+Against §14 (M10, different session): triangles Low +19 % (basin 290 k → 345 k, distal 284 k → 334 k), Medium
++30 %/+24 %, High +34 %/+30 %. **Programs stay 38** — every M11 look is a branch of an existing program (organic
+frames = `aGlow ≥ 2` in the machine body program; floor pools = the tissue stream branch; villi segments in the
+villus program; link near-fade in the membrane program; the held tool uses the machine body + glass programs;
+depth haze/Medium bloom reuse the three post programs, compiled in the boot warm-up on every tier). `m8-memory`
+e2e: prog 38 flat.
 
 Where the new cost is and the levers:
 - **Organic filigree frames** (fermenter, beacon, mucus gland froth, vacuole/vault cradles, vent flutes; basin
   chamber frame +1 draw; distal arch lattice rebuilt as staggered cells): vertex cost on every tier (models are
   shared). Model triangle ceiling raised in `ArtPass.test.ts` (hero frame models < 8,000, others < 5,000, total
-  < 72,000). Lever: fewer cage rows / strut segments per tier (one geometry per tier would cost no draws).
+  < 72,000). Lever: fewer cage rows / strut segments per tier.
 - **Mid-ground floor dressing** (`Scatter.ts` floor layers: moss carpets, bulb sprouts, mushrooms, pebble cells +
   extra tufts/crystals): +4 instanced draws per drawn hall on Medium/High; Low keeps only the moss carpets (+1)
   at 0.4 density; all counts follow healing. Floor pools are merged into the tissue mesh (0 draws).
 - **Villi**: near LOD 6 → 14 height segments (segment ridges displaced in the vertex shader); far LOD unchanged.
-- **Post**: unchanged (High-only bloom). Medium bloom and a fake depth-of-field were **not** added this pass.
+- **Post**: Medium bloom (eighth-res chain, 0.75 strength); High bloom (quarter-res) + depth haze (depth texture on
+  the existing scene target, quarter-res whole-scene blur mixed in beyond ~24–70 m). Low: none.

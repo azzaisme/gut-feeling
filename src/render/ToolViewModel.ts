@@ -12,7 +12,7 @@ import { glassLandmark, type GlassLandmark } from './Cavern';
 import { machineBodyMaterial, machineSacMaterial, type SharedUniforms } from './Materials';
 
 /** Rest pose in camera space (right, down, forward). */
-const REST = new Vector3(0.27, -0.25, -0.5);
+const REST = new Vector3(0.3, -0.27, -0.46);
 const LIQUID = new Color('#4ff0c8');
 const LIQUID_LINK = new Color('#7dffe0');
 
@@ -55,7 +55,8 @@ export class ToolViewModel {
     this.glass.mesh.renderOrder = 91;
     this.group.position.copy(REST);
     // Tip forward and slightly toward the screen centre.
-    this.group.rotation.set(-1.22, 0.32, 0.1, 'YXZ');
+    this.group.rotation.set(-1.38, 0.2, 0.12, 'YXZ');
+    this.group.scale.setScalar(0.72);
     this.group.name = 'tool-viewmodel';
     camera.add(this.group);
     this.update(0, 0, { visible: false, linking: false, moving: false, motion: false });
