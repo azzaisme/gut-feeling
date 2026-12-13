@@ -303,3 +303,23 @@ teardrop buds); seam test still passes for every scatter layer incl. far buckets
 3 848 → ≈ 2 600 tris per instance at High (the lathe needs no wasted pole rows); other layers ±10 %; 0 draws/programs.
 Not converted (remaining gap): non-uniformly scaled spheres inside some machine models (lobes, segments) — they are
 smaller on screen and share their silhouettes with the M12 art; converting them is per-model art work.
+
+## Gloop pass (owner, after M13: "make things look better and gloopier")
+
+Read as: wet, slick, gummy, softly melting — through the shared systems again, no per-object edits.
+- **Wet film**: organic programs moved to `MeshPhysicalMaterial` with a real clearcoat (`GLOOP` in Materials.ts:
+  flesh 1.0 / 0.10, microbe jelly 1.0 / 0.06, villi 0.9 / 0.12), flesh base roughness 0.55 → 0.45; the cavern
+  environment gained four small, very bright "light windows" so every coated surface catches crisp glints.
+- **Gummy body**: stronger light-through-the-edges term on flesh (rim² × 0.42 plus a faint inner fill).
+- **Melty blobs**: `mergeParts(…, { goop })` bakes low-frequency swelling (bulges out more than in) and a melted
+  base flare into machine bodies (0.18 of part radius) and scatter (0.12). Displacement runs along fully welded
+  normals so creases never crack; faceted gems, thin stalks, caramel/pearl frames and metal stay crisp (the honey
+  cage needs clean edge normals — goopifying it turned it chocolate in the A/B).
+- **Goo puddles**: a deep-wine jelly pool with a lobed outline under every machine (one instanced draw, body program).
+- **Wet floor**: noise-driven slick patches on the tissue floor (darker, more saturated, mirror-glossy).
+- `smoothNormals` now clusters per position (greedy + merge pass) so displaced fans can never half-merge into seams;
+  `seamStats`' flat metric only counts triangles whose normal *is* the face normal.
+Evidence: `gloop-basin.jpg`, `gloop-microbes.jpg`, `gloop-distal-hero.jpg`, `gloop-villi.jpg`. Cost: +1 draw (puddles,
+≈ 1.9 k tris each instance at High); clearcoat adds one specular lobe per light + one env lookup on organic materials
+(GPU ALU, no extra pass); programs unchanged in count (physical replaces standard for those materials, compiled at
+boot); boot +≈ 0.1 s CPU for the goop bake.

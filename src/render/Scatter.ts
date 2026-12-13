@@ -43,7 +43,7 @@ function mossGeometry(): BufferGeometry {
   const bumps: [number, number, number][] = [[0.42, 0.18, 0.22], [-0.48, -0.22, 0.2], [0.08, -0.4, 0.18], [-0.18, 0.38, 0.19], [0.78, -0.12, 0.15], [-0.75, 0.1, 0.14], [0.25, 0.45, 0.13], [-0.05, 0.02, 0.24]];
   for (const [x, z, r] of bumps) parts.push({ geometry: mound(r, r * 0.62, { bump: r * 0.1, freq: 14, seed: x * 7, segments: 16 }), color: '#94b856', color2: '#628c46', glow: 0.08, position: [x, 0.07, z] });
   for (const [x, z, c] of [[0.3, -0.1, '#8ff8ff'], [-0.35, 0.15, '#d8ff8a'], [0.6, 0.35, '#ffb8f0']] as const) parts.push({ geometry: new OctahedronGeometry(0.05, 0), color: c, glow: 1, position: [x, 0.16, z] });
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 /** Glowing bulb sprouts: five thin stalks of different heights with luminous bulbs (≈ 110 triangles). */
@@ -54,7 +54,7 @@ function sproutGeometry(): BufferGeometry {
     parts.push({ geometry: cylinder(0.012, 0.022, h, 8, 1), color: '#d8f2c8', glow: 0.15, position: [x, h / 2, z], rotation: [z * 0.5, 0, -x * 0.5] });
     parts.push({ geometry: teardrop(0.048, 0.13, 12), color: c, glow: 0.6, position: [x * (1 + h * 0.5), h - 0.03, z * (1 + h * 0.5)] });
   }
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 /** Small glowing mushrooms (three caps on pale stems, ≈ 130 triangles). */
@@ -65,7 +65,7 @@ function mushroomGeometry(): BufferGeometry {
     parts.push({ geometry: cylinder(r * 0.22, r * 0.3, h, 10, 1), color: '#fff0e4', glow: 0.2, position: [x, h / 2, z] });
     parts.push({ geometry: mushroomCap(r, r * 0.72, 18), color: c, color2: '#ffffff', glow: 0.75, position: [x, h - r * 0.1, z] });
   }
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 /** Pebble cells: a cluster of glossy rounded cells (organic-frame look, ≈ 450 triangles). */
@@ -73,7 +73,7 @@ function pebbleGeometry(): BufferGeometry {
   const parts: Part[] = [];
   const cells: [number, number, number, string][] = [[0, 0, 0.26, '#f4d0b8'], [0.36, 0.1, 0.2, '#f0b8b0'], [-0.3, 0.16, 0.22, '#f8dcc4'], [0.1, -0.34, 0.18, '#eec0b8'], [-0.18, -0.26, 0.15, '#f6e0cc'], [0.42, -0.26, 0.13, '#e8b0a8'], [-0.46, -0.08, 0.12, '#f0c8b8']];
   for (const [x, z, r, c] of cells) parts.push({ geometry: mound(r, r * 0.95, { edge: 1.4, bump: r * 0.05, freq: 9, seed: z * 5, segments: 18 }), color: c, glow: FRAME + 0.06, position: [x, 0, z] });
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 /**
@@ -136,7 +136,7 @@ function tuftGeometry(): BufferGeometry {
     parts.push({ geometry: cylinder(0.018, 0.028, h, 8, 1), color: '#cfeec0', position: [x, h / 2, z] });
     parts.push({ geometry: new OctahedronGeometry(0.075, 1), color: c, glow: 1, position: [x, h + 0.04, z], scale: [1, 1.2, 1] });
   }
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 /** Violet crystal cluster (≈ 50 triangles). */
@@ -153,7 +153,7 @@ function crystalGeometry(): BufferGeometry {
     parts.push({ geometry: new OctahedronGeometry(0.12, 0), color: '#c9a0ff', color2: '#8a5cf0', glow: 0.85, position: [x, h * 0.42, z], rotation: [rx, 0, rz], scale: [1, h / 0.24, 1] });
   }
   parts.push({ geometry: wobble(new IcosahedronGeometry(0.28, 0), 0.03, 6), color: '#7a4a8a', position: [0, 0.02, 0], scale: [1.2, 0.35, 1.2] });
-  return mergeParts(parts, { ao: { strength: 0.4 } });
+  return mergeParts(parts, { ao: { strength: 0.4 }, goop: 0.12 });
 }
 
 interface Layer {

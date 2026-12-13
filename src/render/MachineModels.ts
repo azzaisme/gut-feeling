@@ -23,7 +23,7 @@ import {
   Vector3,
 } from 'three';
 import { RESOURCES } from '../data/resources';
-import { seg, mergeParts, wobble, type Part, capsule, cone, cylinder, latheOf, sphere, torus, tube } from './GeometryKit';
+import { mound, smoothNormals, seg, mergeParts, wobble, type Part, capsule, cone, cylinder, latheOf, sphere, torus, tube } from './GeometryKit';
 
 export interface MachineModel {
   body: BufferGeometry;
@@ -40,8 +40,10 @@ function rib(pts: [number, number, number][], radius: number, color: string, glo
 }
 
 /** aGlow offset marking organic-frame parts (caramel/pearl translucent look in the body shader, M11). */
-/** M13: opaque machine bodies get baked sphere-occluder AO + ground contact (GeometryKit.mergeParts). */
-const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {} });
+/** M13: opaque machine bodies get baked sphere-occluder AO + ground contact; gloop: blobby swell + melted base. */
+const mergeBody = (parts: Part[]) => mergeParts(parts, { ao: {}, goop: GOOP });
+/** Gloop amount for machine bodies (fraction of each part's radius). */
+export const GOOP = 0.18;
 
 export const FRAME = 2;
 /** aGlow offset marking metal parts (M13 material family: metalness 0.92, roughness 0.34). */
@@ -790,4 +792,21 @@ export function pathogenGeometry(): BufferGeometry {
     parts.push({ geometry: cone(0.07, 0.55, 10), color: '#d9792f', glow: 0.8, position: [Math.cos(a) * 0.5, y, Math.sin(a) * 0.5], rotation: [Math.sin(a) * 1.1, 0, -Math.cos(a) * 1.1] });
   }
   return mergeParts(parts);
+}
+
+/**
+ * Gloop puddle under a machine (unit radius, ~4 cm thick): a glossy jelly pool with a lobed,
+ * wobbly outline, drawn by the machine body program (wet clearcoat), one instanced batch.
+ */
+export function gooPuddleGeometry(): BufferGeometry {
+  const g = mound(1, 0.045, { edge: 1.6, bump: 0.008, freq: 6, segments: 48 });
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const a = Math.atan2(z, x);
+    const k = 1 + 0.16 * Math.sin(a * 3 + 0.7) + 0.09 * Math.sin(a * 5 + 2.1) + 0.05 * Math.sin(a * 9);
+    pos.setXYZ(i, x * k, pos.getY(i), z * k);
+  }
+  smoothNormals(g);
+  return mergeParts([{ geometry: g, color: '#7a1430', color2: '#a62848', glow: 0.03 }]);
 }

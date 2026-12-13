@@ -72,10 +72,19 @@ export interface MergeOptions {
    * normal), plus a ground-contact term near y = 0 for models standing on the floor. Zero runtime cost.
    */
   ao?: { strength?: number; ground?: boolean };
+  /**
+   * Gloop: soft blobby swelling (low-frequency noise along the normal, scaled by each part's size)
+   * and a melted sag where the model meets the floor (the base flares out like settling jelly).
+   * Fraction of part radius, e.g. 0.07. Frames and metal (aGlow ≥ 1.5) and faceted parts stay crisp.
+   */
+  goop?: number;
 }
 
 export function mergeParts(parts: Part[], opts: MergeOptions = {}): BufferGeometry {
+  // Faceted parts (gems, crystals, extrusions) keep their crisp facets: no gloop on them.
+  const faceted = parts.map((p) => /Octahedron|Icosahedron|Dodecahedron|Tetrahedron|Polyhedron|Box|Extrude/.test(p.geometry.type));
   const prepared = parts.map(preparePart);
+  if (opts.goop) goopify(prepared, opts.goop, faceted);
   if (opts.ao) bakeAo(prepared, opts.ao.strength ?? 0.5, opts.ao.ground ?? true);
   const merged = mergeGeometries(prepared, false);
   for (const g of prepared) g.dispose();
@@ -199,21 +208,63 @@ export function smoothNormals(g: BufferGeometry, creaseDeg = 70): BufferGeometry
     unit[i * 3 + 1] = y / l;
     unit[i * 3 + 2] = z / l;
   }
+  // Cluster the vertices of each position by crease (greedy, against the running cluster normal)
+  // and give every member the cluster's averaged normal: members always agree exactly, so a noisy
+  // fan (a pole, a displaced rim) can never produce non-transitive half-merges.
+  const cx: number[] = [], cy: number[] = [], cz: number[] = [];
+  const members: number[][] = [];
   for (const list of groups.values()) {
+    cx.length = cy.length = cz.length = members.length = 0;
     for (const i of list) {
-      let x = 0, y = 0, z = 0;
-      for (const j of list) {
-        const d = unit[i * 3]! * unit[j * 3]! + unit[i * 3 + 1]! * unit[j * 3 + 1]! + unit[i * 3 + 2]! * unit[j * 3 + 2]!;
-        if (j === i || d >= cosC) {
-          x += acc[j * 3]!;
-          y += acc[j * 3 + 1]!;
-          z += acc[j * 3 + 2]!;
+      const ux = unit[i * 3]!, uy = unit[i * 3 + 1]!, uz = unit[i * 3 + 2]!;
+      let best = -1, bestD = cosC;
+      for (let c = 0; c < members.length; c++) {
+        const l = Math.hypot(cx[c]!, cy[c]!, cz[c]!) || 1;
+        const d = (ux * cx[c]! + uy * cy[c]! + uz * cz[c]!) / l;
+        if (d >= bestD) {
+          bestD = d;
+          best = c;
         }
       }
-      const l = Math.hypot(x, y, z) || 1;
-      out[i * 3] = x / l;
-      out[i * 3 + 1] = y / l;
-      out[i * 3 + 2] = z / l;
+      if (best < 0) {
+        members.push([i]);
+        cx.push(acc[i * 3]!);
+        cy.push(acc[i * 3 + 1]!);
+        cz.push(acc[i * 3 + 2]!);
+      } else {
+        members[best]!.push(i);
+        cx[best] = cx[best]! + acc[i * 3]!;
+        cy[best] = cy[best]! + acc[i * 3 + 1]!;
+        cz[best] = cz[best]! + acc[i * 3 + 2]!;
+      }
+    }
+    // Merge clusters whose averages ended up within the crease (greedy order effects), so any two
+    // distinct normals at one position are always a real crease apart.
+    for (let merged = true; merged && members.length > 1; ) {
+      merged = false;
+      for (let a = 0; a < members.length && !merged; a++)
+        for (let b = a + 1; b < members.length; b++) {
+          const la = Math.hypot(cx[a]!, cy[a]!, cz[a]!) || 1, lb = Math.hypot(cx[b]!, cy[b]!, cz[b]!) || 1;
+          if ((cx[a]! * cx[b]! + cy[a]! * cy[b]! + cz[a]! * cz[b]!) / (la * lb) < cosC) continue;
+          cx[a] = cx[a]! + cx[b]!;
+          cy[a] = cy[a]! + cy[b]!;
+          cz[a] = cz[a]! + cz[b]!;
+          members[a]!.push(...members[b]!);
+          members.splice(b, 1);
+          cx.splice(b, 1);
+          cy.splice(b, 1);
+          cz.splice(b, 1);
+          merged = true;
+          break;
+        }
+    }
+    for (let c = 0; c < members.length; c++) {
+      const l = Math.hypot(cx[c]!, cy[c]!, cz[c]!) || 1;
+      for (const i of members[c]!) {
+        out[i * 3] = cx[c]! / l;
+        out[i * 3 + 1] = cy[c]! / l;
+        out[i * 3 + 2] = cz[c]! / l;
+      }
     }
   }
   g.setAttribute('normal', new BufferAttribute(out, 3));
@@ -226,6 +277,7 @@ export function smoothNormals(g: BufferGeometry, creaseDeg = 70): BufferGeometry
  * sharper than the crease angle). Also reports the share of triangles that are flat-shaded
  * (all three corners carry the face normal exactly, i.e. computeVertexNormals on a soup).
  */
+const _fa = new Vector3(), _fb = new Vector3(), _fc = new Vector3();
 export function seamStats(g: BufferGeometry, minDeg = 8, creaseDeg = 60): { positions: number; seams: number; flatShare: number } {
   const pos = g.getAttribute('position');
   const nor = g.getAttribute('normal');
@@ -262,7 +314,13 @@ export function seamStats(g: BufferGeometry, minDeg = 8, creaseDeg = 60): { posi
     const i0 = idx ? idx.getX(t) : t, i1 = idx ? idx.getX(t + 1) : t + 1, i2 = idx ? idx.getX(t + 2) : t + 2;
     tris++;
     const same = (i: number, j: number) => Math.abs(nor.getX(i) - nor.getX(j)) + Math.abs(nor.getY(i) - nor.getY(j)) + Math.abs(nor.getZ(i) - nor.getZ(j)) < 1e-6;
-    if (same(i0, i1) && same(i1, i2)) flat++;
+    if (!same(i0, i1) || !same(i1, i2)) continue;
+    // Flat only if the shared normal *is* the face normal (a smooth pole cluster is not flat).
+    _fa.fromBufferAttribute(pos, i0);
+    _fb.fromBufferAttribute(pos, i1).sub(_fa);
+    _fc.fromBufferAttribute(pos, i2).sub(_fa);
+    _fb.cross(_fc).normalize();
+    if (_fb.x * nor.getX(i0) + _fb.y * nor.getY(i0) + _fb.z * nor.getZ(i0) > 0.9995) flat++;
   }
   return { positions: groups.size, seams, flatShare: tris ? flat / tris : 0 };
 }
@@ -429,4 +487,60 @@ export function mushroomCap(r: number, h: number, segments = 20): BufferGeometry
   }
   pts[pts.length - 1]!.x = 0;
   return smoothNormals(latheOf(pts, segments));
+}
+
+/** Smooth 3D noise in [-1, 1] from a few rotated sine octaves (deterministic, cheap). */
+function blobNoise(x: number, y: number, z: number, seed: number): number {
+  return (
+    0.55 * Math.sin(x * 1.7 + seed) * Math.sin(y * 1.3 - seed * 0.7) * Math.sin(z * 1.9 + seed * 1.3) +
+    0.3 * Math.sin(x * 3.1 - y * 2.3 + seed * 2.1) * Math.cos(z * 2.7 + x * 0.9) +
+    0.15 * Math.sin((x + y + z) * 5.3 + seed)
+  ) / 0.9;
+}
+
+/** See MergeOptions.goop: blobby swelling + melted base sag, normals re-welded per part. */
+function goopify(parts: BufferGeometry[], amount: number, skip: boolean[] = []): void {
+  let minY = Infinity, maxY = -Infinity;
+  for (const g of parts) {
+    g.computeBoundingBox();
+    minY = Math.min(minY, g.boundingBox!.min.y);
+    maxY = Math.max(maxY, g.boundingBox!.max.y);
+  }
+  const H = Math.max(0.2, maxY - minY);
+  const sagH = Math.min(0.45, H * 0.22);
+  parts.forEach((g, pi) => {
+    const glow = g.getAttribute('aGlow');
+    // Gems, caramel/pearl frames (aGlow 2–3.5: their honey look lives on clean edge normals) and
+    // metal stay crisp; the gloop goes on flesh.
+    if (skip[pi] || (glow && glow.getX(0) >= 1.5)) return;
+    g.computeBoundingSphere();
+    const r = Math.min(0.35, g.boundingSphere!.radius);
+    const bb = g.boundingBox!;
+    // Thin or tiny parts (stalks, buds, fine struts) gain nothing from gloop: skip them.
+    if (Math.min(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z) < 0.08) return;
+    if (!g.getAttribute('normal')) return;
+    // Displace along fully welded normals so vertices that share a position (creases, UV seams)
+    // move together — no cracks; the crease-aware normals are rebuilt afterwards.
+    smoothNormals(g, 180);
+    const pos = g.getAttribute('position');
+    const nor = g.getAttribute('normal');
+    const f = 2.2 / Math.max(0.15, r); // ~1–2 bulges across a part
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      const n = blobNoise(x * f * 0.25, y * f * 0.25, z * f * 0.25, pi * 1.37);
+      // Bulges outward more than inward: gloop swells.
+      const d = (n > 0 ? n : n * 0.4) * amount * r;
+      let nx = x + nor.getX(i) * d, ny = y + nor.getY(i) * d, nz = z + nor.getZ(i) * d;
+      // Melted sag near the floor: the base spreads outward and settles.
+      const k = Math.max(0, 1 - (y - minY) / sagH);
+      if (k > 0 && minY < 0.05) {
+        const h = Math.hypot(nx, nz) || 1;
+        const spread = k * k * amount * 0.9 * Math.min(0.5, h);
+        nx += (nx / h) * spread;
+        nz += (nz / h) * spread;
+      }
+      pos.setXYZ(i, nx, ny, nz);
+    }
+    smoothNormals(g, 60); // thin stalks are skipped above; 90° rims stay crisp away from the threshold
+  });
 }

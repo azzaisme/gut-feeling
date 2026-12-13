@@ -8,9 +8,16 @@
  */
 import { BackSide, BufferAttribute, Color, Mesh, MeshBasicMaterial, PMREMGenerator, Scene, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
 
+const HOTSPOTS: [number, number, number, number][] = [
+  [-0.35, 0.75, 0.55, 9],
+  [0.6, 0.55, 0.55, 6],
+  [0.1, 0.85, -0.5, 7],
+  [-0.75, 0.45, -0.3, 5],
+];
+
 export function buildCavernEnvironment(renderer: WebGLRenderer): { texture: Texture; dispose(): void } {
   const scene = new Scene();
-  const geo = new SphereGeometry(50, 48, 24);
+  const geo = new SphereGeometry(50, 192, 96); // fine enough to hold the small light windows
   const pos = geo.getAttribute('position');
   const col = new Float32Array(pos.count * 3);
   const top = new Color('#ffc4ae');
@@ -37,7 +44,19 @@ export function buildCavernEnvironment(renderer: WebGLRenderer): { texture: Text
       c.b += pc.b * w;
     }
     // Overall radiance ×0.55: the env replaces part of the hemisphere fill, it must not add light.
-    col.set([c.r * 0.55, c.g * 0.55, c.b * 0.55], i * 3);
+    c.multiplyScalar(0.55);
+    // Gloop: a few small, very bright "light windows" (tight specular sources). Their irradiance is
+    // tiny (small solid angle), but the wet clearcoat reflects them as crisp glints on every slick
+    // surface — the main visual cue of gloop.
+    for (const [px, py, pz, k] of HOTSPOTS) {
+      const l = Math.hypot(px, py, pz);
+      const d = (x * px + y * py + z * pz) / l;
+      const w = Math.pow(Math.max(0, d), 900) * k;
+      c.r += w;
+      c.g += w * 0.96;
+      c.b += w * 0.9;
+    }
+    col.set([c.r, c.g, c.b], i * 3);
   }
   geo.setAttribute('color', new BufferAttribute(col, 3));
   const mat = new MeshBasicMaterial({ vertexColors: true, side: BackSide, toneMapped: false, fog: false });

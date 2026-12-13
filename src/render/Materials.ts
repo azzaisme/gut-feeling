@@ -3,7 +3,7 @@
  * scale with materials, not objects. Animation runs in the vertex shader from one shared time
  * uniform plus per-instance attributes updated at simulation rate (4 Hz), never per frame.
  */
-import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector4, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
+import { AdditiveBlending, Color, DoubleSide, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, Vector4, type Texture, type WebGLProgramParametersWithUniforms } from 'three';
 
 /**
  * World pulse (spec §2 opening "a living pulse travels across the tissue", §11 Stage 5 "whole-world
@@ -106,7 +106,7 @@ export function makeSeeds(): { value: Vector4[] } {
 export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
   // M13: no IBL on tissue — its wet-floor reflection is already shaded in (an env reflection on top
   // washed the floor pink at grazing angles in the A/B, RENDER_AUDIT fix 6).
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0, envMapIntensity: 0 });
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0, envMapIntensity: 0 });
   const seeds = u.seeds ?? (u.seeds = makeSeeds());
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
@@ -132,7 +132,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nvarying vec3 vWN;\nfloat healHere;\nfloat streamK;\nfloat floorK;\nfloat hazeK;\nfloat vesselK;\n${NOISE_GLSL}\n${WORLD_PULSE_UNIFORMS}`)
+      .replace('#include <common>', `#include <common>\nuniform float uTime;\nuniform float uHeal;\nuniform vec4 uSeeds[${HEAL_SEEDS}];\nvarying float vGlow;\nvarying vec3 vWorld;\nvarying vec3 vWN;\nfloat healHere;\nfloat streamK;\nfloat floorK;\nfloat wetK;\nfloat hazeK;\nfloat vesselK;\n${NOISE_GLSL}\n${WORLD_PULSE_UNIFORMS}`)
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -159,6 +159,9 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         // Wet floor with a branching red vessel network (ridges of two warped noise octaves).
         floorK = smoothstep(0.55, 0.9, vWN.y) * (1.0 - smoothstep(0.6, 2.2, vWorld.y));
         vesselK = 0.0;
+        // Gloop: slick wet patches pooled on the floor (darker, more saturated, mirror-glossy).
+        wetK = floorK * smoothstep(0.34, 0.6, gfNoise(vWorld.xz * 0.16 + 3.7) * 0.7 + gfNoise(vWorld.xz * 0.5 - 1.3) * 0.3) * (0.55 + 0.45 * healHere);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.66, 0.72), wetK);
         // Floors lean rose/mauve (not orange) like the art target's wet tissue.
         float fl = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(fl), diffuseColor.rgb, 0.7) * vec3(0.84, 0.64, 0.82), floorK);
@@ -193,6 +196,8 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         #ifdef USE_FOG
         // M12: glossier wet floor — a stronger grazing reflection of the haze.
         totalEmissiveRadiance += fogColor * floorK * pow(rim, 4.0) * (0.1 + 0.3 * healHere) * (1.0 - vesselK);
+        // Gloop: the wet patches mirror the bright haze strongly, with a crisp edge highlight.
+        totalEmissiveRadiance += fogColor * wetK * (pow(rim, 2.5) * 0.45 + 0.04) * (1.0 - vesselK);
         // Backlit haze band behind the coral (rim of the vault), darker toward the zenith.
         float hazeBand = smoothstep(6.0, 10.5, vWorld.y) * (1.0 - smoothstep(12.0, 19.0, vWorld.y));
         totalEmissiveRadiance += fogColor * (hazeK * 0.05 + hazeBand * (0.25 + 0.3 * healHere)) * vec3(1.15, 1.0, 0.85);
@@ -213,7 +218,7 @@ export function tissueMaterial(u: SharedUniforms): MeshStandardMaterial {
         ${WORLD_PULSE_GLSL}
         ${KEEP_HUE_GLSL}`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, floorK * (0.4 + 0.6 * healHere) * (1.0 - vesselK));');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.2, floorK * (0.4 + 0.6 * healHere) * (1.0 - vesselK));\nroughnessFactor = mix(roughnessFactor, 0.06, wetK);');
   };
   m.customProgramCacheKey = () => 'tissue-v6';
   return m;
@@ -383,7 +388,8 @@ if (modeF > 1.5) glowCol *= 0.15;
 totalEmissiveRadiance += glowCol;
 #ifndef GF_SAC
 // Living translucency: a warm subsurface-like rim and a wet glint (weaker when dormant).
-totalEmissiveRadiance += (diffuseColor.rgb * rimM * rimM * (modeF > 1.5 ? 0.05 : 0.26) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK) * (1.0 - metalK);
+// Gloop: gummy gel — light soaks through the thin edges and a faint glow fills the body.
+totalEmissiveRadiance += (diffuseColor.rgb * (0.05 + rimM * rimM * 0.42) * (modeF > 1.5 ? 0.25 : 1.0) + mix(diffuseColor.rgb, vec3(1.0, 0.95, 0.9), 0.6) * glint * (modeF > 1.5 ? 0.06 : 0.16)) * (1.0 - frameK) * (1.0 - metalK);
 #endif
 #ifdef GF_FACE
 // ---- M12 jelly microbes: soft translucent body (light wraps round the edge, a lighter jelly core
@@ -426,7 +432,13 @@ ${KEEP_HUE_GLSL}`;
  * organic frames (2–3) glossy 0.3; metal parts (4–5: the held tool's bronze and brass) metalness
  * 0.92, roughness 0.34 — they reflect the cavern environment instead of looking like plastic.
  */
-export const FAMILY = { flesh: { roughness: 0.55, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
+/**
+ * "Gloop" (owner, after M13: "look better and gloopier"): every living surface wears a wet film — a
+ * real clearcoat lobe (MeshPhysical) over the base colour, reflecting the cavern environment, so
+ * flesh, villi and microbes read slick and jelly-like instead of dry clay. One shared definition.
+ */
+export const GLOOP = { flesh: { coat: 1, coatRoughness: 0.1 }, jelly: { coat: 1, coatRoughness: 0.06 }, villus: { coat: 0.9, coatRoughness: 0.12 } } as const;
+export const FAMILY = { flesh: { roughness: 0.45, metalness: 0 }, frame: { roughness: 0.3, metalness: 0 }, metal: { roughness: 0.34, metalness: 0.92 }, glass: { roughness: 0.08, metalness: 0 }, jelly: { roughness: 0.4, metalness: 0 } } as const;
 const MACHINE_FAMILY_ROUGHNESS = `#include <roughnessmap_fragment>
 #ifndef GF_SAC
 roughnessFactor = mix(roughnessFactor, ${FAMILY.frame.roughness.toFixed(2)}, step(1.5, vGlow) * (1.0 - step(3.5, vGlow)));
@@ -457,7 +469,7 @@ function machineShader(m: MeshStandardMaterial, u: SharedUniforms, key: string, 
 
 /** Opaque living tissue of machines (instanced): glossy, saturated, with a subsurface-like rim. */
 export function machineBodyMaterial(u: SharedUniforms): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: FAMILY.flesh.roughness, metalness: 0, envMapIntensity: 0.45, emissive: new Color('#000000') });
+  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: FAMILY.flesh.roughness, metalness: 0, envMapIntensity: 0.55, clearcoat: GLOOP.flesh.coat, clearcoatRoughness: GLOOP.flesh.coatRoughness, emissive: new Color('#000000') });
   machineShader(m, u, 'machine-body-v4');
   return withIbl(m);
 }
@@ -478,7 +490,7 @@ export function machineSacMaterial(u: SharedUniforms): MeshStandardMaterial {
  * (x phase, y mood/activity, z growth, w mode: 2 = asleep).
  */
 export function microbeMaterial(u: SharedUniforms, faceRadius: number, opts: { roughness?: number; emissive?: string; emissiveIntensity?: number } = {}): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ vertexColors: true, roughness: opts.roughness ?? FAMILY.jelly.roughness, metalness: 0, envMapIntensity: 0.7, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
+  const m = new MeshPhysicalMaterial({ vertexColors: true, roughness: opts.roughness ?? FAMILY.jelly.roughness, metalness: 0, envMapIntensity: 0.7, clearcoat: GLOOP.jelly.coat, clearcoatRoughness: GLOOP.jelly.coatRoughness, emissive: new Color(opts.emissive ?? '#000000'), emissiveIntensity: opts.emissiveIntensity ?? 1 });
   machineShader(m, u, 'microbe-face-v2', 'face', { value: faceRadius });
   return withIbl(m);
 }
@@ -498,7 +510,7 @@ export function glowMaterial(color: string, opacity = 0.6): MeshBasicMaterial {
  * `droop` 0–1 bends unhealthy villi over; healing stands them upright (spec §11 Stage 2 payoff).
  */
 export function villusSwayMaterial(u: SharedUniforms, droop: { value: number }): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.25, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
+  const m = new MeshPhysicalMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.5, envMapIntensity: 0.3, clearcoat: GLOOP.villus.coat, clearcoatRoughness: GLOOP.villus.coatRoughness, emissive: new Color('#3d0d1a'), emissiveIntensity: 0.5 });
   m.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms.uTime = u.time;
     shader.uniforms.uDroop = droop;
