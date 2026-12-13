@@ -1,0 +1,178 @@
+# M13 render & geometry audit
+
+Owner request (M13): polished, smooth, tactile stylised 3D — believable lighting, clean silhouettes, rich colours,
+clearly distinguishable materials; not "a collection of shiny procedural primitives"; do **not** just raise bloom or
+add lights. Method: investigate the pipeline first (this section was written before any fix), then fix through the
+shared factories / materials / render systems, one commit per fix area, each with a before/after crop in
+`docs/screenshots/m13-audit/` and a line in the *Fix log* below.
+
+All numbers in this document come from this container (SwiftShader software WebGL, 1280×720, DPR 1, three.js
+0.187.0) unless marked as the owner's real-GPU run (`docs/perf-real-gpu.md`, Intel Iris Xe, 1920×1080). SwiftShader
+proves function and counts (draws, triangles, passes, programs), not frame rate.
+
+## Evidence tools (added for this audit)
+
+| Tool | What it gives |
+|---|---|
+| `__gf.renderAudit()` (debug hook, `src/render/RenderAudit.ts`) | renderer config (tone mapping, exposure, output colour space, pixel ratio, drawing buffer vs CSS size, context `antialias`, `MAX_SAMPLES`, environment, fog), every post render target (size, MSAA samples, colour space, type), `renderer.info` and a per-mesh breakdown of what the current camera draws (triangles × instances, material type/key, transparency, roughness/metalness/emissive/envMap) |
+| `__gf.renderTweak({...})` (debug hook) | A/B on the *same frame*: tone mapping (aces/neutral/agx/none), exposure scale, bloom strength/knee, FXAA amount |
+| `scripts/m13-probe.mjs` | per tier: reference campaign 5 → fixed views (owner's `--campaign4` basin/distal viewpoints, the two reference-framed hero views, villi, microbes, fermenter) → `renderAudit()` JSON + screenshot |
+| `scripts/m13-ab.mjs` | one game, several `renderTweak` variants captured on identical content |
+| `scripts/m13-imgstats.py` | luma, mean saturation, clipped share (any channel ≥ 0.98), near-white share, hard-edge share (aliasing proxy: luma steps that happen in a single pixel) |
+| `scripts/m13-crop.py` | same-rectangle crops side by side (nearest upscale so aliasing stays visible) |
+| `seamStats()` (`src/render/GeometryKit.ts`) | shading-seam count (vertices at one position whose normals disagree by 8°–60°) and flat-shaded triangle share, per geometry |
+
+Baseline captures: `docs/screenshots/m13-audit/before-*.jpg`, `before-high.json`, `before-low-medium.json`.
+
+## Baseline numbers (M12 head, before any fix)
+
+`renderer.info` per frame at the owner's measurement viewpoints after the Stage 1–5 reference campaign (1280×720):
+
+| Tier | View | Draws | Triangles | Programs | Biggest triangle consumers (per view) |
+|---|---|---:|---:|---:|---|
+| Low | basin | 62 | 407 k | 38 | tissue 86 k, moss 50 k, villi near 49 k, villi far 39 k, chamber frame 29 k |
+| Low | distal | 77 | 639 k | 38 | **arch lattice 187 k**, tissue 114 k, moss 50 k, villi far 43 k, tufts 41 k |
+| Medium | basin | 70 | 820 k | 38 | **villi near 302 k**, moss 92 k, tissue 86 k, villi far 52 k |
+| Medium | distal | 85 | 956 k | 38 | arch lattice 187 k, villi near 142 k, tissue 114 k, moss 92 k |
+| High | basin | 73 | 1.22 M | 38 | **villi near 492 k**, moss 127 k, tissue 86 k, villi far 69 k, tufts 65 k |
+| High | distal | 88 | 1.48 M | 38 | villi near 378 k, arch lattice 187 k, moss 127 k, tissue 114 k, tufts 108 k |
+
+Every machine model together is < 120 k triangles in any view: **the triangle budget is spent on villi, ground
+scatter and the arch lattice, not on machines.** 20–28 transparent meshes are drawn per view.
+
+## Findings
+
+### F1 Renderer setup
+- `WebGLRenderer({ antialias: false })`, `outputColorSpace = SRGBColorSpace`, `toneMapping = ACESFilmicToneMapping`,
+  exposure eased per region by `GameApp.updateFog` (niche 0.92, villus 0.95, basin 0.98, distal 0.95).
+- Pixel ratio = min(devicePixelRatio, tier cap 1.0 / 1.25 / 1.75, pixel budget) × adaptive scale × user scale.
+  Drawing buffer = CSS size × ratio (`renderAudit`: 1280×720 buffer for a 1280×720 canvas at DPR 1 on every tier).
+- Lights: one hemisphere (0.95) + one directional key (1.8), no shadows, **no environment map** (`scene.environment = null`).
+- Fog: `FogExp2` with a bright rose colour (#a04c60–#b0605e), applied in the material shaders.
+
+### F2 Post chain and antialiasing
+| Tier | Path | Scene target | AA | Extra full-screen-ish passes |
+|---|---|---|---|---|
+| Low | scene → **canvas directly** | none | **none** (canvas `antialias:false`) | 0 |
+| Medium | scene → RT → bright (⅛) → blur H → blur V → composite | 1× RGBA8 | **none** (samples 0) | 1 full + 3 at ⅛ res |
+| High | as Medium at ¼ res + haze downsample/blur H/V (¼) + composite with depth haze | 4× MSAA | MSAA ×4 | 1 full + 6 at ¼ res |
+
+Because the scene is drawn into a render target on Medium/High, the canvas `antialias` flag cannot help there; on
+Low it is simply off. **Low and Medium have no antialiasing at all** — hard-edge share (single-pixel luma steps on
+edges) 0.13–0.19 in every baseline view. The bloom/haze passes run on the already tone-mapped image, so they do
+not add aliasing, but they do not remove it either. There is no FXAA/SMAA pass.
+
+### F3 Colour space of the scene target (double sRGB encoding)
+The scene RT is flagged like an XR target so the scene's programs keep tone mapping + sRGB output in-shader (same
+program keys as drawing to the canvas — good, no per-tier recompiles). But its texture is `SRGBColorSpace`, so three
+allocates it as `SRGB8_ALPHA8`: the hardware sRGB-encodes the already sRGB-encoded shader output a second time on
+write and decodes once on read. The composite therefore sees correct display values, but they were stored with
+8 bits after a *second* sRGB curve: near white the storage step is ≈ 2.2/255 of display value instead of 1/255 —
+**half the precision exactly where the glowing liquids and highlights live (banding in bright gradients)**. The
+same mismatch is why M12 had to toggle the XR flag around `initRenderTarget` (the MSAA renderbuffer was RGBA8 while
+the resolve texture was SRGB8_ALPHA8). No pass applies tone mapping twice (the post ShaderMaterials contain no
+`tonemapping_fragment`/`colorspace_fragment`; the composite writes display values straight to the canvas).
+
+### F4 Bloom washes the image out (root cause of "washed-out emissives")
+The bloom threshold is a soft knee from **0.55 to 0.93 of display luma** on the tone-mapped image. The rose fog,
+the haze band, the wet-floor grazing reflection and the pink walls sit at display luma ≈ 0.5–0.7, so large areas of
+*non-emissive* surface pass the threshold; the blurred result is screen-blended back at 0.62 (High) / 0.47
+(Medium). Evidence (`audit-bloom-tonemap-basin.jpg`, same frame): with bloom the amber fermenter dome turns
+pink-white and a violet light column appears over it; without bloom the dome is amber. Image stats, basin hero
+High: mean saturation **0.44 → 0.49** without bloom, clipped share 6.8 % → 5.4 %. M12 raised the High bloom to 0.62
+to make glows "read" — that treated the symptom (emissives look weak) and caused the washout.
+
+### F5 Tone mapping desaturates and hue-shifts emissives
+three.js `ACESFilmicToneMapping` (fitted RRT+ODT with a 1/0.6 pre-exposure) pushes bright saturated colours toward
+yellow/white: the amber liquid reads pale yellow, lime cells read pastel. Same frame, no bloom: ACES saturation 0.49,
+**Neutral (Khronos PBR Neutral) 0.57**, AgX 0.41 (AgX desaturates even more). Neutral keeps base colours below
+≈ 0.8 untouched and compresses only highlights, preserving hue. Available in the installed three 0.187.
+
+### F6 Emissive terms clip to white
+In `Materials.ts` the machine/glass/microbe shaders add many **pure-white** emissive terms: fixed-direction `glint`
+(×1.2 glass, ×1.4 frames, ×0.35 bodies, ×0.6 microbes), a window `streak` (×0.5), near-white fresnel rims
+(`mix(shell, white, 0.5) · rim³`), the meniscus `(liqCol + 0.45) · 1.7` (adds white to every channel), bubbles mixed
+with white. Nothing limits the total, so overlapping terms clip channels to 1.0 and lose hue and surface detail
+(clipped share 3–8 % per baseline view). The emissive is already modulated by patterns (bubbles, depth, fresnel),
+which is good; the problem is additive white and no hue-preserving limit.
+
+### F7 PBR / material families
+| Family | Material today | Problem |
+|---|---|---|
+| Flesh / machine bodies | `MeshStandardMaterial` roughness 0.36, metalness 0 | plastic-glossy; same roughness as caramel frames, pebbles and moss (all share the body program) |
+| Tissue floor/walls | roughness 0.6 (0.2 on wet floor), `envMapIntensity 0` | ok; wet floor gloss faked by emissive haze reflection |
+| Glass shells | roughness **0.12**, transparent, DoubleSide | under a 1.8 key light GGX gives hot specular spots; plus emissive glint ×1.2 + streak → blow-out |
+| Caramel frames | body program with aGlow ≥ 2 | look made only of emissive (honey edges, glint ×1.4); no own roughness |
+| Liquid | glass program, emissive only | fine pattern work, but clipped (F6) |
+| Microbe jelly | roughness 0.32 | ok; white glint and rim clip |
+| "Metal" tool (bronze barrel, brass rings) | body program, **metalness 0** | there is no metal anywhere: no metalness and no environment to reflect, so bronze is orange plastic |
+
+No organic material is metallic (good). The real gap is **no environment lighting**: without an env map, specular
+can only come from the two analytic lights, so glass/metal/wet looks are all faked with additive white emissive.
+
+### F8 Normals and shading seams (`seamStats`, built in Node from the real scene builders)
+| Geometry | Seam positions | Flat-shaded tris | Root cause |
+|---|---:|---:|---|
+| Region tissue (walls+floor), per region | 2 455–3 450 | 3–4 % | wall/alcove builders emit **non-indexed triangle soups** then call `computeVertexNormals` → facet normals (faceted walls) |
+| Villus near LOD (×330 instances in view) | 31 / 728 | 0 | `wobble()` displaces then `computeVertexNormals` on an indexed capsule: the UV seam column is split → hard vertical seam on every villus |
+| Distal arch lattice | 1 124 | 0 | wobbled spheres/tubes (same as above) |
+| Basin chamber frame | 113 | 0 | same |
+| Machine models (fermenter 88, enzymeGland 158, defensiveColony 165, mucusGland 91, nutrientMixer 75 …) | 1–165 | 0–18 % | wobbled lathe/sphere seams; octahedron gems are intentional facets |
+| Ground scatter moss / tufts | 3 / 16 | ≈ 0 | wobbled spheres |
+| Crystals | 28 / 58 | 100 % | intentional faceted crystals (kept) |
+No `flatShading` flag is set anywhere; no negative scales are used; `flipFaces` flips normals consistently.
+
+### F9 Tessellation is not a per-tier parameter
+- Machines: High uses `MachineModels.ts`; Low and Medium use **`MachineModelsLow.ts`, a 787-line copy** with every
+  segment count halved (swapped per tier). Medium therefore draws the Low machine silhouettes.
+- Landmarks (arch lattice 187 k tris, chamber frame 29 k), scatter, cavern and the held tool use one fixed
+  tessellation on every tier — Low draws the 187 k-triangle arch lattice.
+- Counts are not tied to size: scatter sprout bulbs (4.5 cm) are 12×8 spheres, the moss carpet a 40×20 sphere.
+
+### F10 LOD
+- Villi: two instanced buckets split at 7 / 14 / 22 m (Low / Medium / High): near capsule **1 496 tris**, far
+  capsule **112 tris** (13 : 1, no middle step) → visible popping at the split and 300–490 k triangles in the near
+  bucket on Medium/High.
+- Ground scatter: no LOD and no culling (bounding sphere = whole region): every instance of every layer is drawn
+  at full detail wherever the camera looks (moss alone 3 848 tris × instances).
+- Machines: no distance LOD (small share, see baseline table).
+
+### F11 Transparent overdraw
+20–28 transparent meshes per view: additive haze cards and shafts, motes/bubbles (points), mucus films, glass shells
+(DoubleSide), pads. In the basin hero view an additive shaft column and the bloom of the pink fog wash the whole
+lower-right third (`before-high-basinHero.jpg`).
+
+### F12 Ambient occlusion / contact
+No AO of any kind. Machines get one soft contact disc each (`MachineViews`); colonies' microbes, scatter and
+landmark roots have no contact darkening, so parts read as floating primitives where they meet.
+
+### F13 Stretched primitives
+Scatter: moss carpet = sphere scaled to 20 % height (pinched poles), moss bumps / tufts / pebbles = squashed UV
+spheres; sprout bulbs = stretched spheres. Machines use many non-uniformly scaled spheres for lobes/segments.
+
+### F14 Resolution / DPR
+- Native resolution on every tier at DPR 1 (buffer = CSS size). On a DPR 2 display High is capped at 1.75 →
+  the browser upsamples 1.75 → 2 (slightly soft) although the pixel budget would allow 2.
+- A DPR change without a window resize (moving the window to another monitor, browser zoom) is not observed.
+- Post targets follow the drawing buffer every frame (correct); bloom/haze targets are ¼ / ⅛ res by design.
+
+### F15 Tier default
+Settings default to Medium for everyone; the GPU string is read only for the stats panel.
+
+## Fix plan (one commit per area; costs re-measured after each)
+1. Normals → `smoothNormals()` (weld by position, crease angle) in the shared kit, used by `wobble` and every wall builder.
+2. Tessellation → `withTessellation(scale)` + `sphere/torus/capsule/cylinder/lathe/tube` factories in GeometryKit;
+   tier scales Low 0.5 / Medium 0.75 / High 1.25; `MachineModelsLow.ts` deleted.
+3. LOD → three-bucket villi LOD with a middle mesh; distance buckets for ground scatter.
+4. Organic shapes → lathe-profile cushions/pebbles/bulbs from the factories instead of squashed spheres.
+5. Colour pipeline + tone mapping + bloom → RGBA8 scene target (single encode), Neutral tone mapping, bloom threshold
+   above the fog/haze range and lower strength.
+6. Emissive → hue-preserving emissive limiter and tinted (not white) highlight terms.
+7. PBR → small procedural PMREM environment, per-family roughness/metalness inside the shared programs, glints
+   replaced by real env specular.
+8. AA → FXAA folded into the composite for Low/Medium (Low goes through the cheap composite), MSAA ×4 on High.
+9. DPR → High cap 2, DPR-change listener; first-launch tier from the GPU string.
+10. AO → baked vertex AO in `mergeParts` (ground + part-proximity occlusion), contact discs under colonies.
+
+## Fix log
+(root cause → fix → evidence → cost; filled per commit)

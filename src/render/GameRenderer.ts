@@ -19,6 +19,8 @@ export class GameRenderer {
   readonly adaptive = new AdaptiveResolution();
   preset: QualityPreset = QUALITY_PRESETS.medium;
   userScale = 1;
+  /** Multiplier on the per-region exposure (M13 A/B tweaks; 1 in play). */
+  exposureScale = 1;
   contextLost = false;
   /** Soft bloom (Medium/High only). */
   readonly post = new PostFX();

@@ -37,9 +37,11 @@ import { CollisionWorld } from '../world/CollisionWorld';
 import { buildWorldCollision, type WorldGates } from '../world/WorldLayout';
 import { NeuralLog } from '../ui/NeuralLog';
 import { RegionMap } from '../ui/RegionMap';
-import { Color, FogExp2, Frustum, Matrix4, Sphere } from 'three';
+import { ACESFilmicToneMapping, AgXToneMapping, Color, FogExp2, Frustum, Matrix4, NeutralToneMapping, NoToneMapping, Sphere } from 'three';
+const TONE_MAPPINGS = { aces: ACESFilmicToneMapping, neutral: NeutralToneMapping, agx: AgXToneMapping, none: NoToneMapping } as const;
 import { Gameplay } from './Gameplay';
 import { RollingSamples } from './PerfStats';
+import { renderAuditOf } from '../render/RenderAudit';
 import { installTestBridge } from './TestBridge';
 import { SettingsStore, defaultSettings, type Settings } from './Settings';
 import { FinaleConsole } from '../ui/FinaleConsole';
@@ -1653,7 +1655,8 @@ export class GameApp {
       const ex = EXPOSURE.niche + (EXPOSURE.villus - EXPOSURE.niche) * k;
       const exB = ex + (EXPOSURE.basin - ex) * kb;
       const exD = exB + (EXPOSURE.distal - exB) * kd;
-      const next = r.toneMappingExposure + (exD - r.toneMappingExposure) * Math.min(1, dt * 1.5 + (dt === 0 ? 1 : 0));
+      const exT = exD * (this.renderer?.exposureScale ?? 1);
+      const next = r.toneMappingExposure + (exT - r.toneMappingExposure) * Math.min(1, dt * 1.5 + (dt === 0 ? 1 : 0));
       if (Math.abs(next - r.toneMappingExposure) > 1e-4) r.toneMappingExposure = next;
     }
   }
@@ -1866,6 +1869,33 @@ export class GameApp {
       },
       /** Current settings (persisted separately from saves). */
       settings: () => ({ ...this.settings.get(), bindings: { ...this.settings.get().bindings } }),
+      /**
+       * M13 render audit (debug only): renderer configuration, render targets and a per-mesh
+       * breakdown of what the current camera draws (frustum-culled like three.js: triangles ×
+       * instances, material type and flags). Read-only; allocates, so never call it in a timing run.
+       */
+      /**
+       * M13 A/B switch (debug only): change tone mapping / exposure / bloom on the live frame so a
+       * root cause can be isolated on identical content. Tone-mapping changes recompile programs
+       * (debug screenshots only — never used in play or timing runs).
+       */
+      renderTweak: (o: { toneMapping?: 'aces' | 'neutral' | 'agx' | 'none'; exposureScale?: number; bloom?: number; knee?: [number, number]; fxaa?: number }) => {
+        const r = this.renderer;
+        if (!r) return null;
+        if (o.toneMapping) {
+          r.renderer.toneMapping = TONE_MAPPINGS[o.toneMapping];
+          this.world?.scene.traverse((x) => {
+            const m = (x as { material?: { needsUpdate: boolean } }).material;
+            if (m) m.needsUpdate = true;
+          });
+        }
+        if (o.exposureScale !== undefined) r.exposureScale = o.exposureScale;
+        if (o.bloom !== undefined) r.post.intensity = o.bloom;
+        if (o.knee) r.post.knee.set(o.knee[0], o.knee[1]);
+        if (o.fxaa !== undefined) r.post.fxaaOverride = o.fxaa;
+        return r.post.describe();
+      },
+      renderAudit: () => (this.renderer && this.world ? renderAuditOf(this.renderer, this.world.scene) : null),
       /** Clears the rolling frame stats so a measurement window starts clean. */
       resetFrameStats: () => {
         this.frameTimes.clear();

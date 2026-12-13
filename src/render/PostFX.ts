@@ -49,6 +49,10 @@ export class PostFX {
   private readonly size = new Vector2();
   /** Bloom strength (restrained; raised slightly during the ending). */
   intensity = 0.62;
+  /** Bloom soft-knee threshold on display luma (lo, hi). */
+  readonly knee = new Vector2(0.55, 0.93);
+  /** M13 A/B: -1 = tier default, else force the FXAA amount. */
+  fxaaOverride = -1;
 
   constructor() {
     this.sceneRT = new WebGLRenderTarget(1, 1, { depthBuffer: true, stencilBuffer: false });
@@ -199,6 +203,7 @@ export class PostFX {
     renderer.setRenderTarget(this.sceneRT);
     renderer.render(scene, camera);
     this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
+    (this.bright.uniforms.uKnee!.value as Vector2).copy(this.knee);
     (this.bright.uniforms.uTexel!.value as Vector2).set(1 / this.sceneRT.width, 1 / this.sceneRT.height);
     this.pass(renderer, this.bright, this.a);
     this.blur.uniforms.tSrc!.value = this.a.texture;
@@ -212,7 +217,7 @@ export class PostFX {
       this.bright.uniforms.tSrc!.value = this.sceneRT.texture;
       (this.bright.uniforms.uKnee!.value as Vector2).set(-2, -1);
       this.pass(renderer, this.bright, this.c);
-      (this.bright.uniforms.uKnee!.value as Vector2).set(0.55, 0.93);
+      (this.bright.uniforms.uKnee!.value as Vector2).copy(this.knee);
       this.blur.uniforms.tSrc!.value = this.c.texture;
       (this.blur.uniforms.uDir!.value as Vector2).set(1.5 / this.c.width, 0);
       this.pass(renderer, this.blur, this.d);
@@ -228,6 +233,12 @@ export class PostFX {
     this.composite.uniforms.tBloom!.value = this.a.texture;
     this.composite.uniforms.uIntensity!.value = this.intensity * this.tierIntensity;
     this.pass(renderer, this.composite, prev);
+  }
+
+  /** M13 audit: every render target this chain owns (size, MSAA samples, format, colour space). */
+  describe(): { name: string; w: number; h: number; samples: number; colorSpace: string; type: number; depth: boolean }[] {
+    const d = (name: string, t: WebGLRenderTarget) => ({ name, w: t.width, h: t.height, samples: t.samples, colorSpace: t.texture.colorSpace, type: t.texture.type, depth: !!t.depthTexture || t.depthBuffer });
+    return [d('scene', this.sceneRT), d('bloomA', this.a), d('bloomB', this.b), d('hazeC', this.c), d('hazeD', this.d)];
   }
 
   dispose(): void {
