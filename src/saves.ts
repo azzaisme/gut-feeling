@@ -1,3 +1,4 @@
+import {accessible,project,maze,cell} from './frontier.ts'
 import {genes,sites} from './ecology.ts'
 import {requests} from './requests.ts'
 import {campaign} from './campaign.ts'
@@ -42,7 +43,7 @@ import {defs,resources,cap,get,inputs,outputs,upgrades} from './sim.ts'
 export function parseSave(raw){
  const check=x=>{if(!x)throw Error('Invalid campaign')}
  function decode(text){
-  check(typeof text==='string'&&text.length<2097152)
+  check(typeof text==='string'&&text.length<8388608)
   return JSON.parse(text,(k,v)=>{
    check(!['__proto__','constructor','prototype'].includes(k)&&!/[<>"]/.test(k))
    if(typeof v==='number')check(Number.isFinite(v))
@@ -52,7 +53,7 @@ export function parseSave(raw){
  }
  const a=decode(raw),positive=x=>Number.isSafeInteger(x)&&x>0
  function validate(c){
-  check(c.version===7&&positive(c.stage)&&c.stage<=6&&c.zones.length===Math.min(4,c.stage)&&Number.isInteger(c.at)&&c.zones[c.at])
+  check(c.version===7&&positive(c.stage)&&c.stage<=6&&(c.zones.length===Math.min(4,c.stage)||c.zones.length===12)&&accessible(c,c.at)&&Number.isInteger(c.at)&&c.zones[c.at])
   check(Number.isInteger(c.clock)&&Number.isInteger(c.seed)&&Number.isFinite(c.event.left)&&Object.hasOwn(events,c.event.id)&&['quiet','forecast','active','recovery'].includes(c.event.mode))
   check(c.trial===null||c.stage===6&&Number.isFinite(c.trial)&&c.trial>=-30&&c.trial<360)
   check(['','win','loss'].includes(c.result)&&c.seen&&typeof c.seen==='object')
@@ -98,7 +99,26 @@ export function parseSave(raw){
    p.nodes.forEach(machine)
    for(let l of p.links)check(get(p,l.from)&&get(p,l.to)&&resources.includes(l.key))
   }
+  const relics=c.relics??[]
+  check(Array.isArray(relics)&&new Set(relics).size===relics.length&&relics.every(i=>Number.isInteger(i)&&i>=0&&i<8&&c.zones[i+4]?.voyage?.level>0))
   for(let [i,z] of c.zones.entries()){
+   z.relics=relics
+   if(i<4)check(!z.voyage&&(!z.visited||i<c.stage))
+   else{
+    const v=z.voyage,l=v.level,p=project(i-4,l)
+    check(Number.isInteger(l)&&l>=0&&l<=5&&typeof v.claimed==='boolean'&&relics.includes(i-4)===(l>0))
+    check(Array.isArray(v.charted)&&v.charted.length===l+Number(v.claimed)&&v.charted.every(positive))
+    check(Array.isArray(v.secrets)&&new Set(v.secrets).size===v.secrets.length&&v.secrets.every(n=>Number.isInteger(n)&&n>=0&&n<=l&&n<5))
+    check(Number.isFinite(v.work)&&v.work>=0&&v.work<=(p?.work??0)&&(!v.claimed||!!p))
+    check(Array.isArray(v.paid)&&v.paid.length===2&&v.paid.every((x,j)=>Number.isFinite(x)&&x>=0&&x<=(p?.goals[j]??0)+1e-6))
+    if(v.route!=null){
+     const m=maze(i-4,l),r=v.route
+     check(z.visited&&!v.claimed&&p&&c.stage>=p.stage&&[r.x,r.z,r.yaw,r.pitch].every(Number.isFinite))
+     check([r.x,r.z].every(x=>x>0&&x<m.size*cell)&&m.tiles[m.at(r.x,r.z)]===1)
+     check(Array.isArray(r.visited)&&r.visited.length<=m.tiles.length&&r.visited.every(n=>Number.isInteger(n)&&m.tiles[n]===1))
+     check(Array.isArray(r.lit)&&r.lit.every((n,j)=>n===m.seals[j])&&typeof r.cache==='boolean'&&r.cache===v.secrets.includes(l))
+    }
+   }
    check(z.index===i&&z.stage===c.stage&&z.nodes[0].kind==='collector'&&z.patches.length<=8&&z.buds.length===10)
    for(let k of ['bio','time','recovery','hydration','nutrients','lining','bloom','pressure','next'])check(Number.isFinite(z[k]))
    check(z.bio>=0&&Array.isArray(z.samples)&&Array.isArray(z.mods)&&Array.isArray(z.patches))

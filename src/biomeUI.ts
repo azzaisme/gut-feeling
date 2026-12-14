@@ -80,15 +80,16 @@ export function biomeUI({campaign,player,icons,dialog,resume,save,tone,refresh,s
   const phase=routine(e),current=routines[phase]
   if(page==='host'){
    const awake=c.stage>=2&&c.trial===null
-   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),url('+['cavern','forest','basin','barrier'][c.at]+'.png)"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start the host’s daily routine.')+'</div>'+
-   '<p>Recovery across visited districts drives host health. Above 80%, blooms grow more slowly. Below 45%, they accelerate.</p>'+
-   grid(c.zones.map((q,i)=>card(regions[i],q.visited?round(q.recovery)+'% recovery · '+round(q.wild?.size||0)+'% wild growth'+meter(q.recovery)+meter(q.wild?.size||0,'#ff9891'):'Awaiting first visit',i===c.at?'<small>CURRENT DISTRICT</small>':action('visit','Travel',i))))+
+   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),url('+['cavern','forest','basin','barrier'][c.at%4]+'.png)"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start the host’s daily routine.')+'</div>'+
+   '<p>Recovery across visited core districts drives host health. Above 80%, blooms grow more slowly. Below 45%, they accelerate.</p>'+
+   grid(c.zones.map((q,i)=>!q.visited&&(i>=4||i>=c.stage)?'':card(regions[i],q.visited?round(q.recovery)+'% recovery · '+round(q.wild?.size||0)+'% wild growth'+meter(q.recovery)+meter(q.wild?.size||0,'#ff9891'):'Awaiting first visit',i===c.at?'<small>CURRENT DISTRICT</small>':action('visit','Travel',i))))+
    '<p>Two thriving colonies of one guild can seed a wild strain. It consumes water, damages lining and migrates at 70%. Feed a second local guild to restore diversity.</p>'+
    (z.wild?.size>=10?action('purge','Prune 45 growth · 5 biomass')+action('wild','Bank '+defs[z.wild.kind].name+' trait · 5 biomass'):'')+
    (e.news.length?'<p>'+e.news.join('<br>')+'</p>':'')
   }
   if(page==='survey'){
-   body='<p>'+e.found.length+' / 12 samples recovered. Track a site, walk within 2.7 m of the helix and press E with your scanner. Each find grants two insight, a gene sample and a permanent resource within 3.5 m.</p>'+
+   if(z.voyage)body='<p>Regional samples are in the core districts. Here, enter the hollow to find relics and buried caches.</p>'+action('frontier','Open expedition',z.index,true)+action('atlas','Core atlas')
+   else body='<p>'+e.found.length+' / 12 samples recovered. Track a site, walk within 2.7 m of the helix and press E with your scanner. Each find grants two insight, a gene sample and a permanent resource within 3.5 m.</p>'+
     grid(sites.filter(a=>a.region===c.at).map(a=>{
      const found=e.found.includes(a.id),near=dist(a,p)<=2.7
      return card(a.name,(found?a.story:genes[a.gene][0]+' · '+dist(a,p).toFixed(1)+' m away')+'<br>'+deposits[a.id%3][1],found?'<strong>'+deposits[a.id%3][0]+' active</strong>':action(near?'collect':'track',near?'Take sample':e.track===a.id?'Stop tracking':'Track site',a.id,true),images['flower'+a.id%3]||images[['digester','vacuole','gland'][a.id%3]])
@@ -117,7 +118,7 @@ export function biomeUI({campaign,player,icons,dialog,resume,save,tone,refresh,s
   }
   if(page==='cargo'){
    const n=stores.find(q=>q.id===origin)||stores[0]
-   body='<p>Export surplus between matching storage tanks. Each district shares '+(e.rank[0]>=2?2:1)+' unit/s of freight capacity. Priority ships first, then earlier routes. Local reserves stay protected.</p>'
+   body='<p>Export surplus between matching storage tanks. Each district shares '+((e.rank[0]>=2?2:1)+(c.relics?.includes(5)?.5:0))+' unit/s of freight capacity. Priority ships first, then earlier routes. Local reserves stay protected.</p>'
    if(n){
     origin=n.id
     choices=c.zones.flatMap((b,i)=>i===c.at||!b.visited?[]:b.nodes.filter(m=>defs[m.kind].storage&&m.key===n.key).map(m=>({i,n:m})))

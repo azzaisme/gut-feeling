@@ -26,7 +26,7 @@ export function fulfil(c,signal){
  j.left-=.25
  if(loc<0){
   if(topology(c)!==j.topology)j.left=0
-  else if(c.zones.every(q=>q.recovery>=80))j.work+=.25
+  else if(c.zones.slice(0,4).every(q=>q.recovery>=80))j.work+=.25
  }else if((kind!=='vent'||z.pressure<40)&&(kind!=='repair'||z.bloom<35)){
   j.work+=z.nodes.reduce((n,a)=>n+(a.kind===kind?a.rate*.25:0),0)
  }

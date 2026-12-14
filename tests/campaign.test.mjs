@@ -3,8 +3,28 @@ import assert from 'node:assert/strict'
 import {add,connect,evolve,harvest,plant,valid} from '../classic/sim.ts'
 import {campaign,step,travel,attack,begin,task,stock} from '../classic/campaign.ts'
 import fs from 'node:fs'
-test('Every caption has a bundled voice track',()=>{
- for(let k in JSON.parse(fs.readFileSync('src/lines.json')))assert.ok(fs.statSync('public/voice/'+k+'.mp3').size>8000)
+import {narrator} from '../src/voice.ts'
+test('Every caption uses matching audio, local speech or silent text without requesting stale clips',t=>{
+ const caption={},book={seen:{},history:[]}
+ let clip='',spoken
+ const local={localService:true,lang:'en-AU'}
+ globalThis.Audio=class{pause(){} play(){return Promise.resolve()} set src(path){clip=path}}
+ globalThis.document={getElementById:()=>caption,addEventListener(){}}
+ globalThis.window={speechSynthesis:{getVoices:()=>[{lang:'en-US',localService:false},local],speak:u=>{spoken=u},cancel(){}}}
+ window.SpeechSynthesisUtterance=globalThis.SpeechSynthesisUtterance=class{constructor(text){this.text=text}}
+ const voice=narrator(()=>book,()=>true)
+ t.after(()=>{voice.stop();for(const key of ['Audio','document','window','SpeechSynthesisUtterance'])delete globalThis[key]})
+ const recorded=JSON.parse(fs.readFileSync('src/recorded.json'))
+ for(const [k,text] of Object.entries(voice.lines)){
+  clip='';spoken=null;voice.say(k,true,true)
+  assert.equal(caption.textContent,text)
+  if(recorded[k]===text)assert.equal(clip,'voice/'+k+'.mp3')
+  else{assert.equal(clip,'');assert.equal(spoken.text,text);assert.equal(spoken.voice,local)}
+ }
+ window.speechSynthesis.getVoices=()=>[]
+ voice.say('intro',true,true)
+ assert.equal(caption.hidden,false)
+ assert.equal(caption.textContent,voice.lines.intro)
 })
 test('Full dinner, background production, failure, checkpoint and retry',()=>{
  let c=campaign(),s=c.zones[0]

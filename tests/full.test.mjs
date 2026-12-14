@@ -1,7 +1,7 @@
 import test from 'node:test'
 import {launch,graft,discover,sites,research} from '../src/ecology.ts'
 import assert from 'node:assert/strict'
-import {campaign,step,travel,attack,begin,ready,guilds,stock,weather,buy,respec} from '../src/campaign.ts'
+import {campaign,openWorld,step,travel,attack,begin,ready,guilds,stock,weather,buy,respec} from '../src/campaign.ts'
 import {layout} from '../src/plans.ts'
 import {newGame,add,plant,linkInfo,connect,remove,unlink,undo,harvest,stamp,blueprint,resources,defs,cap} from '../src/sim.ts'
 import {transfer,batch,automate,program,supply} from '../src/metabolism.ts'
@@ -14,7 +14,7 @@ function bounds(c){
  }
 }
 test('six real stages, one immune dispatch, loss, checkpoint restore, autonomous win',()=>{
- let c=campaign()
+ let c=campaign();openWorld(c)
  function run(t,until=7){
   for(let j=0;j<t*4&&c.stage<until;j++){
    if(c.trial===null&&j%40===0)for(let i=0;i<10;i++)harvest(c.zones[c.at],i)

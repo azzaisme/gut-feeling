@@ -1,2 +1,6 @@
 node_modules/
 .sites-runtime/
+# Local secrets written by `elevenlabs onboard`
+/.env
+/.takes/
+/.env.*

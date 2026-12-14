@@ -1,3 +1,4 @@
+import {frontiers} from './frontier'
 import {pigment} from './specimens'
 import {sites} from './ecology'
 import {motionOf,active,rush} from './reflex'
@@ -198,7 +199,8 @@ export async function software(canvas,cam,bg){
   }
   for(let [x,z,h,j] of [...rows,...plants])spr('field'+j,x,z,h)
   const hp=health(s)/100
-  for(let j=0;j<12;j++){let a=(j+.5)*Math.PI/6;if(Math.cos(a)<-.93)continue;spr('crown'+s.index,12.5*Math.sin(a),12.5*Math.cos(a),[4,7,5,6][s.index]*(.64+.48*hp+.02*Math.cos(t+j)),0)}
+  const skin=frontiers[s.index-4]?.skin??s.index
+  for(let j=0;j<12;j++){let a=(j+.5)*Math.PI/6;if(Math.cos(a)<-.93)continue;spr('crown'+skin,12.5*Math.sin(a),12.5*Math.cos(a),[4,7,5,6][skin]*(.64+.48*hp+.02*Math.cos(t+j)),0)}
   shoal(t,hp,(i,x,y,z,r,w)=>spr('swimmer'+i%3,x,z,r,y-r*.5,1+.059*Math.sin(w)))
   for(let [x,z,r,k,g] of beds)if(hp>=g&&!s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<1.14))spr('flower'+k,x+.041*Math.sin(t*1.7+z)*r,z,r*1.16,0,g?Math.min(1,.16+(hp-g)*16):1)
   for(let j=0;j<95;j++){

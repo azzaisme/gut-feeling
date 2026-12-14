@@ -76,7 +76,7 @@ export function plant(s,k,p,player,key){
 }
 export function harvest(s,i){
  let b=s.buds[i];if(!b||b.ready>s.time)return false
- s.chargeBuds=Math.min(3,(s.chargeBuds||0)+1);b.ready=s.time+45;s.bio+=6;s.harvests++;return true
+ s.chargeBuds=Math.min(3,(s.chargeBuds||0)+1);b.ready=s.time+(s.relics?.includes(0)?37:45);s.bio+=6;s.harvests++;return true
 }
 export function linkInfo(s,a,b,want='',reinforced=false){
  if(!a||!b||a===b)return {error:'Pick two different organisms'}

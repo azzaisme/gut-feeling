@@ -1,11 +1,12 @@
+import {frontiers,accessible,startSite,localWeather,advanceSite,siteTask} from './frontier.ts'
 import {nourish,ecosystem,conditions,cultivate,freight,lifecycle,hazards,contract} from './ecology.ts'
 import {active,rush} from './reflex.ts'
 import {fulfil} from './requests.ts'
 import {monitor} from './director.ts'
 import {dt,defs,dist,get,newGame,live,sockets,upgrades,connected} from './sim.ts'
 import {metabolism,baseMix,clamp,viable} from './metabolism.ts'
-export const regions=['The Cradle','Villus Forest','Fermentation Basin','Distal Barrier']
-export const skies=['cavern','forest','basin','barrier']
+export const regions=['The Cradle','Villus Forest','Fermentation Basin','Distal Barrier',...frontiers.map(f=>f.name)]
+export const skies=['cavern','forest','basin','barrier',...frontiers.map(f=>['cavern','forest','basin','barrier'][f.skin])]
 export const chapters=['First responders','A thirsty forest','Under pressure','The last line','Rainy day fund','Dinner service']
 export const briefs=[
  'Link Collector → Digester for food. Send amino and lipid to separate tissue uptake sockets, and fibre to overflow. Deliver 25 sugar and reach 60 vitality.',
@@ -26,16 +27,27 @@ function seed(z,strength,gate=0){
  return true
 }
 function district(z){
- let [hydration,nutrients,lining,bloom,pressure]=defaults[z.index]
+ let [hydration,nutrients,lining,bloom,pressure]=defaults[z.index%4]
  Object.assign(z,{hydration,nutrients,lining,bloom,pressure,drained:0,mucus:0,vitality:35,recovery:35,samples:[],patches:[],sequence:1,high:0,critical:0,emergency:0,spread:0,visited:!z.index,trend:0,previous:35,metrics:{},suppressed:0})
- let count=[1,1,3,4][z.index]
+ let count=[1,1,3,4][z.index%4]
  for(let i=0;i<count;i++)seed(z,2*bloom/count)
  return z
 }
 export function campaign(old=newGame()){
  return {version:7,zones:[district(old)],at:0,stage:1,hold:0,miss:0,points:0,clock:0,phase:'first',trial:null,average:[],history:[],seen:{},result:'',attempts:0,seed:72051,prior:[],achieved:[],mods:[],reports:[],plans:[],orders:0,interventions:0,buffered:0,authored:[],event:{id:'first',mode:'active',left:60},taught:[],scfa:0}
 }
+export function openWorld(c){
+ if(c.zones.length===12)return
+ for(let i=c.zones.length;i<12;i++){
+  const z=district(newGame(i,c.stage))
+  if(i>=4)startSite(z)
+  z.mods=c.mods;c.zones.push(z)
+ }
+ ecosystem(c)
+}
 export function travel(c,i){
+ if(!accessible(c,i))return c.zones[c.at]
+ if(i>=4)openWorld(c)
  let a=c.zones[c.at],b=c.zones[i]
  if(!b)return a
  b.bio=a.bio;b.visited=true;c.at=i;return b
@@ -51,10 +63,10 @@ export function respec(c){
  for(let z of c.zones)z.mods=c.mods
  return true
 }
-export const guilds=c=>['colony','protein','fibre'].map(k=>c.zones.some(z=>z.nodes.some(n=>n.kind===k&&viable(n)&&live(z,n))))
-export const stock=c=>['water','mixed'].map(k=>c.zones.reduce((a,z)=>a+z.nodes.filter(n=>defs[n.kind].storage&&n.key===k&&live(z,n)&&z.links.some(l=>l.to===n.id)).reduce((v,n)=>v+n.inv[k],0),0))
+export const guilds=c=>['colony','protein','fibre'].map(k=>c.zones.slice(0,4).some(z=>z.nodes.some(n=>n.kind===k&&viable(n)&&live(z,n))))
+export const stock=c=>['water','mixed'].map(k=>c.zones.slice(0,4).reduce((a,z)=>a+z.nodes.filter(n=>defs[n.kind].storage&&n.key===k&&live(z,n)&&z.links.some(l=>l.to===n.id)).reduce((v,n)=>v+n.inv[k],0),0))
 export const mean=c=>c.average.reduce((a,b)=>a+b,0)/Math.max(1,c.average.length)
-export const ready=c=>c.zones.length===4&&c.zones.every(z=>z.recovery>=65)&&guilds(c).every(Boolean)&&stock(c).every(x=>x>=30-1e-6)
+export const ready=c=>c.stage>=4&&c.zones.slice(0,4).every(z=>z.recovery>=65)&&guilds(c).every(Boolean)&&stock(c).every(x=>x>=30-1e-6)
 export function begin(c){
  if(c.stage!==6||c.trial!==null||c.result||!ready(c))return false
  c.trial=-30;c.attempts++;c.average=[];c.interventions=0;return true
@@ -77,6 +89,8 @@ function environment(c,z,w){
   if(mend)p.coat=Math.max(p.coat,dt)
   if(z.metrics.m>.02)p.coat=30
   let growth=.12*(1-z.lining/110)*w.growth*(1-p.strength/110)+(waste?.04:0)-(z.lining>65?.06:0)-Math.min(.76,(z.research?.[3]>=2?.378:.28)*guards)-(p.coat>0?.12:0)
+  if(z.index===10&&z.lining<70)growth+=.038
+  if(z.relics?.includes(6)&&guards)growth-=.056*guards
   if(z.index<2&&z.nodes.some(n=>n.feed>.55))growth-=.10
   if(z.order?.id===p.id&&z.order.eta<=0)growth-=z.order.rate
   p.coat=Math.max(0,p.coat-dt);p.strength=clamp(p.strength+growth*dt)
@@ -98,7 +112,7 @@ function spread(c,z){
  if(z.high<30||z.spread>z.time)return
  let p=z.patches.find(p=>p.strength>8)
  if(!p)return
- let b=c.zones.find(q=>q.visited&&Math.abs(q.index-z.index)===1&&q.lining<50&&z.lining<50&&q.patches.length<8)
+ let b=c.zones.find(q=>!!q.voyage===!!z.voyage&&q.visited&&Math.abs(q.index-z.index)===1&&q.lining<50&&z.lining<50&&q.patches.length<8)
  if(seed(b||z,8,b?Math.sign(z.index-b.index):0)){p.strength-=8;z.spread=z.time+60}
 }
 function forecast(c){
@@ -119,7 +133,7 @@ function schedule(c){
   e.mode='active';e.left=events[e.id][2]
   if(e.id==='bloom')seed(c.zones[3],14)
  }else if(e.mode==='active'){
-  const failed=c.zones.filter(z=>e.id==='dry'||e.id==='water'?z.hydration<50:e.id==='bloom'?z.bloom>35:e.id==='fibre'?z.pressure>=60:!z.nodes.some(viable))
+  const failed=c.zones.slice(0,4).filter(z=>e.id==='dry'||e.id==='water'?z.hydration<50:e.id==='bloom'?z.bloom>35:e.id==='fibre'?z.pressure>=60:!z.nodes.some(viable))
   e.failed=failed.map(z=>regions[z.index]);e.mode='recovery';e.left=25
  }else{
   if(e.mode==='recovery'){
@@ -152,7 +166,7 @@ export function weather(c){
 }
 function unlock(c){
  c.stage++;c.points+=3;c.hold=c.miss=0;c.zones[c.at].bio+=30
- if(c.stage<=4)c.zones.push(district(newGame(c.stage-1,c.stage)))
+ if(c.stage<=4&&c.zones.length<4)c.zones.push(district(newGame(c.stage-1,c.stage)))
  for(let z of c.zones){z.stage=c.stage;z.mods=c.mods;sockets(z)}
  c.authored.push(...({2:['breakfast','water'],3:['fibre'],4:['bloom'],5:['dinner','dry']}[c.stage]||[]))
 }
@@ -160,7 +174,7 @@ export function audit(c){
  const reasons=[]
  if(mean(c)<75)reasons.push('Final mean below 75.')
  guilds(c).forEach((x,i)=>{if(!x)reasons.push(['Generalist','Protein','Fibre'][i]+' guild needs feed.')})
- for(let z of c.zones){
+ for(let z of c.zones.slice(0,4)){
   if(z.recovery<55)reasons.push(regions[z.index]+' below 55 recovery.')
   if(z.bloom>35)reasons.push(regions[z.index]+' bloom above 35.')
  }
@@ -181,15 +195,17 @@ export function step(c,emit=()=>{},signal=()=>{}){
   for(let n of z.nodes)if(defs[n.kind].storage)n.capacity=defs[n.kind].storage*(c.mods.includes(3)?1.25:1)
   let before=z.bio,acid=z.acids
   nourish(e,z)
-  metabolism(z,w,z===a?emit:()=>{})
-  cultivate(c,z,w,signal)
+  const climate=localWeather(z,w)
+  metabolism(z,climate,z===a?emit:()=>{})
+  if(z.voyage)advanceSite(z)
+  cultivate(c,z,climate,signal)
   if(z!==a)a.bio+=z.bio-before
-  if(c.stage>=3)c.scfa+=z.acids-acid
-  environment(c,z,w);monitor(z)
+  if(!z.voyage&&c.stage>=3)c.scfa+=z.acids-acid
+  environment(c,z,climate);monitor(z)
  }
  fulfil(c,signal)
- for(let z of c.zones)spread(c,z)
- if(c.stage===4&&!c.orders)for(let z of c.zones.slice(2)){
+ for(let z of c.zones)if(z.visited)spread(c,z)
+ if(c.stage===4&&!c.orders)for(let z of c.zones.slice(2,4)){
   if(!z.patches.length&&z.nodes.some(n=>n.kind==='beacon'&&n.charge>=99.999&&live(z,n)))seed(z,12)
  }
  if(a.bio<12)a.bio=Math.min(12,a.bio+.15*dt)
@@ -197,7 +213,7 @@ export function step(c,emit=()=>{},signal=()=>{}){
  lifecycle(c,signal,gs.every(Boolean))
  gs.forEach((yes,i)=>{if(yes&&!c.taught.includes(i)){c.taught.push(i);c.points++}})
  if(c.trial!==null){
-  c.average.push(c.zones.reduce((v,z)=>v+z.recovery,0)/4)
+  c.average.push(c.zones.slice(0,4).reduce((v,z)=>v+z.recovery,0)/4)
   if(c.average.length>120)c.average.shift()
   c.trial+=dt
   if(c.trial>=360){c.failed=audit(c);c.result=c.failed.length?'loss':'win';c.trial=null;c.phase='normal';signal(c.result)}
@@ -208,8 +224,8 @@ export function step(c,emit=()=>{},signal=()=>{}){
  switch(c.stage){
  case 1:ok=z.sugar>=25&&z.nodes.some(n=>n.kind==='colony'&&n.vitality>=60)&&z.nodes.some(n=>n.kind==='digester'&&n.made>0);break
  case 2:ok=c.zones[1].visited&&gs.filter(Boolean).length>=2;hold=60;break
- case 3:ok=c.zones[2].visited&&c.zones.some(q=>q.relief>0&&q.nodes.some(n=>n.kind==='fermenter'&&n.made>0))&&c.zones.every(q=>q.pressure<60);hold=90;break
- case 4:ok=c.orders&&c.zones.slice(2).every(q=>q.visited&&q.mucus>0&&q.drained>0&&q.lining>=65&&q.bloom<=25);hold=90;break
+ case 3:ok=c.zones[2].visited&&c.zones.slice(0,4).some(q=>q.relief>0&&q.nodes.some(n=>n.kind==='fermenter'&&n.made>0))&&c.zones.slice(0,4).every(q=>q.pressure<60);hold=90;break
+ case 4:ok=c.orders&&c.zones.slice(2,4).every(q=>q.visited&&q.mucus>0&&q.drained>0&&q.lining>=65&&q.bloom<=25);hold=90;break
  case 5:ok=ready(c);hold=15;break
  }
  if(ok){c.hold+=dt;c.miss=0}else if((c.miss+=dt)>1)c.hold=0
@@ -222,8 +238,10 @@ export function task(c){
   const o=contract(c.eco)
   return ['Mastery '+(c.eco.level+1)+' · '+o.name,Math.floor(run.good)+'/180 stable seconds · '+(o.goal?o.desc+' '+Math.floor(run.work)+'/'+o.goal+o.units:'Keep all districts ≥'+run.goal+'%, bloom ≤30 and all guilds fed.')+' C for details.','free']
  }
+ if(z.voyage&&c.result==='win')return siteTask(z)
  if(c.result)return [c.result==='win'?'Beyond dinner':'Dinner review',c.result==='win'?'Press C for host mastery or continue building.':'Open the atlas for your results.','free']
  if(c.trial!==null)return [c.phase+' · '+Math.ceil(c.trial<0?-c.trial:360-c.trial)+' s',Math.round(mean(c))+'% rolling mean · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(audit(c)[0]||'On track'),'map']
+ if(z.voyage)return siteTask(z)
  if(st===1){
   if(!connected(z,z.nodes[1],'food'))return ['Feed the digester','Press F and select Collector then Digester. Or press B for Field plans.','link','food']
   for(let k of ['amino','lipid','fibre'])if(!connected(z,z.nodes[1],k))return ['Route '+k,'Link Digester to '+(k==='fibre'?'Fibre overflow':'a free Tissue uptake')+'. Use Tab to see the lines.','link',k]

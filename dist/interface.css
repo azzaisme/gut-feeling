@@ -282,3 +282,19 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 .ecoStep.nextStep{opacity:1;color:#ffda8b}
 .ecoLine{border-top:1px solid #fff2;padding-top:6px;font-size:14px}
 .quickActions #ecoButton{font-size:14px;padding:9px 13px;border-radius:16px;color:#9cffde;order:4}
+#frontButton{padding:9px 13px;border-radius:16px;color:#ffe299;font-size:14px}
+.inHollow #ui,.inHollow #vignette{display:none!important}
+#panel[data-menu="expedition"]{width:min(910px,96vw)}
+.zoneGrid,.supplies{display:grid;gap:9px;grid-template-columns:repeat(4,minmax(0,1fr));margin:14px 0}
+.zoneCard{display:grid;gap:3px;text-align:left;padding:12px;border:1px solid #fff2;border-radius:16px;color:white;background:linear-gradient(115deg,#220d23ed,#26152db3),var(--art) center/cover}
+.zoneCard[aria-pressed=true],.zoneCard:hover{border-color:var(--tone);box-shadow:inset 0 0 22px #ffffff24}
+.zoneCard small,.zoneCard span,.mission>b{color:var(--tone)}
+.zoneCard span{letter-spacing:3px;font-size:12px}
+.zoneCard b,.mission>b{font:600 19px Fredoka}
+.mission{background:#1d1025aa;border-left:4px solid var(--tone);border-radius:13px;padding:16px;margin:0 0 12px}
+.mission p{margin:7px 0}
+.supplies{grid-template-columns:repeat(3,minmax(0,1fr))}
+.supplies>div{padding:10px 12px;background:#ffffff0d;border-radius:12px}
+.supplies b{text-transform:capitalize}
+@media(max-width:690px){.zoneGrid{grid-template-columns:repeat(2,1fr)}.supplies{grid-template-columns:1fr}}
+.memory{font-style:italic;color:#ffdebd}.inHollow #caption{z-index:101;top:135px;max-width:42vw}

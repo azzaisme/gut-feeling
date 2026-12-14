@@ -151,7 +151,7 @@ export function freight(c){
   const a=get(c.zones[r.i],r.id),b=get(c.zones[r.j],r.to)
   return a&&b&&defs[a.kind].storage&&defs[b.kind].storage&&a.key===r.key&&b.key===r.key
  })
- const limit=(e.rank[0]>=2?2:1)*dt
+ const limit=((e.rank[0]>=2?2:1)+(c.relics?.includes(5)?.5:0))*dt
  for(const r of [...e.routes].sort((a,b)=>b.priority-a.priority)){
   r.rate=0
   const z=c.zones[r.i],y=c.zones[r.j],a=get(z,r.id),b=get(y,r.to),k=r.key
@@ -208,7 +208,7 @@ export function cultivate(c,z,w,signal){
   z.lining=clamp(z.lining-rival*.14*dt)
  }
  if(wild.size>=70&&wild.cool<=z.time&&e.rank[3]<4){
-  const neighbor=c.zones.find(a=>a.visited&&Math.abs(a.index-z.index)===1&&(!a.wild||a.wild.size<45))
+  const neighbor=c.zones.find(a=>!!a.voyage===!!z.voyage&&a.visited&&Math.abs(a.index-z.index)===1&&(!a.wild||a.wild.size<45))
   if(neighbor){
    wild.size-=20;wild.cool=z.time+120
    neighbor.wild={size:(neighbor.wild?.size||0)+20,kind:wild.kind,cool:neighbor.time+120}
@@ -240,7 +240,7 @@ function performance(c,i){
   case 3:return c.zones.reduce((sum,z)=>sum+z.links.reduce((v,l)=>v+(l.raised?l.rate*dt:0),0),0)
   case 4:return c.zones.some(z=>new Set(z.nodes.filter(fed).map(n=>n.kind)).size>=2)?dt:0
   case 5:return c.zones.reduce((v,z)=>v+(z.refined||0),0)
-  case 7:return c.zones.every(z=>z.lining>=80&&z.bloom<=15)?dt:0
+  case 7:return c.zones.slice(0,4).every(z=>z.lining>=80&&z.bloom<=15)?dt:0
   default:return 0
  }
 }
@@ -254,7 +254,7 @@ export function launch(c){
 export function lifecycle(c,signal,diversity){
  const e=ecosystem(c)
  if(c.stage<2||c.trial!==null)return
- const awake=c.zones.filter(z=>z.visited)
+ const awake=c.zones.slice(0,4).filter(z=>z.visited)
  e.age+=dt
  const health=awake.reduce((a,z)=>a+z.recovery,0)/Math.max(1,awake.length)
  e.health=clamp(e.health+(health-e.health)*dt/45)
@@ -274,7 +274,7 @@ export function lifecycle(c,signal,diversity){
  e.run=null;signal(win?'mastered':'relapsed')
 }
 function flare(c){
- for(const z of c.zones){
+ for(const z of c.zones.slice(0,4)){
   if(z.patches.length)z.patches[0].strength=clamp(z.patches[0].strength+15)
   else z.patches.push({id:z.sequence++,kind:'Island',x:2,z:4,strength:15,coat:0})
  }

@@ -1,3 +1,4 @@
+import {frontiers} from './frontier'
 // Each district has a different living skyline. Build only the districts the player visits.
 import {group,orb,lathe,ring,curve,leaf,bake,glow,glass,TAU,T} from './art'
 export const habitat={value:new T.Vector4()}
@@ -73,7 +74,7 @@ export function crown(parent,i,j){
 }
 export function districtArt(scene){
  const cache=[]
- function make(index){
+ function make(index,site){
   let root=group(scene),landmark=group(root),spires=[],lights=[]
   throat(landmark,index)
   for(let side of [-1,1]){
@@ -81,6 +82,21 @@ export function districtArt(scene){
    for(let row=0;row<3;row++){
     let loop=ring(arch,row===0?tones[index]:rose,0,.08,-row*.52,2.2+row*.22,row?.38:.17,.48,Math.PI,56)
     loop.rotation.x=0;loop.scale.y=1.51
+   }
+  }
+  if(site){
+   // The arch records restorations as a growing constellation of five buds.
+   for(let j=0;j<site.i+4;j++){
+    const a=(j+.5)*TAU/(site.i+4)
+    const p=group(landmark,13.4*Math.sin(a),0,13.4*Math.cos(a))
+    p.rotation.y=a
+    const h=4+Math.sin(a*4+.2)*1.4+site.i*.55
+    for(let k=0;k<6;k++){
+     const b=group(p,Math.sin(k+a)*.6,h*k/6,0)
+     const petal=orb(b,site.color,0,0,0,.3+.13*(site.i%3),h/7,.42,.18)
+     petal.rotation.z=Math.cos(a+k)*.8
+     orb(b,ivory,.38,.4,0,.12,.18,.11,.72)
+    }
    }
   }
   bake(landmark)
@@ -94,14 +110,22 @@ export function districtArt(scene){
   }
   const spheres=new T.InstancedMesh(new T.SphereGeometry(1,12,9),new T.MeshPhysicalMaterial({color:tones[index],roughness:.1,transparent:true,opacity:.38,depthWrite:false,emissive:tones[index],emissiveIntensity:.83}),96)
   spheres.frustumCulled=false;root.add(spheres)
-  return {root,spires,lights,spheres}
+  const stars=[]
+  if(site)for(let j=0;j<5;j++){
+   const a=.42+j*.57,p=group(root,Math.cos(a)*2,Math.sin(a)*2.55+1,-10.95)
+   orb(p,site.color,0,0,0,.23,.33,.23,.95);glow(p,0,0,0,site.color,2.25,.55)
+   stars.push(p)
+  }
+  return {root,spires,lights,spheres,stars}
  }
  let prev,life=.35
  const b=new T.Object3D()
  return (t,z)=>{
-  const i=z.index
-  if(prev!==i){if(cache[prev])cache[prev].root.visible=false;prev=i;life=z.recovery/100}
-  const {root,spires,lights,spheres}=cache[i]??=make(i)
+  const i=frontiers[z.index-4]?.skin??z.index
+  const id=z.index
+  if(prev!==id){if(cache[prev])cache[prev].root.visible=false;prev=id;life=z.recovery/100}
+  const {root,spires,lights,spheres,stars}=cache[id]??=make(i,frontiers[id-4])
+  stars.forEach((p,j)=>{p.visible=j<(z.voyage?.level||0)})
   root.visible=true
   life+=(z.recovery/100-life)*.024
   habitat.value.set(i,life,Math.min(1,(z.metrics?.m||0)*4),z.bloom/100)

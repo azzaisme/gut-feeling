@@ -5,7 +5,7 @@ export const viable=n=>defs[n.kind].yield&&n.vitality>=55&&n.pop>=40&&n.feed>=.7
 export const baseMix=[.45,.2,.1,.25]
 export function supply(s,w){
  const collectors=s.nodes.filter(n=>n.kind==='collector'&&live(s,n))
- const food=w.food*dt,water=w.water*dt
+ const food=w.food*dt,water=w.water*dt*(s.relics?.includes(1)?1.1:1)
  s.host+=food;s.waterIn+=water;s.supply=w
  if(!collectors.length){s.spilled+=food;s.discarded+=water;return}
  for(let n of collectors){
@@ -129,6 +129,7 @@ export function metabolism(s,w,emit=()=>{}){
    const boosted=n.inv.enzyme>=.08*dt
    let rate=boosted?1.8*(s.mods.includes(2)?1.15:1):1.2
    if(s.research?.[0]>=3)rate*=1.12
+   if(boosted)rate*=(s.index===7?1.3:1)*(s.relics?.includes(3)?1.12:1)
    input={food:rate,water:.05,...(boosted?{enzyme:.08}:{})}
    out=Object.fromEntries(parts.map((r,i)=>[r,n.inv.food>eps?rate*n.food[i]/n.inv.food:0]))
    q=batch(n,input,out,dt*eff)
@@ -155,7 +156,7 @@ export function metabolism(s,w,emit=()=>{}){
     let prev=Math.floor(s.bio)
     const synergy=trait(3)&&s.nodes.some(a=>a.kind!==k&&defs[a.kind].yield&&a.feed>=.75&&live(s,a)&&dist(n,a)<5)
     const bonus=(trait(0)?1.45:1)*(trait(1)?.88:1)*(synergy?1.3:1)*(trait(8)?1.35:1)
-    s.bio+=q*d.yield*bonus*crowd*Math.min(1,n.vitality/70,n.pop/65)
+    s.bio+=q*d.yield*(s.relics?.includes(7)?1.15:1)*bonus*crowd*Math.min(1,n.vitality/70,n.pop/65)
     if(Math.floor(s.bio)>prev)emit('bio',n)
    }
   }else if(k==='beacon'&&n.charge>=100-eps)n.note='Charged'
@@ -184,7 +185,7 @@ export function metabolism(s,w,emit=()=>{}){
  s.metrics={F,W,a,m,scfa}
  s.hydration=clamp(s.hydration+dt*((30+65*W-s.hydration)/35+w.dry))
  s.nutrients=clamp(s.nutrients+dt*(20+65*F+Math.min(15,15*a)-s.nutrients)/30)
- let rate=.04+.30*Math.min(1,m/.25)*(s.mods.includes(6)?1.25:1)+.16*Math.min(1,scfa/.2)-.003*s.bloom-.002*Math.max(0,s.pressure-45)+(F>.8&&s.bloom<15?.12:0)
+ let rate=.04+.30*(s.relics?.includes(4)?1.2:1)*Math.min(1,m/.25)*(s.mods.includes(6)?1.25:1)+.16*Math.min(1,scfa/.2)-.003*s.bloom-.002*Math.max(0,s.pressure-45)+(F>.8&&s.bloom<15?.12:0)
  s.lining=clamp(s.lining+rate*dt,m>0?100:Math.max(90,s.lining))
- s.pressure=clamp(s.pressure+.35*leak-.65*vent+dt*(w.pressure-.025*s.pressure-(s.nodes.some(n=>n.kind==='vent'&&live(s,n))?.15:0)))
+ s.pressure=clamp(s.pressure+.35*leak-(s.relics?.includes(2)?.845:.65)*vent+dt*(w.pressure-.025*s.pressure-(s.nodes.some(n=>n.kind==='vent'&&live(s,n))?.15:0)))
 }

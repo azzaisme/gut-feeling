@@ -55,3 +55,24 @@ Press C or use the regional atlas. The console pauses the simulation. All six ta
 - **Mastery** unlocks after dinner. Four disruptions last 60 seconds each. Keep all three guilds viable, every bloom at 30% or below and each region above its recovery target for 180 seconds and at the finish. After the first round, rotating contracts test modified colonies, freight, elevated flow, diversity, waste recovery, hybrids and lining health. Every eighth round completes a cycle. The next cycle raises targets up to their caps. Losing preserves the factory and the same challenge is available again.
 
 All biology and rates are fictional gameplay mechanics. Times are simulation time. The normal speed controls still apply.
+
+## Beyond the villi
+
+Press **Y** for the expedition board or walk through the north gate. **M** takes you back to the core atlas. The two routes start at Amber Narrows and Dewdrop Delta. Finish the first restoration in a district and reach the indicated core chapter to open the next stop. Each of the eight districts has five hollows, its own supply conditions and a permanent biome upgrade.
+
+Gather buds, then grow the optional starter network in an empty district or build by hand. Store the two requested products in local vacuoles or vaults. Only stock above the reserve can be delivered. Machines earn work time while processing material. The economy continues while you explore. Dinner and host mastery still evaluate the original four districts.
+
+Walk with WASD, look with the mouse or arrows, sprint with Shift, use Tab for the map and Space for a sonar pulse. Stand on each numbered signal in order and press E or click, then do the same at the diamond. Detour to the gold star before picking up the relic if you want the optional cache. Press Y to surface and resume later. Claim the restoration on the board. J replays the narrator's memories.
+
+## Recording the narrator
+
+Record in advance with the Node SDK. Neither gameplay nor CI contacts ElevenLabs. Until matching MP3s are installed, the game uses local English speech synthesis with a preference for Australian voices, or captions if no local voice is available. The older recordings are ignored for rewritten lines. Running scripts/voice.py locally generates Flite placeholders and overwrites installed tracks.
+
+Use a warm Australian male voice with a tired, conversational delivery. Read the opening like someone genuinely surprised to have company, keep the lift joke matter-of-fact, and let the last line land quietly. The audition covers all three beats.
+
+1. Use Node 24 and run `npm ci`. Run `node scripts/record.mjs plan` for the scripts and character counts. This command works without a key.
+2. Run `npx -y @elevenlabs/cli@latest onboard init` locally and follow the secure approval steps. Keep ELEVENLABS_API_KEY in the local environment or the ignored root .env file. Never place it in public, dist, chat or a git commit.
+3. Run `npm run voice -- voices` to list saved male voices tagged Australian, or choose a voice ID in ElevenLabs. Confirm usage rights before distribution.
+4. Replace VOICE_ID in `npm run voice -- record audition VOICE_ID` with your chosen ID. This spends credits. Listen to the three MP3s in .takes before proceeding.
+5. When satisfied, run `npm run voice -- record all VOICE_ID`. This spends credits on the remaining lines. Successful takes are cached by voice ID, script and delivery settings. Rerun the same command after interruptions.
+6. Run `npm run voice -- apply all VOICE_ID` to install the complete recorded set into public/voice, then `npm run build`. Applying only copies local files. Keep recordings private until approved for publication. Include src/recorded.json with any approved track changes.

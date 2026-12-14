@@ -13,7 +13,7 @@ globalThis.document={createElement:()=>({getContext:()=>ctx})}
 const scene=new T.Scene(),land=world(scene),guard=patrol(scene),pose={x:0,y:1.79,z:6.66,yaw:0,pitch:0}
 const fieldwork=specimens(scene)
 const models=Object.fromEntries(Object.keys(defs).map(k=>[k,machine(k)]))
-for(const i of [0,1,2,3,0]){
+for(const i of [0,1,2,3,4,5,6,7,8,9,10,11,0]){
  const z=campaign(newGame(i,6)).zones[0],local=new T.Group()
  scene.add(local)
  for(const [j,k] of Object.keys(defs).entries()){

@@ -1,0 +1,68 @@
+import {frontiers,accessible,complete,total,deliver,progress,project,nursery,rounds} from './frontier'
+import {defs,live} from './sim'
+import lines from './lines.json'
+import {skies} from './campaign'
+
+export function expedition(key,id,context){
+ const {book:c,player,btn,dialog,arrive,enter,replaceZone,save,flourish,say}=context
+ if(!['frontier','outpost','deposit','restoreSite','descend','seedSite'].includes(key))return false
+ const a=c.zones[c.at]
+ let feedback=''
+ if(key==='outpost'&&id>=4&&accessible(c,id)){arrive(id);key='frontier'}
+ const i=key==='frontier'&&frontiers[id-4]?id-4:Math.max(0,c.at-4)
+ const f=frontiers[i],j=f.index,z=c.zones[j],v=z?.voyage,l=progress(c,i),here=c.at===j
+ const open=accessible(c,j),busy=c.trial!==null||!!c.eco?.run
+ if(here&&!busy){
+  if(key==='seedSite'){
+   const kit=nursery(a,player)
+   if(kit&&kit.cost<=a.bio){replaceZone(kit.s);return true}
+  }
+  if(key==='descend'){enter();return true}
+  if(key==='deposit'){
+   const x=deliver(a,id)
+   feedback=x>0?'Delivered '+x.toFixed(1)+' '+project(i,l).keys[id]+'.':'No surplus yet. Fill a local tank above its reserve.'
+   if(x>0)flourish(440)
+   save()
+  }
+  if(key==='restoreSite'&&complete(c)){
+   flourish(620)
+   if(total(c)===20)say('halfway')
+   if(total(c)===40)say('allSites')
+   save()
+   return expedition('frontier',j,context)
+  }
+ }
+ const p=project(i,l),kit=here&&!busy&&!l?nursery(a,player):null
+ const count=total(c),secrets=frontiers.reduce((s,x)=>s+(c.zones[x.index]?.voyage.secrets.length||0),0)
+ const cards=frontiers.map(x=>{
+  const u=progress(c,x.i),can=accessible(c,x.index)
+  const status=can?(c.at===x.index?'HERE':c.zones[x.index]?.visited?'VISITED':'OPEN'):'CH. '+x.chapter
+  return '<button class="zoneCard" aria-pressed="'+(i===x.i)+'" style="--tone:'+x.hex+';--art:url('+skies[x.index]+'.png)" data-cmd="frontier" data-id="'+x.index+'"><small>'+status+'　'+u+'/5</small><b>'+x.name+'</b><span>'+('◆'.repeat(u)+'◇'.repeat(5-u))+'</span></button>'
+ }).join('')
+ let content=''
+ if(!open)content='<p>Reach chapter '+f.chapter+(i>=2?' and finish the first project in '+frontiers[i-2].name:'')+'.</p>'
+ else if(busy)content='<p>Finish the current trial before starting an expedition.</p>'
+ else if(!here)content=btn('outpost','Travel to '+f.name+'  ↗',j,true)
+ else if(!p)content='<p>Sanctuary restored. '+f.story+' You found '+v.secrets.length+' of 5 caches.</p>'
+ else if(c.stage<p.stage)content='<p>Unlock chapter '+p.stage+' in the core districts to begin '+p.name+'.</p>'
+ else{
+  const ready=v.claimed&&v.work>=p.work&&p.goals.every((g,k)=>v.paid[k]+1e-6>=g)
+  const boxes=p.keys.map((k,b)=>{
+   const available=z.nodes.filter(n=>defs[n.kind].storage&&n.key===k&&live(z,n)).reduce((s,n)=>s+Math.max(0,n.inv[k]-n.reserve),0)
+   const done=v.paid[b]+1e-6>=p.goals[b]
+   return '<div><b>'+k+'　'+Math.floor(v.paid[b]+1e-6)+' / '+p.goals[b]+'</b><br>'+(done?'✓ Delivered':btn('deposit','Deliver '+available.toFixed(1),b))+'</div>'
+  }).join('')
+  content='<header>'+rounds[l][0]+'　/　'+p.name+'　·　'+(l+1)+' of 5</header>'+
+   '<div class="supplies">'+boxes+'<div><b>'+defs[p.kind].name+'</b><br>'+Math.floor(v.work)+' / '+p.work+' working seconds</div></div>'+
+   '<p>'+(feedback||'Deliver from local vacuoles or vaults. Reserves stay put. Your factory runs while you explore.')+'</p>'+
+   (kit?(kit.cost<=a.bio?btn('seedSite','Grow starter network · '+kit.cost+' biomass'): '<p>Gather '+Math.ceil(kit.cost-a.bio)+' more biomass for an optional starter network.</p>'):'')+
+   (v.claimed?'<b>◆ Relic secured　</b>':btn('descend',v.route?'Resume hollow · '+v.route.lit.length+' signals':'Enter hollow  ↓',0,true))+
+   (ready?btn('restoreSite','Restore · +1 AP · +2 insight · +'+(30+l*6)+' biomass',0,true):btn('close','Back to factory'))
+ }
+ dialog('Beyond the villi','<header>'+count+' / 40 restorations　  ✦ '+secrets+' caches　  '+(c.relics?.length||0)+' / 8 relic powers</header>'+
+  (count===40?'<p>The first heartbeat echoes through all twelve districts. Every sanctuary is alive again.</p>':'')+
+  '<div class="zoneGrid">'+cards+'</div><section class="mission" style="--tone:'+f.hex+'"><b>'+f.name+'</b> · '+f.rule+
+  '<p>'+(l?'◆ Active across the biome　':'First restoration unlocks　')+f.reward+'</p>'+(here&&v.charted.length?'<p class="memory">“'+lines['find'+j+'-'+(v.charted.length-1)]+'”</p>':'')+content+'</section>'+
+  btn('atlas','Core districts · M')+btn('build','Build')+btn('flow','Production')+'<small>　Y to close · Simulation paused</small>','expedition')
+ return true
+}
