@@ -426,3 +426,30 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 }
 @media(orientation:portrait){.narrow #cursorMode{display:none}}
 .inHollow #caption{top:130px;bottom:auto;left:50%;max-width:min(500px,90vw / var(--ui-scale))}
+
+.gutscope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.7rem;margin:.8rem 0}
+.gutscope>div{background:linear-gradient(120deg,#214248,#1c243e);border:1px solid #90fff63b;border-radius:20px 20px 20px 6px;padding:.9rem;text-align:left;color:#b6ffee}
+.gutscope strong{float:right;font-variant-numeric:tabular-nums}
+.gutscope .over{background:linear-gradient(120deg,#742849,#441c3c);border-color:#ffa57c;color:#ffdb91}
+.gutscope meter{display:block;width:100%;height:1.25rem;margin:.1rem 0 .25rem}
+.gutscope small{color:#fff3e9;font-size:.84rem}
+.descending #ui{visibility:hidden}
+.descending #view{animation:wakeUp 3.2s ease-out both}
+#landing{position:fixed;bottom:7%;left:5%;padding:1em;text-align:left;border:0;border-radius:18px;background:#260e2299;color:#fff1df;z-index:6;font-size:14px}
+#landing small{display:block;color:#c9ff95;letter-spacing:.15em}
+#landing strong{display:block;font:600 clamp(28px,4.6vw,64px) Fredoka,sans-serif;margin:.08em 0 .18em}
+@keyframes wakeUp{0%{filter:brightness(.04) saturate(.7)}25%{filter:brightness(.54)}100%{filter:none}}
+@media(prefers-reduced-motion:reduce){.descending #view{animation:none}}
+
+.tideChart{padding:9px 12px;margin:9px 0;border-radius:10px;background:#14091e99;font-size:14px}
+.tideChart div{display:grid;grid-template-columns:5.2em 1fr 4.5em;gap:6px;align-items:center;font-variant-numeric:tabular-nums}
+.tideChart div b{text-align:right}
+.tideChart i{height:7px;background:var(--tone);border-radius:8px}
+
+#fps{
+ position:fixed;top:env(safe-area-inset-top,0);left:env(safe-area-inset-left,0);z-index:103;
+ pointer-events:none;padding:1px 7px;border-radius:0 0 8px 0;
+ background:#1c1027ed;color:var(--mint);font:900 12px/15px Nunito,sans-serif;
+ font-variant-numeric:tabular-nums;min-width:5em;text-align:center
+}
+#benchText{width:100%;padding:12px;resize:vertical;border:1px solid #ffffff36;border-radius:12px;user-select:text;touch-action:pan-y;background:#170e21;color:var(--mint);font:14px/1.45 monospace}

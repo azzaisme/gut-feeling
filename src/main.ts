@@ -1,3 +1,10 @@
+import {benchmark,deviceInfo,report} from './benchmark'
+import {rhythm,tideLabel} from './rhythm'
+import {shotPose} from './shots'
+import {dispatches} from './dispatches'
+import {legacy,legacyPanel,finales,finishLegacy,relay} from './legacy'
+import {soundscape} from './soundscape'
+import {critical,instruments} from './triage'
 import './accessibility'
 import {controller} from './controller'
 const padInput=controller()
@@ -35,7 +42,7 @@ import {inputs,outputs,pads,unlink,undo,reclaim,resources,upgrades,blueprint,sta
 import {parseSave} from './saves'
 import {slots,saves} from './saves'
 import {icon,issue,network,catalogue} from './interface'
-import {campaign,step as simulate,travel,regions,skies,chapters,briefs,attack,begin,guilds,mean,stock,task} from './campaign'
+import {campaign,step as simulate,travel,regions,skies,landscape,chapters,briefs,attack,begin,guilds,mean,stock,task} from './campaign'
 import {narrator} from './voice'
 import {slime} from './goop'
 import {school} from './swarm'
@@ -59,6 +66,8 @@ let yaw=0,resource='water',strong=false,pin=0,copySettings=null,selection=[],sta
 const num=x=>Number(x||0).toFixed(1)
 const fmt=x=>Math.round(x*100)/100
 const preferences=(()=>{try{const value=JSON.parse(localStorage.getItem('gut-options'));return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}})()
+preferences.fps=preferences.fps===true
+if(typeof preferences.economy!=='boolean')preferences.economy=mobile
 if(preferences.still===undefined)preferences.still=matchMedia('(prefers-reduced-motion: reduce)').matches
 function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
 const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
@@ -111,7 +120,7 @@ async function backdrop(i){
  try{
   const tex=await pending
   if(state.index!==i)return
-  tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;sky.value=tex;soft?.setSky(tex.image)
+  tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;sky.value=tex;soft?.setSky(tex.image,i)
  }catch(error){
   if(skyCache[pic]===pending)delete skyCache[pic]
   throw error
@@ -146,9 +155,9 @@ function manager(){
  catch{dialog('Save unavailable','<p>Allow local storage in this browser to use save files.</p>'+btn('close','Back'));return}
  let rows=listed.map(({broken,data},j)=>{
   let i=j+1,b=data?.book,here=!opening&&slot===i
-  let info=b?(b.result==='win'?'Free build':b.trial!==null?'Dinner test':b.result==='loss'?'Dinner review':'Chapter '+b.stage+' of 6')+' · '+b.zones.reduce((n,z)=>n+z.nodes.length,0)+' organisms':'Start from the Cradle'
+  let info=b?(b.result==='win'?'Free build':b.trial!==null?'Dinner test':b.result==='loss'?'Dinner review':'Chapter '+b.stage+' of 8')+' · '+b.zones.reduce((n,z)=>n+z.nodes.length,0)+' organisms':'Start from the Cradle'
   let date=data?.savedAt?new Date(data.savedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):''
-  return '<section class="file '+(here?'current':'')+'"><div class="landscape" style="background-image:url('+skies[b?.at??0]+'.webp)"></div><div class="fileinfo"><header>Slot '+i+(here?' · Playing':opening&&loaded&&slot===i?' · Last played':'')+'</header><h3>'+(broken?'Unreadable save':b?regions[b.at]:'Empty slot')+'</h3><small>'+(broken?'Cannot load this file':info)+'</small><small>'+date+'</small></div><div class="filebuttons">'+
+  return '<section class="file '+(here?'current':'')+'"><div class="landscape" style="background-image:'+landscape(b?.at??0)+'"></div><div class="fileinfo"><header>Slot '+i+(here?' · Playing':opening&&loaded&&slot===i?' · Last played':'')+'</header><h3>'+(broken?'Unreadable save':b?regions[b.at]:'Empty slot')+'</h3><small>'+(broken?'Cannot load this file':info)+'</small><small>'+date+'</small></div><div class="filebuttons">'+
   (b?btn(here?'close':'loadfile',here?'Resume':'Continue',i,true):broken?'':btn('newfile','New game',i,true))+
   (b||broken?btn('replace','Start over',i):!opening?btn('copyfile','Copy current',i):'')+btn('importfile','Import',i)+(b?btn('exportfile','Export',i):'')+'</div></section>'
  }).join('')
@@ -172,7 +181,14 @@ function openFile(i,mode){
  backdrop(book.at).catch(()=>message('Panorama unavailable'));size();sync();soundIcon();choose('gather',false)
  resumeView();enter(fresh,copy);message('Slot '+slot+(copy?' · Copy saved':fresh?' · New campaign':' · Loaded'))
 }
+let descent=null
+function skipDescent(){
+ descent=null
+ document.body.classList.remove('descending')
+ $('landing').hidden=true
+}
 function enter(fresh=false,copy=false){
+ skipDescent()
  if(master)master.gain.value=sound?.22:0
  opening=false;$('start').hidden=true;$('ui').hidden=false;startSound();lastActivity=t
  if(book.result==='loss'){action('report');return}
@@ -181,20 +197,32 @@ function enter(fresh=false,copy=false){
   viewMouse.acquire()
   if(!firstLink()&&!passage)message('Mouse to look · Hold RMB to scan · L for cursor · Esc to pause',4)
  }
+ if(!soft&&!mobile&&!preferences.still&&!book.seen.intro&&!copy&&book.clock===0){
+  descent=performance.now()
+  document.body.classList.add('descending')
+  $('landing').hidden=false
+  note(92,.58,.48,0,.42);note(65,.5,.35,.24,.55);note(172,1.55,.15,.65,.29)
+ }
  if(!copy){if(!fresh&&loaded&&book.seen.intro)say(book.trial!==null?'backDinner':passage?'backHollow':book.result==='win'?'backWin':'return',true,true);else{say('intro');say('brief')}}
  save()
 }
 function size(){
  let w=innerWidth,h=innerHeight
- if(render)render.setPixelRatio(Math.min(devicePixelRatio*quality,3,Math.sqrt(12500000/(w*h))))
+ if(render)render.setPixelRatio(Math.min(devicePixelRatio*quality,3,Math.sqrt((preferences.economy?1555200:12500000)/(w*h))))
  if(render)render.setSize(w,h,false)
  cam.aspect=w/h;cam.fov=preferences.fov||75;cam.updateProjectionMatrix();soft?.size()
 }
+let ambience
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)context?.suspend().catch(()=>{})
+ else if(sound&&!opening)startSound()
+})
 function startSound(){
  if(!sound)return
  try{
  if(!context){
   context=new AudioContext();master=context.createGain();master.gain.value=.22;master.connect(context.destination)
+  if(context.createStereoPanner)ambience=soundscape(context,master)
  }
  if(context.state==='suspended'||context.state==='interrupted')context.resume().catch(()=>{})
  }catch{}
@@ -206,22 +234,24 @@ function note(f=400,d=.14,g=.2,delay=0,slide=1){
  gain.gain.setValueAtTime(.0001,a);gain.gain.exponentialRampToValueAtTime(g,a+.016);gain.gain.exponentialRampToValueAtTime(.0001,a+d)
  o.connect(gain);gain.connect(master);o.start(a);o.stop(a+d+.02)
 }
-let beat=0,nextPulse=0
+let beat=0,nextPulse=0,lastThump=-10
 function score(){
  if(context?.state!=='running'||!sound||book.quiet||context.currentTime<nextPulse)return
+ const duck=voice.speaking()?.32:1
  const danger=state.bloom>35||state.pressure>40,delay=danger?.43:book.phase==='sleep'?.94:.73
  const root=[130.81,146.83,110,164.81][book.at%4],i=beat%16
  const notes=[1,1.5,2,2.25,2.5,3,3.75]
  const harmony=[1,.75,.83333,.66667][Math.floor(beat/16)%4]
  if(i%4===0){
+  lastThump=context.currentTime
   note(74,.202,.19,0,.53);note(64,.176,.125,.202,.63)
-  note(root*harmony,delay*4,.071,0,1.005)
-  note(root*1.5*harmony,delay*3.7,.036,.164,.995)
+  note(root*harmony,delay*4,.071*duck,0,1.005)
+  note(root*1.5*harmony,delay*3.7,.036*duck,.164,.995)
  }
  if(i%3===0||danger){
   let f=root*notes[(i+book.at+Math.floor(beat/32))%7]*harmony
-  note(f,delay*2.46,.085,0,1.002);note(f*2.006,delay*1.4,.028,.034,.998)
-  note(f*1.5,.8,.024,delay*.75)
+  note(f,delay*2.46,.085*duck,0,1.002);note(f*2.006,delay*1.4,.028*duck,.034,.998)
+  note(f*1.5,.8,.024*duck,delay*.75)
  }
  if(state.pressure>30)note(140,.34,.14,0,2.64)
  beat++;nextPulse=context.currentTime+delay
@@ -260,7 +290,7 @@ function initUI(){
   e.stopPropagation()
   let k=task(book)[2]
   if(defs[k]||['link','gather'].includes(k))choose(k)
-  else action(k==='frontier'?'frontier':k==='map'||k==='free'?'atlas':k==='evolve'?'evolve':'flow')
+  else action(k==='legacy'?'legacy':k==='frontier'?'frontier':k==='map'||k==='free'?'atlas':k==='evolve'?'evolve':'flow')
  }
  $('brain').src=icons.brain;$('bioicon').src=icons.bud
  $('slots').innerHTML=stages.map((kind,i)=>'<button class="slot" data-slot="'+kind+'" aria-label="'+title(kind)+'"><span>'+(i===6?'F':i+1)+'</span><img draggable="false" src="'+icons[kind]+'" alt=""><small>'+title(kind)+'</small></button>').join('')
@@ -307,6 +337,7 @@ function marker(i,q,y,label){
    let o=markers[j]
    if(!o.hidden&&Math.abs(parseFloat(o.style.left)-a.x)<126&&Math.abs(parseFloat(o.style.top)-a.y)<55)a.y=parseFloat(o.style.top)+56
  }
+ el.subject=q
  el.onclick=()=>{
   if(sites.includes(q)&&!ecosystem(book).found.includes(q.id))action(dist(q,player)<=2.7?'collect':'track',q.id)
   else if(q.gate!==undefined)arrive(q.gate)
@@ -327,11 +358,14 @@ function hud(){
  const ecology=ecosystem(book),run=ecology.run
  setText('ecoButton',run?'Mastery · '+Math.ceil(240-run.time)+'s　C':book.trial!==null?'Living biome · C':book.stage===1?'Fieldwork · C':routines[routine(ecology)][0]+' · '+Math.round(ecology.health)+'%　C')
  setText('location',regions[book.at])
- setText('chapter',book.result==='win'?'Free build':'Chapter '+book.stage+' of 6')
+ setText('chapter',book.result==='win'?(book.finale===undefined?'Chapter '+legacy(book).chapter+' of 8':'Free build'):'Chapter '+book.stage+' of 8')
  const count=state.nodes.filter(n=>issue(state,n)).length
  setText('alerts',count?count+' to check':'All clear')
  $('alerts').classList.toggle('warn',!!count)
- setText('weather',state.bloom>35?'Bloom · '+Math.round(state.bloom)+'%':state.pressure>40?'Pressure · '+Math.round(state.pressure)+'%':book.phase==='normal'?chapters[book.stage-1]:book.phase.toUpperCase()+'   ·   '+Math.round(state.hydration)+'% water')
+ const warning=critical(state)
+ const tide=book.phase==='normal'||book.phase==='first'?tideLabel(state):null
+ const outlook=book.phase==='normal'?chapters[book.stage-1]:book.phase.toUpperCase()+'   ·   '+Math.round(state.hydration)+'% water'
+ setText('weather',warning?warning[0]+' '+Math.round(warning[1])+' · M':state.bloom>35?'Bloom · '+Math.round(state.bloom)+'%':state.pressure>40?'Pressure · '+Math.round(state.pressure)+'%':(tide??outlook))
  setText('rate',speed+'×')
  $('request').hidden=book.trial!==null
  setText('request',jobText(book))
@@ -378,7 +412,7 @@ function hud(){
  setText('speaker',name+(sub&&sub.includes('/')?' · '+sub:''))
  let direct=defs[which]||['gather','link'].includes(which)
  $('next').hidden=!!direct&&mode===which
- setText('next',firstBud?'Skip to linking':direct?'Select '+title(which):which==='frontier'?'Expeditions · Y':which==='map'||which==='free'?'Open atlas   ↗':which==='evolve'?'Evolve   ↗':'Check production   ↗')
+ setText('next',firstBud?'Skip to linking':direct?'Select '+title(which):which==='legacy'?'Night shift':which==='frontier'?'Expeditions · Y':which==='map'||which==='free'?'Open atlas   ↗':which==='evolve'?'Evolve   ↗':'Check production   ↗')
  setText('intro',desc)
  let ht=$('toolhint'),kind=curHover||mode
  ht.hidden=!(curHover||mode!=='gather')
@@ -403,7 +437,7 @@ function hud(){
  if(firstBud||which==='gather'&&mode==='gather'){
   let opts=state.buds.filter(b=>b.ready<=state.time).sort((a,b)=>dist(a,player)-dist(b,player))
   let visible=opts.find(q=>{let p=place2d({...q,y:1.46});return !p.behind&&p.x>65&&p.x<innerWidth-65&&p.y>100&&p.y<innerHeight-116})
-  if(visible)marker(i++,visible,1.42,mobile?'Tap bud':'Biomass')
+  if(visible)marker(i++,visible,1.42,mobile?'Tap bud':firstBud?'Gather · +6 biomass':'Biomass')
   else if(opts.length)$('intro').textContent=lookLocked?'Look for a glowing bud. Centre the reticle on it and click.':'Drag to look around, then select a glowing bud.'
   else $('intro').textContent='The buds are regrowing. Your colonies also produce biomass when fed.'
  }
@@ -440,6 +474,7 @@ function camera(pose){
 }
 let halted=false
 function padPress(code){
+ if(descent!==null){skipDescent();return}
  if(panel.open||opening){
   if(code==='back'){if(panel.open)resumeView();return}
   const root=panel.open?panel:$('start')
@@ -471,10 +506,58 @@ function pollPad(dt){
  padInput.poll(pad,opening||panel.open,!!passage,dt,look,padPress)
 }
 
+// Count rendered intervals using the raw animation timestamp. Simulation
+// speed and the movement delta clamp must not affect the reading.
+const fpsBadge=$('fps')
+let sampleStart=null,frameCount=0,previousFrame=null
+const samplesFps=benchmark()
+let sampleScene=null
+function clearBenchmark(){
+ samplesFps.clear()
+ sampleScene=null
+ resetFps()
+}
+function recordSurface(now){
+ const s=sampleScene
+ if(!s||s.state!==state||s.width!==canvas.width||s.height!==canvas.height||
+    s.preset!==preferences.economy||s.scale!==quality||s.speed!==speed||s.fov!==preferences.fov||
+    s.w!==innerWidth||s.h!==innerHeight||s.dpr!==devicePixelRatio){
+  clearBenchmark()
+  sampleScene={state,width:canvas.width,height:canvas.height,preset:preferences.economy,
+   scale:quality,speed,fov:preferences.fov,w:innerWidth,h:innerHeight,dpr:devicePixelRatio,
+   lines:[regions[state.index]+' · '+speed+'× simulation · '+(preferences.fov||75)+'° FOV',
+    soft?'Canvas 2D · Compatibility':'WebGL 2 · '+(preferences.economy?'Performance':'High')+' · Scale '+Math.round(100*quality)+'%',
+    'Viewport '+innerWidth+'×'+innerHeight+' · DPR '+devicePixelRatio.toFixed(2)+' · Canvas '+canvas.width+'×'+canvas.height]}
+ }
+ if(previousFrame!==null)samplesFps.add(now-previousFrame)
+ previousFrame=now
+}
+function resetFps(){
+ previousFrame=null
+ sampleStart=null
+ frameCount=0
+ fpsBadge.hidden=true
+}
+function measureFps(now){
+ if(!passage)recordSurface(now)
+ else previousFrame=null
+ if(sampleStart===null){sampleStart=now;return}
+ frameCount++
+ const ms=now-sampleStart
+ if(ms<750)return
+ const rate=1000*frameCount/ms
+ setText('fps',rate.toFixed(rate<10?1:0)+' FPS')
+ if(fpsBadge.hidden)fpsBadge.hidden=false
+ sampleStart=now
+ frameCount=0
+}
 function frame(now){
  if(halted)return
+ if(preferences.fps&&!opening&&!clean&&!panel.open&&!document.hidden&&descent===null)measureFps(now)
+ else if(sampleStart!==null)resetFps()
  let elapsed=Math.min(.35,(now-lastTime)/1000),dt=Math.min(.125,elapsed);lastTime=now
  pollPad(dt)
+ ambience?.(state,player,sound&&!book.quiet&&!opening&&!panel.open&&!document.hidden&&!fly,voice.speaking(),!!passage)
  if(passage&&!document.hidden&&!panel.open){
   t+=dt;acc+=elapsed*speed
   while(acc>=.25){simulate(book,event,signal);acc-=.25}
@@ -493,13 +576,25 @@ function frame(now){
    if(t>=ending){cleanView(false);say('encore',true);requestAnimationFrame(frame);return}
    reel(Math.min(3,Math.floor((t-flyTime)/7.5)))
   }
-  t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?preferences.still?{x:0,z:7.65,y:1.64,yaw:.158,pitch:-.021}:{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:{...player,y:player.y+motion*.033+gait.dip};camera(pose);if(!opening&&!ending)acc+=elapsed*speed
+  t+=dt;clock.value=t
+  if(descent!==null&&now-descent>=3200)skipDescent()
+  const landing=descent!==null
+  if(!fly&&!opening&&!landing)move(dt)
+  let pose
+  if(landing)pose=shotPose(0,(now-descent)/3200)
+  else if(fly&&ending)pose=shotPose([1,3,4,3][shot],preferences.still?.5:((t-flyTime)%7.5)/7.5)
+  else if(fly)pose=tourPose(t-flyTime)
+  else if(opening)pose=preferences.still?{x:0,z:7.65,y:1.64,yaw:.158,pitch:-.021}:
+    {x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}
+  else pose={...player,y:player.y+motion*.033+gait.dip}
+  camera(pose)
+  if(!opening&&!ending&&!landing)acc+=elapsed*speed
   while(acc>=.25&&!ending){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
   for(let b of buds)b(t,state)
-  if(land)land(t,pose,state)
-  if(!opening&&!ending){
+  if(land)land(t,pose,state,preferences.still,sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones)
+  if(!opening&&!ending&&!landing){
    hud();aim();score()
    if(book.stage===1&&state.harvests)say('bud')
    if(state.nodes.some(n=>n.kind==='fermenter'&&n.inv.gas>=3))say('gas')
@@ -511,7 +606,7 @@ function frame(now){
   if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc,gait,mode,preferences.still,ecosystem(book))
   else {
   samples(t,state,ecosystem(book))
-  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root);if(!clean&&!opening)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
+  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root,preferences.economy);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
   atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean)
   recoil=Math.max(0,recoil-dt*3.65)
@@ -526,7 +621,7 @@ async function boot(){
  if(gl)render=new T.WebGLRenderer({canvas,context:gl,antialias:true,alpha:true})
  scene=new T.Scene();cam=new T.PerspectiveCamera(65,1,.044,100)
  await backdrop(book.at)
- if(!gl){soft=await software(canvas,cam,sky.value.image);icons=soft.urls;size()}
+ if(!gl){soft=await software(canvas,cam,sky.value.image,book.at);icons=soft.urls;size()}
  else {
  for(let k of Object.keys(defs))models[k]=machine(k)
  models.bud=biomass();icons=renderIcons(render,models)
@@ -538,7 +633,8 @@ async function boot(){
   e.preventDefault()
   const ok=save()
   halted=true
-  clearInput();voice.stop();viewMouse.release()
+  resetFps()
+  clearInput();voice.stop();viewMouse.release();context?.suspend().catch(()=>{})
   if(panel.open)panel.close()
   showRecovery('Graphics interrupted',opening?'The graphics device disconnected.':ok?'Progress saved in slot '+slot+'. Reload to continue.':'Saving failed. Download your progress before reloading.',!ok)
  },{once:true})
@@ -574,6 +670,11 @@ boot().catch(e=>{
  console.error(e)
 })
 function event(kind,n){
+ if(kind==='incident'){
+  say(n==='spice'&&book.seen.spice?'secondSpice':n)
+  message(events[n][0]+' · '+effects[n],8)
+  note(164,.36,.21,0,.75);note(246,.4,.18,.25,.75)
+ }
  if(kind==='host')say(n)
  if(kind==='bio'){float(n,'+1');note(523,.16,.056,0,1.26)}
  if(kind==='acid'){burst(n,t,'#f79cff',9);float(n,'+1 acid','#ffe6e1');note(330,.176,.068,0,1.32)}
@@ -663,6 +764,7 @@ function aim(){
   else info='<strong>'+title(node.kind)+'</strong> · '+status(node)+'<br>Click to inspect'+(lookLocked?' · Hold RMB to scan':'')
  }else if(bud!==-1)info=state.buds[bud].ready>state.time?'Regrowing · '+Math.ceil(state.buds[bud].ready-state.time)+'s':'<strong>Click to gather</strong> · +6 biomass'
  else if(focusing)info='Aim at an organism to scan'
+ if(bud!==-1&&mode==='gather'&&!state.harvests&&markers.some(m=>!m.hidden&&state.buds.includes(m.subject)))info=''
  el.hidden=!info||(!lookLocked&&mode==='link'&&(!pos.x&&!pos.y||!canvas.matches(':hover')))||curHover!==''||mobile||(!pos.x&&!pos.y&&!lookLocked&&mode==='gather')
  if(!el.hidden){
   if(el.innerHTML!==info)el.innerHTML=info
@@ -752,7 +854,7 @@ function reel(i){
   Math.floor(z.relief)+' gas vented',
   Math.round(z.lining)+'% lining integrity'
  ][i]+' &nbsp; · &nbsp; '+z.links.length+' membranes'
- card.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,offset:.14},{opacity:1,offset:.84},{opacity:0}],{duration:7450,fill:'forwards'})
+ if(!preferences.still)card.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,offset:.14},{opacity:1,offset:.84},{opacity:0}],{duration:7450,fill:'forwards'})
 }
 function tour(){
  if(!ending&&!fly)say('tour')
@@ -787,6 +889,7 @@ const viewMouse=mouseLook(document,canvas,{
  }
 })
 function look(dx,dy){
+ if(descent!==null)return
  const k=(mobile?.0048:.00375)*(preferences.sensitivity||1)*(1-.42*gait.zoom)
  if(passage){
   const r=passage.r;r.yaw-=dx*k;r.pitch=T.MathUtils.clamp(r.pitch-dy*k*(preferences.invert?-1:1),-1.32,1.32);return
@@ -809,13 +912,15 @@ function bind(){
  const coords=e=>({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight})
  window.addEventListener('pagehide',save)
  window.addEventListener('blur',()=>{clearInput();Object.assign(padInput.move,{x:0,y:0,run:false})})
- document.addEventListener('visibilitychange',()=>{lastTime=performance.now();if(document.hidden){clearInput();save()}})
+ document.addEventListener('visibilitychange',()=>{lastTime=performance.now();resetFps();if(document.hidden){clearInput();save()}})
  panel.addEventListener('cancel',e=>{e.preventDefault();resumeView()})
  $('cursorMode').hidden=mobile
  if(mobile)$('entryControls').textContent='Drag to look · Tap to interact'
  window.addEventListener('pointerdown',startSound)
+ $('landing').onclick=skipDescent
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
  canvas.addEventListener('pointerdown',e=>{
+  if(descent!==null){skipDescent();return}
   if(passage&&e.button!==0)return
   if(fly){cleanView(false);return}
   if(e.button===1&&target?.node&&!defs[target.node.kind].fixed){
@@ -870,6 +975,7 @@ function bind(){
  pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))joystick(e)}
  pad.onpointerup=pad.onlostpointercapture=pad.onpointercancel=()=>{stick={x:0,y:0};pad.firstElementChild.style.transform=''}
  window.addEventListener('keydown',e=>{
+  if(descent!==null){skipDescent();e.preventDefault();return}
   if(remapping){
    e.preventDefault()
    if(e.code!=='Escape'){
@@ -1016,8 +1122,41 @@ function action(key,id){
  case 'inspect':inspect(n);return
  case 'focus':
   player.yaw=Math.atan2(player.x-n.x,player.z-n.z);player.pitch=Math.atan2(defs[n.kind].height*.5-player.y,dist(player,n));resumeView();return
+ case 'legacy':
+  if(book.result==='win')dialog('Night shift',legacyPanel(book,btn))
+  return
+ case 'growRelay':
+  if(relay(book,id,true).ready){
+   const line={1:'relayFirst',4:'relayHalf',8:'relayLast'}[legacy(book).links]
+   if(line)say(line)
+   flourish(327);save()
+  }
+  action('legacy');return
+ case 'askFinale':
+  dialog(finales[id][0],'<p>'+finales[id][1]+' This choice lasts for the rest of this save.</p>'+btn('finale','Choose this ending',id,true)+btn('legacy','Go back'));return
+ case 'finale':
+  if(finishLegacy(book,id)){
+   say(id?'dawn':'vigil',true,true);save();flourish(440)
+  }
+  action('legacy');return
+ case 'cleaners':
+  if(book.trial!==null)book.interventions++
+  state.cleaners=!state.cleaners
+  if(state.cleaners)say('firstCare')
+  save()
+  action('vitals');return
+ case 'vitals':{
+  const danger=critical(state),local=rhythm(state)
+  dialog('Tissue monitor','<header>'+regions[book.at]+' · '+forecastText()+'</header><p>'+
+   (danger?danger[0]+' is high. '+danger[3]+'. ':'')+
+   (effects[book.trial!==null?book.phase:book.event.mode==='quiet'?'normal':book.event.id]||'Host resting.')+'</p>'+
+   (local?'<p><b>'+local[0]+(local[1]===null?'':' · '+Math.round(local[1])+'%')+'</b>　'+local[2]+'</p>':'')+
+   instruments(state)+'<p>Heat, acid or toxins above 60 erode the lining. Local cleaners spend 1 biomass every 5 seconds to repair the weakest machine below 75% by 15 points. They leave 10 biomass in reserve.</p>'+
+   btn('cleaners','Repair colony · '+(state.cleaners?'On':'Off'),0,!!state.cleaners)+btn('flow','Production')+btn('atlas','Regional atlas')+btn('close','Resume'))
+  return
+ }
  case 'flow':
-  dialog('Production','<header>'+regions[book.at]+' · '+state.nodes.length+(state.nodes.length===1?' organism':' organisms')+' · '+state.links.length+(state.links.length===1?' link':' links')+' · Simulation paused</header><p>Select an organism to manage its connections. Amber marks lines to check.</p>'+network(state,icons,indexName)+'<div class="foot">'+btn('scope','Live microscope')+btn('evolve','Adaptations',0,!!book.points)+btn('build','Grow organisms')+btn('close','Resume',0,true)+'</div>','flow');return
+  dialog('Production','<header>'+regions[book.at]+' · '+state.nodes.length+(state.nodes.length===1?' organism':' organisms')+' · '+state.links.length+(state.links.length===1?' link':' links')+' · Simulation paused</header><p>Select an organism to manage its connections. Amber marks lines to check.</p>'+network(state,icons,indexName)+'<div class="foot">'+btn('vitals','Tissue monitor')+btn('scope','Live microscope')+btn('evolve','Adaptations',0,!!book.points)+btn('build','Grow organisms')+btn('close','Resume',0,true)+'</div>','flow');return
  case 'connect':
   choose('link');src=n
   partners=[]
@@ -1083,7 +1222,27 @@ function extra(k,id,n){
  case 'speed':speed=speed===1?2:speed===2?4:1;message('Simulation · '+speed+'×');break
  case 'settings':
   dialog('Display & sound','<header>'+(soft?'Compatibility renderer':'WebGL 2 · Refraction, scattering, bloom & occlusion')+'</header><p>Desktop controls · T changes simulation speed. Mouse look starts automatically. L toggles the cursor. Esc pauses.</p>'+
-  (soft?'':btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fov','Field of view · '+r(preferences.fov||75)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close','Resume',0,true));break
+  (soft?'':btn('economy',preferences.economy?'Graphics · Performance':'Graphics · High')+btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fps','FPS overlay · '+(preferences.fps?'On':'Off'))+btn('benchmark','FPS benchmark')+btn('fov','Field of view · '+r(preferences.fov||75)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close','Resume',0,true));break
+ case 'benchmark':{
+  const stats=samplesFps.stats()
+  dialog('FPS benchmark','<p>Records the last 30 seconds of surface play with the FPS overlay on. Pauses and hollows are excluded. Changing district, speed or display settings starts a new sample.</p>'+
+   '<textarea id="benchText" readonly aria-label="Benchmark report" rows="9"></textarea>'+
+   '<p id="copyStatus" role="status">'+(!stats?'Start a sample and return here after playing.':stats.seconds<10?'Short sample. Play for at least 10 seconds for a steadier reading.':'Review your device details before sharing. Nothing is sent automatically.')+'</p>'+
+   (stats?btn('copyBenchmark','Copy report',0,true):'')+btn('startBenchmark',stats?'Restart sample':'Start sample',0,!stats)+btn('settings','Back')+btn('close','Resume'))
+  $('benchText').value=report(stats,sampleScene?.lines,deviceInfo(navigator,render?.getContext()))
+  break
+ }
+ case 'startBenchmark':
+  preferences.fps=true;clearBenchmark();persist();resumeView();break
+ case 'copyBenchmark':{
+  const box=$('benchText'),status=$('copyStatus')
+  const fallback=()=>{box.focus();box.select();status.textContent='Report selected. Use your device’s Copy command.'}
+  if(!navigator.clipboard?.writeText)fallback()
+  else navigator.clipboard.writeText(box.value).then(()=>status.textContent='Benchmark copied.',fallback)
+  break
+ }
+ case 'fps':preferences.fps=!preferences.fps;clearBenchmark();persist();action('settings');break
+ case 'economy':preferences.economy=!preferences.economy;persist();size();action('settings');break
  case 'resolution':quality=quality===1?1.25:quality===1.25?1.5:quality===1.5?.75:1;size();action('settings');break
  case 'fov':preferences.fov=(preferences.fov||75)>=100?65:(preferences.fov||75)+5;persist();size();action('settings');break
  case 'music':c.quiet=!c.quiet;action('settings');break
@@ -1091,11 +1250,16 @@ function extra(k,id,n){
  case 'journal':{
   const keys=Object.keys(voice.lines)
   dialog('Internal monologue','<p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
-  [...c.history].reverse().map(x=>btn('playline','▷  '+voice.lines[x],keys.indexOf(x))).join('')+btn('close','Back'),'journal');break}
+  [...c.history].reverse().map(x=>btn('playline',(Object.hasOwn(dispatches,x)?'Written · ':'▷  ')+voice.lines[x],keys.indexOf(x))).join('')+btn('close','Back'),'journal');break}
  case 'narration':voice.stop();c.silent=!c.silent;if(!c.silent&&!sound)action('sound');save();action('journal');break
  case 'captions':c.captions=c.captions===false;voice.refresh();save();action('journal');break
  case 'volume':c.volume=(c.volume??.89)>=.99?.25:Math.min(1,(c.volume??.89)+.25);voice.refresh();save();action('journal');break
- case 'playline':resumeView();if(!sound)action('sound');c.silent=false;say(Object.keys(voice.lines)[id],true,true);break
+ case 'playline':{
+  const line=Object.keys(voice.lines)[id]
+  resumeView()
+  if(!Object.hasOwn(dispatches,line)){if(!sound)action('sound');c.silent=false}
+  say(line,true,true);break
+ }
  case 'toggle':n.paused=!n.paused;inspect(n);break
  case 'filter':case 'build':{
   dialog('Grow organisms','<header>'+Math.floor(state.bio)+' biomass available · '+c.points+' spare adaptations</header>'+btn('plans','Field plans & blueprints')+btn('strength',strong?'Reinforced links · switch to basic':'Standard links · 1 biomass per 5 m')+catalogue(state,icons,stage,task(c)[2],k==='filter'?id:0),'build');break}
@@ -1106,11 +1270,11 @@ function extra(k,id,n){
   else dialog('Still charging','<p>Connect sugar and enzyme. Wait for full charge and cooldown. Only one order per region and two globally.</p>'+btn('atlas','Atlas'));break
  case 'atlas':{
   let [w,m]=stock(c).map(num),feed=weather(c)
-  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Host resting.')+'</p><p>'+briefs[stage-1]+'</p>'+btn('frontier','Beyond the villi · Y',0,true)+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Host requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
+  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Host resting.')+'</p><p>'+briefs[stage-1]+'</p>'+(c.result==='win'?btn('legacy','Night shift',0,true):'')+btn('vitals','Tissue monitor',0,!!critical(state))+btn('frontier','Beyond the villi · Y',0,true)+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Host requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
    (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
    '<div class="districts">'+regions.slice(0,4).map((name,i)=>{
     let z=i<c.stage?c.zones[i]:null,beacon=z?.nodes.find(n=>n.kind==='beacon')
-    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),url('+skies[i]+'.webp)" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL  ↗'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
+    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),'+landscape(i)+'" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL  ↗'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
     (z?'<span>'+health(z)+'% recovery · '+r(z.nodes.filter(n=>defs[n.kind].yield).reduce((x,n)=>Math.max(x,n.vitality),0))+' peak vitality<br>'+r(z.hydration)+' water · '+r(z.pressure)+' pressure'+(i>=2?'<br>'+r(z.lining)+' lining · '+r(z.bloom)+' bloom':'')+'</span>':'')+'</button>'+
      ''+'</section>'
    }).join('')+'</div>'+
@@ -1128,7 +1292,7 @@ function extra(k,id,n){
  case 'report':{
   const won=c.result==='win'
   dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'The host needs another run')+'</header><p>'+ (won?'Four districts breathing together. Three guilds eating in peace. One dog vindicated.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms · '+c.buffered+' events buffered · '+c.interventions+' interventions · '+(c.medals?.length||0)+' host requests</strong>'+
-   (won?'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic nervous system</p>'+btn('mastery','Host mastery',0,true)+btn('replay','Replay the four districts')+btn('close','Keep building',0,true):btn('repair','Keep current factory and rebuild',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
+   (won?btn('legacy','Night shift',0,true)+'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic nervous system</p>'+btn('mastery','Host mastery',0,true)+btn('replay','Replay the four districts')+btn('close','Keep building',0,true):btn('repair','Keep current factory and rebuild',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
  default:return false
  }
  return true

@@ -1,12 +1,16 @@
+import {legacy} from './legacy.ts'
+import {incidents,hostLoad,buffered,crew} from './physiology.ts'
 import {frontiers,accessible,startSite,localWeather,advanceSite,siteTask} from './frontier.ts'
 import {nourish,ecosystem,conditions,cultivate,freight,lifecycle,hazards,contract} from './ecology.ts'
 import {active,rush} from './reflex.ts'
 import {fulfil} from './requests.ts'
 import {monitor} from './director.ts'
 import {dt,defs,dist,get,newGame,live,sockets,upgrades,connected} from './sim.ts'
-import {metabolism,baseMix,clamp,viable} from './metabolism.ts'
+import {secondsLeft,surge} from './rhythm.ts'
+import {metabolism,waterRate,baseMix,clamp,viable} from './metabolism.ts'
 export const regions=['The Cradle','Villus Forest','Fermentation Basin','Distal Barrier',...frontiers.map(f=>f.name)]
 export const skies=['cavern','forest','basin','barrier',...frontiers.map(f=>['cavern','forest','basin','barrier'][f.skin])]
+export const landscape=i=>'url(districts/'+i+'-atlas.webp)'
 export const chapters=['First responders','A thirsty forest','Under pressure','The last line','Rainy day fund','Dinner service']
 export const briefs=[
  'Link Collector → Digester for food. Send amino and lipid to separate tissue uptake sockets, and fibre to overflow. Deliver 25 sugar and reach 60 vitality.',
@@ -17,6 +21,7 @@ export const briefs=[
  'Maintain reserves and health, then start dinner. Finish with three viable guilds, all blooms ≤35, every region ≥55 and a final 30-second mean ≥75.'
 ]
 export const events={
+ ...incidents,
  first:['First meal',1,60],breakfast:['Breakfast',2,60],water:['Water break',2,45],pizza:['Pizza night',3,90],fibre:['Fibre-rich meal',3,75],sleep:['Quiet sleep',3,90],pulse:['Peristaltic pulse',3,30],bloom:['Residual bloom',4,60],dry:['Dry afternoon',4,90],stress:['Stress signal',5,60],dinner:['Mixed dinner',5,90],morning:['Morning',6,90]
 }
 const defaults=[[65,35,55,8,10],[48,35,45,15,10],[50,30,40,30,25],[45,30,30,48,20]]
@@ -89,6 +94,11 @@ function environment(c,z,w){
   if(mend)p.coat=Math.max(p.coat,dt)
   if(z.metrics.m>.02)p.coat=30
   let growth=.12*(1-z.lining/110)*w.growth*(1-p.strength/110)+(waste?.04:0)-(z.lining>65?.06:0)-Math.min(.76,(z.research?.[3]>=2?.378:.28)*guards)-(p.coat>0?.12:0)
+  if(z.voyage?.relay){
+   // Neighbouring relays share an immune response across the two trails.
+   const peer=c.zones[z.index^1]
+   growth-=peer?.voyage?.relay ? .24 : .09
+  }
   if(z.index===10&&z.lining<70)growth+=.038
   if(z.relics?.includes(6)&&guards)growth-=.056*guards
   if(z.index<2&&z.nodes.some(n=>n.feed>.55))growth-=.10
@@ -131,9 +141,10 @@ function schedule(c){
  if(e.left>0)return
  if(e.mode==='forecast'){
   e.mode='active';e.left=events[e.id][2]
+  if(e.id==='infection')for(const z of c.zones.slice(0,4))if(z.visited)seed(z,10)
   if(e.id==='bloom')seed(c.zones[3],14)
  }else if(e.mode==='active'){
-  const failed=c.zones.slice(0,4).filter(z=>e.id==='dry'||e.id==='water'?z.hydration<50:e.id==='bloom'?z.bloom>35:e.id==='fibre'?z.pressure>=60:!z.nodes.some(viable))
+  const failed=c.zones.slice(0,4).filter(z=>buffered(z,e.id)!==null?z.visited&&!buffered(z,e.id):e.id==='dry'||e.id==='water'?z.hydration<50:e.id==='bloom'?z.bloom>35:e.id==='fibre'?z.pressure>=60:!z.nodes.some(viable))
   e.failed=failed.map(z=>regions[z.index]);e.mode='recovery';e.left=25
  }else{
   if(e.mode==='recovery'){
@@ -162,7 +173,19 @@ export function weather(c){
  if(id==='dinner'){food+=2.5;water+=.35;mix=[.35,.20,.15,.30]}
  if(id==='morning'&&t<300)water+=.5
  let stress=id==='stress'||id==='dry'&&t!==null
- return conditions(c,{id,food,water,mix,demand:stress?1.1:1,growth:stress?1.25:id==='sleep'?.75:1,dry:id==='dry'?-.15:0,pressure:id==='stress'?.1:0,next:t!==null?(t<0?'dinner':t>=60&&t<90?'sleep':t>=150&&t<180?'dry':''):e.mode==='forecast'?e.id:''})
+ const load=hostLoad(id,e.left)
+ return conditions(c,{...load,id,food:food*load.food,water:water*load.water,mix:load.mix||mix,demand:stress?1.1:load.demand,growth:stress?1.25:id==='sleep'?.75:load.growth,dry:id==='dry'?-.15:0,pressure:id==='stress'?.1:0,next:t!==null?(t<0?'dinner':t>=60&&t<90?'sleep':t>=150&&t<180?'dry':''):e.mode==='forecast'?e.id:''})
+}
+// Compare local tides under the same host conditions. No travel or ticks.
+export function inletForecast(c,index){
+ if(![4,8,11].includes(index))return null
+ const z=c.zones[index]??{index,time:0,voyage:{},relics:c.relics}
+ const w=weather(c),resource=index===4?'food':'water'
+ const rate=time=>{
+  const local=localWeather({...z,time},w,c)
+  return resource==='food'?local.food:waterRate(z,local)
+ }
+ return {resource,now:rate(z.time),next:rate(surge(z)?20:0),left:secondsLeft(z),visited:!!z.visited}
 }
 function unlock(c){
  c.stage++;c.points+=3;c.hold=c.miss=0;c.zones[c.at].bio+=30
@@ -188,15 +211,21 @@ export function step(c,emit=()=>{},signal=()=>{}){
  if(e.routes.length)freight(c)
  if(w.id!==c.phase&&c.trial!==null)signal(w.id)
  else if(w.id!==c.phase&&['pizza','stress','pulse','breakfast','water','fibre','bloom','sleep','dry','dinner'].includes(w.id))emit('host',w.id==='fibre'?'mealFibre':w.id)
+ if(w.id!==c.phase&&Object.hasOwn(incidents,w.id))emit('incident',w.id)
  c.phase=w.id
  for(let z of c.zones){
   if(!z.visited)continue
   z.time+=dt;z.mods=c.mods;z.research=e.rank
   for(let n of z.nodes)if(defs[n.kind].storage)n.capacity=defs[n.kind].storage*(c.mods.includes(3)?1.25:1)
+  crew(z,a)
   let before=z.bio,acid=z.acids
   nourish(e,z)
   const climate=localWeather(z,w,c)
+  if(c.finale===0)z.toxins=Math.max(0,(z.toxins||0)-.21*dt)
+  if(c.finale===1)z.pressure=Math.max(0,z.pressure-.3*dt)
+  const danger=Math.max(z.heat||0,z.acidLoad||0,z.toxins||0)
   metabolism(z,climate,z===a?emit:()=>{})
+  if(z===a&&danger>60&&Math.max(z.heat,z.acidLoad,z.toxins)<=60)emit('host','comeback')
   if(z.voyage)advanceSite(z)
   cultivate(c,z,climate,signal)
   if(z!==a)a.bio+=z.bio-before
@@ -239,6 +268,10 @@ export function task(c){
   return ['Mastery '+(c.eco.level+1)+' · '+o.name,Math.floor(run.good)+'/180 stable seconds · '+(o.goal?o.desc+' '+Math.floor(run.work)+'/'+o.goal+o.units:'Keep all districts ≥'+run.goal+'%, bloom ≤30 and all guilds fed.')+' C for details.','free']
  }
  if(z.voyage&&c.result==='win')return siteTask(z)
+ if(c.result==='win'&&c.finale===undefined){
+  const {links,count,chapter}=legacy(c)
+  return [chapter===7?'The long nerve':'The last meal',links+'/8 relays · '+count+'/40 restorations. Open the night shift.','legacy']
+ }
  if(c.result)return [c.result==='win'?'Beyond dinner':'Dinner review',c.result==='win'?'Press C for host mastery or continue building.':'Open the atlas for your results.','free']
  if(c.trial!==null)return [c.phase+' · '+Math.ceil(c.trial<0?-c.trial:360-c.trial)+' s',Math.round(mean(c))+'% rolling mean · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(audit(c)[0]||'On track'),'map']
  if(z.voyage)return siteTask(z)

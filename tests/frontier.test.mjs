@@ -1,3 +1,4 @@
+import {relay,finishLegacy} from '../src/legacy.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {campaign,travel,step,openWorld} from '../src/campaign.ts'
@@ -52,6 +53,19 @@ test('all 40 expeditions can be walked including every hidden cache and restored
   assert.equal(z.voyage.secrets.length,5)
  }
  assert.equal(total(roundtrip(c)),40)
+ c.result='win'
+ for(let i=0;i<8;i++){
+  const z=c.zones[4+i],key=project(i,0).keys[0]
+  const tank=add(z,'vault',0,0,key)
+  tank.inv[key]=8
+  assert.ok(relay(c,i,true).ready)
+ }
+ for(const id of [0,1]){
+  const copy=roundtrip(c)
+  assert.ok(finishLegacy(copy,id))
+  assert.equal(roundtrip(copy).finale,id)
+  assert.equal(finishLegacy(copy,1-id),false)
+ }
  console.log('Distance including cache detours in metres',Math.round(meters),'working seconds',work)
 })
 test('fresh chapter one factories supply their own projects without injected inventory',()=>{

@@ -1,3 +1,4 @@
+import {legacy,relay} from '../src/legacy.ts'
 // Non-rendered endurance run. No inventory injection or time stepping shortcuts.
 import assert from 'node:assert/strict'
 import {campaign,step,travel,attack,begin,ready} from '../src/campaign.ts'
@@ -53,6 +54,14 @@ for(let i=4;i<12;i++){
  assert.equal(kit.s.voyage.level,1,'project '+i)
  console.log('Restored',i,'at',book.clock/4)
 }
+if(process.argv.includes('--relays')){
+ for(let tick=0;tick<3600&&legacy(book).links<8;tick++){
+  if(tick%4===0)for(let i=0;i<8;i++)relay(book,i,true)
+  step(book)
+ }
+ console.log('Relays grown',legacy(book).links,book.zones.slice(4).map(z=>!!z.voyage.relay))
+ assert.equal(legacy(book).links,8)
+}
 let bytes=0
 for(let minute=1;minute<=hours*60;minute++){
  for(let t=0;t<240;t++)step(book)
@@ -63,5 +72,5 @@ for(let minute=1;minute<=hours*60;minute++){
   book=parseSave(raw).book
   bytes=Math.max(bytes,Buffer.byteLength(raw))
  }
- if(minute%60===0)console.log(minute/60,'hours, max bytes',bytes, 'districts in bloom',book.zones.filter(z=>z.bloom>35).length)
+ if(minute%60===0)console.log(minute/60,'hours, max bytes',bytes, 'bloom >35',book.zones.filter(z=>z.bloom>35).map(z=>z.index).join(',')||'none')
 }

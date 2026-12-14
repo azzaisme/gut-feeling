@@ -1,7 +1,16 @@
 import {supplyHint,passageKey,frontiers,accessible,complete,total,deliver,progress,project,nursery,rounds,passages,graftCount,graftTarget} from './frontier'
 import {defs,live} from './sim'
 import lines from './lines.json'
-import {skies} from './campaign'
+import {landscape,inletForecast} from './campaign'
+
+function tideChart(c,index){
+ const tide=inletForecast(c,index)
+ if(!tide)return ''
+ const {resource,now,next,left,visited}=tide,peak=Math.max(now,next,.001)
+ const row=(label,value)=>'<div><span>'+label+'</span><i aria-hidden="true" style="width:'+100*value/peak+'%"></i><b>'+value.toFixed(2)+'/s</b></div>'
+ return '<section class="tideChart"><b>Incoming '+resource+'</b> · At current host supply'+
+  row(visited?'Now':'On arrival',now)+row('After '+left+'s',next)+'</section>'
+}
 
 export function expedition(key,id,context){
  const {book:c,player,btn,dialog,arrive,enter,replaceZone,save,flourish,say,bindings}=context
@@ -38,7 +47,7 @@ export function expedition(key,id,context){
  const cards=frontiers.map(x=>{
   const u=progress(c,x.i),can=accessible(c,x.index)
   const status=can?(c.at===x.index?'HERE':c.zones[x.index]?.visited?'VISITED':'OPEN'):'CH. '+x.chapter
-  return '<button class="zoneCard" aria-pressed="'+(i===x.i)+'" style="--tone:'+x.hex+';--art:url('+skies[x.index]+'.webp)" data-cmd="frontier" data-id="'+x.index+'"><small>'+status+'　'+u+'/5</small><b>'+x.name+'</b><span>'+('◆'.repeat(u)+'◇'.repeat(5-u))+'</span></button>'
+  return '<button class="zoneCard" aria-pressed="'+(i===x.i)+'" style="--tone:'+x.hex+';--art:'+landscape(x.index)+'" data-cmd="frontier" data-id="'+x.index+'"><small>'+status+'　'+u+'/5</small><b>'+x.name+'</b><span>'+('◆'.repeat(u)+'◇'.repeat(5-u))+'</span></button>'
  }).join('')
  let content=''
  if(!open)content='<p>Reach chapter '+f.chapter+(i>=2?' and finish the first project in '+frontiers[i-2].name:'')+'.</p>'
@@ -67,8 +76,9 @@ export function expedition(key,id,context){
    (ready?btn('restoreSite','Restore · +1 AP · +2 insight · +'+(30+l*6)+' biomass',0,true):btn('close','Back to factory'))
  }
  dialog('Beyond the villi','<header>'+count+' / 40 restorations　  ✦ '+secrets+' caches　  '+(c.relics?.length||0)+' / 8 relic powers</header>'+
+  (c.result==='win'?btn('legacy','Night shift · Relays & endings'):'')+
   (count===40?'<p>The first heartbeat echoes through all twelve districts. Every sanctuary is alive again.</p>':'')+
-  '<div class="zoneGrid">'+cards+'</div><section class="mission" style="--tone:'+f.hex+'"><b>'+f.name+'</b> · '+f.rule+
+  '<div class="zoneGrid">'+cards+'</div><section class="mission" style="--tone:'+f.hex+'"><b>'+f.name+'</b> · '+f.rule+(open?tideChart(c,j):'')+
   (graftCount(c,i)?'<p>Grafts supply +'+10*graftCount(c,i)+'% food and water here.</p>':'')+
   '<p>'+(l?'◆ Active across the biome　':'First restoration unlocks　')+f.reward+'</p>'+(here&&v.charted.length?'<p class="memory">“'+lines['find'+j+'-'+(v.charted.length-1)]+'”</p>':'')+content+'</section>'+
   btn('atlas','Core districts · '+label('KeyM'))+btn('build','Build')+btn('flow','Production')+'<small>　'+label('KeyY')+' to close · Simulation paused</small>','expedition')

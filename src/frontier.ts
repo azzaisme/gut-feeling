@@ -1,3 +1,4 @@
+import {surge} from './rhythm.ts'
 import {defs,dt,live} from './sim.ts'
 // Northbound routes branch off the original four. Indices stay stable in saves.
 export const frontiers=[
@@ -62,7 +63,7 @@ export const graftTarget=i=>(i+2)%frontiers.length
 export const graftCount=(c,i)=>c?.zones[4+(i+6)%frontiers.length]?.voyage?.grafts?.length||0
 export function localWeather(z,w,c=null){
  if(!z.voyage)return w
- const i=z.index-4,peak=z.time%60<20
+ const i=z.index-4,peak=surge(z)
  const grafts=graftCount(c,i)
  if(grafts)w={...w,food:w.food*(1+.1*grafts),water:w.water*(1+.1*grafts)}
  switch(i){

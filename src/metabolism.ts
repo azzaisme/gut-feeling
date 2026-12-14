@@ -1,11 +1,13 @@
+import {tissueLoad} from './physiology.ts'
 import {rush} from './reflex.ts'
 import {defs,cap,parts,inputs,outputs,dt,eps,get,live,dist} from './sim.ts'
 export const clamp=(v,max=100)=>Math.max(0,Math.min(max,v))
 export const viable=n=>defs[n.kind].yield&&n.vitality>=55&&n.pop>=40&&n.feed>=.75&&!n.dormant
 export const baseMix=[.45,.2,.1,.25]
+export const waterRate=(s,w)=>w.water*(s.relics?.includes(1)?1.1:1)
 export function supply(s,w){
  const collectors=s.nodes.filter(n=>n.kind==='collector'&&live(s,n))
- const food=w.food*dt,water=w.water*dt*(s.relics?.includes(1)?1.1:1)
+ const food=w.food*dt,water=waterRate(s,w)*dt
  s.host+=food;s.waterIn+=water;s.supply=w
  if(!collectors.length){s.spilled+=food;s.discarded+=water;return}
  for(let n of collectors){
@@ -90,7 +92,7 @@ export function batch(n,input,out,scale){
  n.note=why;return q
 }
 export function metabolism(s,w,emit=()=>{}){
- const beforeSpill=s.spilled
+ const beforeDrain=s.drained,beforeSpill=s.spilled
  supply(s,w)
  if(s.research?.[0]>=4)s.bio+=(s.spilled-beforeSpill)*.15
  if(s.time%1===0)automate(s,w)
@@ -187,5 +189,6 @@ export function metabolism(s,w,emit=()=>{}){
  s.nutrients=clamp(s.nutrients+dt*(20+65*F+Math.min(15,15*a)-s.nutrients)/30)
  let rate=.04+.30*(s.relics?.includes(4)?1.2:1)*Math.min(1,m/.25)*(s.mods.includes(6)?1.25:1)+.16*Math.min(1,scfa/.2)-.003*s.bloom-.002*Math.max(0,s.pressure-45)+(F>.8&&s.bloom<15?.12:0)
  s.lining=clamp(s.lining+rate*dt,m>0?100:Math.max(90,s.lining))
+ tissueLoad(s,w,s.drained-beforeDrain)
  s.pressure=clamp(s.pressure+.35*leak-(s.relics?.includes(2)?.845:.65)*vent+dt*(w.pressure-.025*s.pressure-(s.nodes.some(n=>n.kind==='vent'&&live(s,n))?.15:0)))
 }

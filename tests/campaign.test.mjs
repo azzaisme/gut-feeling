@@ -1,3 +1,4 @@
+import {dispatches} from '../src/dispatches.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {add,connect,evolve,harvest,plant,valid} from '../classic/sim.ts'
@@ -19,6 +20,7 @@ test('Every caption uses matching audio, local speech or silent text without req
   clip='';spoken=null;voice.say(k,true,true)
   assert.equal(caption.textContent,text)
   if(recorded[k]===text)assert.equal(clip,'voice/'+k+'.mp3')
+  else if(Object.hasOwn(dispatches,k)){assert.equal(clip,'');assert.equal(spoken,null);assert.equal(caption.hidden,false)}
   else{assert.equal(clip,'');assert.equal(spoken.text,text);assert.equal(spoken.voice,local)}
  }
  window.speechSynthesis.getVoices=()=>[]

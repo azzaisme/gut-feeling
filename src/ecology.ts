@@ -131,7 +131,7 @@ export function conditions(c,w){
   mix:w.id!=='normal'?w.mix:index===3?[.32,.15,.13,.4]:index===6?[.3,.32,.22,.16]:w.mix,
   demand:1+(w.demand-1+strain+(h===0?.12:0))*(e.rank[3]>=3?.5:1),
   growth:w.growth*(sick?1.24:e.health>80?.91:1)*(index===2?1.22:1)*(h===3?1.65:1),
-  pressure:w.pressure+(h===2?.68*scale:0),antibiotics:h===1?.84:index===4?.96:1}
+  pressure:w.pressure+(h===2?.68*scale:0),antibiotics:w.id==='course'?.78:h===1?.84:index===4?.96:1}
 }
 export function upgradeLine(z,l){
  if(!z.links.includes(l)||l.raised||z.bio<3)return false

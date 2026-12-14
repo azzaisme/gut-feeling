@@ -112,3 +112,12 @@ test('a stalled request recovers, but a broken partial line does not repeat',t=>
  assert.equal(caption.hidden,false)
  assert.equal(caption.textContent,voice.lines.pressure)
 })
+test('written transmissions use captions without requesting a recording or browser voice',t=>{
+ const {voice,audio,book,spoken,caption}=rig(t)
+ voice.say('spice')
+ assert.equal(audio.src,undefined)
+ assert.equal(spoken.length,0)
+ assert.equal(caption.hidden,false)
+ assert.equal(voice.speaking(),false)
+ assert.ok(book.seen.spice)
+})

@@ -1,3 +1,4 @@
+import {legacy} from './legacy.ts'
 import {accessible,project,maze,cell} from './frontier.ts'
 import {genes,sites} from './ecology.ts'
 import {requests} from './requests.ts'
@@ -97,13 +98,17 @@ export function parseSave(raw){
    p.nodes.forEach(machine)
    for(let l of p.links)check(get(p,l.from)&&get(p,l.to)&&resources.includes(l.key))
   }
+  check(c.finale===undefined||([0,1].includes(c.finale)&&c.result==='win'&&legacy(c).links===8&&legacy(c).count===40))
   const relics=c.relics??[]
   check(Array.isArray(relics)&&new Set(relics).size===relics.length&&relics.every(i=>Number.isInteger(i)&&i>=0&&i<8&&c.zones[i+4]?.voyage?.level>0))
   for(let [i,z] of c.zones.entries()){
+   for(const k of ['heat','acidLoad','toxins'])check(z[k]===undefined||Number.isFinite(z[k])&&z[k]>=0&&z[k]<=100)
+   check(z.cleaners===undefined||typeof z.cleaners==='boolean')
    z.relics=relics
    if(i<4)check(!z.voyage&&(!z.visited||i<c.stage))
    else{
     const v=z.voyage,l=v.level,p=project(i-4,l)
+    check(v.relay===undefined||(v.relay===true&&l>=1&&c.result==='win'))
     check(Number.isInteger(l)&&l>=0&&l<=5&&typeof v.claimed==='boolean'&&relics.includes(i-4)===(l>0))
     check(Array.isArray(v.charted)&&v.charted.length===l+Number(v.claimed)&&v.charted.every(positive))
     check(Array.isArray(v.secrets)&&new Set(v.secrets).size===v.secrets.length&&v.secrets.every(n=>Number.isInteger(n)&&n>=0&&n<=l&&n<5))
