@@ -1,3 +1,7 @@
+import {sites,ecosystem,deposits,gateEntry,routine,routines} from './ecology'
+import {biomeUI} from './biomeUI'
+import {specimens} from './specimens'
+let samples
 import {stance,stride} from './stride'
 import {ports,scan} from './field'
 const gait=stance()
@@ -39,7 +43,7 @@ const num=x=>Number(x||0).toFixed(1)
 const fmt=x=>Math.round(x*100)/100
 const preferences=(()=>{try{return JSON.parse(localStorage.getItem('gut-options'))||{}}catch{return {}}})()
 function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
-const actions={KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
+const actions={KeyC:'Living biome',KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
 function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','caption'])$(id).style.zoom=preferences.scale||1}
 const titles={gather:'Bio-scanner',link:'Link'}
@@ -58,6 +62,7 @@ const voice=narrator(()=>book,()=>sound)
 const say=voice.say
 const names=Object.keys(defs)
 let skyCache={}
+const ecoUI=biomeUI({campaign:()=>book,player:()=>player,icons:()=>icons,dialog,resume:resumeView,save,tone:flourish,refresh,say,scanner:()=>choose('gather',false)})
 const lens=microscope({campaign:()=>book,player:()=>player,icons:()=>icons,dialog,action,
  commit:(changed=true)=>{if(book.trial!==null)book.interventions++;if(changed){choose('gather',false);sync()}save()},
  tone:(f=385)=>flourish(f),speed:change=>{if(change)speed=speed===1?2:speed===2?4:1;return speed}})
@@ -251,7 +256,8 @@ function marker(i,q,y,label){
    if(!o.hidden&&Math.abs(parseFloat(o.style.left)-a.x)<126&&Math.abs(parseFloat(o.style.top)-a.y)<55)a.y=parseFloat(o.style.top)+56
  }
  el.onclick=()=>{
-  if(q.gate!==undefined)arrive(q.gate)
+  if(sites.includes(q)&&!ecosystem(book).found.includes(q.id))action(dist(q,player)<=2.7?'collect':'track',q.id)
+  else if(q.gate!==undefined)arrive(q.gate)
   else if(state.patches.includes(q))targets()
   else if(state.nodes.includes(q)&&mode==='link'){startSound();linkClick(q)}
   else if(mode==='gather'&&state.buds.includes(q)&&harvest(state,state.buds.indexOf(q))){
@@ -265,7 +271,9 @@ function setText(id,value){
  let q=$(id);if(q.textContent!==String(value))q.textContent=String(value)
 }
 function hud(){
- let h=health(state);
+ let h=health(state)
+ const ecology=ecosystem(book),run=ecology.run
+ setText('ecoButton',run?'Mastery · '+Math.ceil(240-run.time)+'s　C':book.trial!==null?'Living biome · C':book.stage===1?'Fieldwork · C':routines[routine(ecology)][0]+' · '+Math.round(ecology.health)+'%　C')
  setText('location',regions[book.at])
  setText('chapter',book.result==='win'?'Free build':'Chapter '+book.stage+' of 6')
  const count=state.nodes.filter(n=>issue(state,n)).length
@@ -318,6 +326,15 @@ function hud(){
   if(ht.innerHTML!==help)ht.innerHTML=help
  }
  let i=0
+ if(mode==='gather')for(const a of sites){
+  if(a.region!==book.at)continue
+  if(ecology.found.includes(a.id)){
+   if(focusing)marker(i++,a,1.08,deposits[a.id%3][0]+' · 3.5 m radius')
+   continue
+  }
+  const d=dist(a,player)
+  if(d<=2.7||a.id===ecology.track||focusing)marker(i++,a,2.35,a.name+(d<=2.7?' · E Sample':' · '+d.toFixed(1)+' m'))
+ }
  if(which==='gather'&&mode!=='gather')$('intro').textContent='Select the scanner in slot 1 and tap a glowing green bud to gather.'
  if(which==='gather'&&mode==='gather'){
   let opts=state.buds.filter(b=>b.ready<=state.time).sort((a,b)=>dist(a,player)-dist(b,player))
@@ -384,8 +401,9 @@ function frame(now){
    for(let k of ['protein','fibre','drain'])if(state.nodes.some(n=>n.kind===k&&n.made>0))say(k)
    if(t-lastActivity>72)say('idle')
   }
-  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc,gait,mode,preferences.still)
+  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc,gait,mode,preferences.still,ecosystem(book))
   else {
+  samples(t,state,ecosystem(book))
   guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root);if(!clean&&!opening)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
   atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean)
@@ -406,7 +424,7 @@ async function boot(){
  for(let k of Object.keys(defs))models[k]=machine(k)
  models.bud=biomass();icons=renderIcons(render,models)
  render.autoClear=false;render.setClearColor(0x864152,1);size()
- land=world(scene);tool=hand(models);swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
+ land=world(scene);samples=specimens(scene);tool=hand(models);swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
  initUI();bind();scaleUI()
  window.addEventListener('resize',size)
  $('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
@@ -444,7 +462,7 @@ function move(dt){
  player.pitch=T.MathUtils.clamp(player.pitch+dt*1.32*(held("ArrowUp")-held("ArrowDown")),-1.48,1.48)
  stride(gait,player,dt,x,z,keys.ShiftLeft||keys.ShiftRight,focusing,preferences.still,walk,footfall)
  motion=gait.bob
- if(Math.abs(player.x)>10.42&&Math.abs(player.z)<1.65&&book.zones[book.at+Math.sign(player.x)]){clearInput();arrive(book.at+Math.sign(player.x));return}
+ if(Math.abs(player.x)>10.42&&Math.abs(player.z)<1.65&&book.zones[book.at+Math.sign(player.x)]){clearInput();arrive(book.at+Math.sign(player.x),true);return}
 }
 function footfall(kind,force){
  if(kind==='jump'){say('jump');return}
@@ -724,6 +742,7 @@ function bind(){
   lastActivity=t
   if(panel.open){
    if(['SELECT','INPUT'].includes(e.target.tagName))return
+   if(code==='KeyC'&&!e.repeat&&panel.dataset.menu==='ecology'){resumeView();return}
    if(code==='KeyG'&&!e.repeat&&lens.inside()){action('reflex');return}
    if(code==='KeyQ'&&!e.repeat&&lens.inside()){resumeView();return}
    let page={Tab:'flow',KeyB:'build',KeyM:'atlas',KeyJ:'journal'}[code]
@@ -741,6 +760,7 @@ function bind(){
   if(clean&&!['KeyH','KeyP','Escape','KeyM','Space','KeyL'].includes(code))return
   if(/^Digit[1-8]$/.test(code)){let k=stages[Number(code.slice(-1))-1];defs[k]?pick(k):choose(k)}
   switch(code){
+   case 'KeyC':action(book.stage===1?'survey':'host');break
    case 'KeyG':action('reflex');break
    case 'KeyN':action('requests');break
    case 'KeyQ':action('scope');break
@@ -749,7 +769,12 @@ function bind(){
    case 'KeyJ':action('journal');break
    case 'KeyT':action('speed');break
    case 'KeyH':cleanView(!clean);break
-   case 'KeyE':interact({x:0,y:0});break
+   case 'KeyE':{
+    const a=mode==='gather'&&stampIndex<0&&sites.find(a=>a.region===book.at&&!ecosystem(book).found.includes(a.id)&&dist(a,player)<=2.7)
+    if(a)action('collect',a.id)
+    else interact({x:0,y:0})
+    break
+   }
    case 'KeyF':{
     const n=hit({x:0,y:0}).node
     if(mode==='gather'&&n&&lookLocked){choose('link');linkClick(n)}
@@ -796,7 +821,7 @@ function row(n,cmd='inspect',meta=''){
 function action(key,id){
  let n=get(state,id),[name,desc]=task(book)
  if(book.trial!==null&&['toggle','disconnect','reclaim','fix','attack','setrule','limit','manual'].includes(key))book.interventions++
- if(manage(key,id,n)||extra(key,id,n))return
+ if(ecoUI(key==='ecohub'?(book.stage===1?'survey':'host'):key,id)||manage(key,id,n)||extra(key,id,n))return
  switch(key){
  case 'reflex':{
   const z=state,ready=z.chargeBuds===3&&!active(z)
@@ -836,7 +861,7 @@ function action(key,id){
  case 'clean':resumeView();cleanView(true);return
  case 'pause':
   if(clean)cleanView(false)
-  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p><div class="about"><span>WASD · Move</span><span>Mouse · Look</span><span>Hold RMB · Scan in gather mode</span><span>Wheel · Choose matching port</span><span>Shift · Run</span><span>Space · Jump</span><span>1–8 · Choose tool</span><span>F · Link</span><span>Click · Use tool</span><span>E · Use at centre</span><span>Right click · Cancel</span><span>Tab · Production</span><span>L · Toggle cursor</span><span>U · Evolve</span></div>'+btn('close','Resume',0,true)+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas · M')+btn('build','Grow organisms · B')+btn('journal','Narrator & captions · J')+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour · V')+btn('clean','Hide interface · H')+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
+  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p><div class="about"><span>WASD · Move</span><span>Mouse · Look</span><span>Hold RMB · Scan in gather mode</span><span>Wheel · Choose matching port</span><span>Shift · Run</span><span>Space · Jump</span><span>1–8 · Choose tool</span><span>F · Link</span><span>Click · Use tool</span><span>E · Use at centre</span><span>Right click · Cancel</span><span>Tab · Production</span><span>L · Toggle cursor</span><span>U · Evolve</span><span>C · Living biome</span></div>'+btn('close','Resume',0,true)+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas · M')+btn('build','Grow organisms · B')+btn('journal','Narrator & captions · J')+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour · V')+btn('clean','Hide interface · H')+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
  case 'home':
   player.x=0;player.z=innerWidth<innerHeight?9.48:6.66;player.yaw=0;player.pitch=-.04;player.y=1.79;player.vy=0;walk(0,.001);resumeView();return
  case 'inspect':inspect(n);return
@@ -864,6 +889,13 @@ function action(key,id){
 }
 
 function signal(k){
+ if(['mastered','relapsed','migration','mutation'].includes(k)){
+  const e=ecosystem(book)
+  const text=k==='mastered'?'Mastery '+e.level+' passed · +4 insight · +30 biomass':k==='relapsed'?'Mastery interrupted · C to review':e.news[0]
+  say(k);message(text,5);if(lens.inside())lens.announce(text)
+  if(k==='mastered'||k==='mutation')flourish(485)
+  return
+ }
  if(k==='paid'||k==='expired'){
   const ok=k==='paid'
   say(k,true,true);message(ok?'Request filled  ·  +18 biomass  +1 AP':'Request expired  ·  Retry from the request board',6)
@@ -881,13 +913,18 @@ function signal(k){
   if(k==='win'){panel.close();flourish(544);ending=t+30;tour()}else action('report')
  }else message(k.toUpperCase()+' · '+Math.ceil(360-book.trial)+' s remaining',4)
 }
-function arrive(i){
+function arrive(i,walking=false){
+ const side=Math.sign(i-book.at),lane=player.z
  if(!book.zones[i])return;pin=0;selection=[]
  for(let a of nodes.values())dispose(a.g)
  for(let a of lines.values())dispose(a.g)
  nodes.clear();lines.clear();state=travel(book,i)
  backdrop(i).catch(()=>message('Panorama could not load'))
- choose('gather');sync();action('home');save();say(skies[i]);flourish(345)
+ choose('gather');sync()
+ const entry=walking&&gateEntry(state,side,lane)
+ if(entry){Object.assign(player,entry,{y:1.79,vy:0});resumeView()}
+ else action('home')
+ save();say(skies[i]);flourish(345)
  canvas.animate([{opacity:.15,filter:'blur(12px)'},{opacity:1,filter:'blur(0)'}],620)
 }
 function extra(k,id,n){
@@ -920,7 +957,7 @@ function extra(k,id,n){
   else dialog('Still charging','<p>Connect sugar and enzyme. Wait for full charge and cooldown. Only one order per region and two globally.</p>'+btn('atlas','Atlas'));break
  case 'atlas':{
   let [w,m]=stock(c).map(num),feed=weather(c)
-  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Host resting.')+'</p><p>'+briefs[stage-1]+'</p>'+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Host requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
+  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Host resting.')+'</p><p>'+briefs[stage-1]+'</p>'+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Host requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
    (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
    '<div class="districts">'+regions.map((name,i)=>{
     let z=c.zones[i],beacon=z?.nodes.find(n=>n.kind==='beacon')
@@ -942,7 +979,7 @@ function extra(k,id,n){
  case 'report':{
   const won=c.result==='win'
   dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'The host needs another run')+'</header><p>'+ (won?'Four districts breathing together. Three guilds eating in peace. One dog vindicated.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms · '+c.buffered+' events buffered · '+c.interventions+' interventions · '+(c.medals?.length||0)+' host requests</strong>'+
-   (won?'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic voice by Flite</p>'+btn('replay','Replay the four districts')+btn('close','Keep building',0,true):btn('repair','Keep current factory and rebuild',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
+   (won?'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic voice by Flite</p>'+btn('mastery','Host mastery',0,true)+btn('replay','Replay the four districts')+btn('close','Keep building',0,true):btn('repair','Keep current factory and rebuild',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
  default:return false
  }
  return true
@@ -958,6 +995,8 @@ function replaceZone(z){
 }
 function forecastText(){
  let e=book.event
+ const e2=ecosystem(book)
+ if(e2.run)return hazards[e2.run.hazard][0]+' · '+Math.ceil(60-e2.run.time%60)+'s · '+Math.floor(e2.run.good)+'/180 stable'
  if(book.trial!==null)return 'Dinner test · '+book.phase+' · '+Math.ceil(book.trial<0?-book.trial:360-book.trial)+' s'
  if(e.mode==='quiet')return 'Host resting · '+num(state.supply?.food)+' food/s'
  return events[e.id][0]+(e.id==='pulse'?' · centre lines ½ speed':'')+' · '+(e.mode==='forecast'?'in ':e.mode+' ')+Math.ceil(e.left)+' s'
@@ -967,6 +1006,8 @@ function inspect(n){
  const button=(cmd,label)=>btn(cmd,label,id)
  let links=state.links.filter(l=>l.from===id||l.to===id)
  let aa='<div class="portrait"><img src="'+icons[k]+'"><div><b>'+status(n)+'</b><br>'+num(n.integrity)+'% integrity · '+fmt(n.rate)+'/s<br>'+d.recipe+'</div></div>'
+ if(d.yield)aa+=button('lab','Strains · '+(n.traits?.map(g=>genes[g][0]).join(' + ')||'Culture a trait'))
+ if(d.storage||links.length)aa+=btn('cargo','Regional freight & raised lines')
  if(d.yield||d.defence)aa+='<p>Vitality '+num(n.vitality)+' · Population '+num(n.pop)+' · '+Math.round(100*n.feed)+'% fed · '+Math.round(n.suit*100)+'% suitability</p>'
  aa+='<p>In · '+(inputs(n).join(', ')||'—')+'<br>Out · '+(outputs(n).join(', ')||'—')+'</p><strong>'+buffers(n)+'</strong>'
  if(n.inv.food>0)aa+='<p>Food mix · '+n.food.map((x,i)=>Math.round(100*x/n.inv.food)+'% '+['sugar','amino','lipid','fibre'][i]).join(' · ')+'</p>'
@@ -1065,7 +1106,7 @@ function manage(k,id,n){
   else dialog('Invalid rule','<p>Check the limit, threshold and whether a different regulator owns this valve.</p>'+btn('rules','Back',id))
   break}
  case 'evolve':
-  dialog('Neural adaptations','<header>'+c.points+' AP available</header>'+upgrades.map(([name,p,stage],i)=>'<button class="row" data-cmd="askbuy" data-id="'+i+'" '+(c.mods.includes(i)||stage>c.stage||p>c.points?'disabled':'')+'><span><b>'+name+'</b></span><em>'+(c.mods.includes(i)?'Active':stage>c.stage?'Chapter '+stage:p+' AP')+'</em></button>').join('')+(c.stage===6&&!c.respec?btn('refund','Refund all AP once'):'')+btn('close','Resume'));break
+  dialog('Neural adaptations',btn('science','Specialist research · '+ecosystem(c).insight+' insight',0,true)+'<header>'+c.points+' AP available</header>'+upgrades.map(([name,p,stage],i)=>'<button class="row" data-cmd="askbuy" data-id="'+i+'" '+(c.mods.includes(i)||stage>c.stage||p>c.points?'disabled':'')+'><span><b>'+name+'</b></span><em>'+(c.mods.includes(i)?'Active':stage>c.stage?'Chapter '+stage:p+' AP')+'</em></button>').join('')+(c.stage===6&&!c.respec?btn('refund','Refund all AP once'):'')+btn('close','Resume'));break
  case 'askbuy':dialog(upgrades[id][0],btn('buy','Spend '+upgrades[id][1]+' AP',id,true)+btn('evolve','Back'));break
  case 'buy':if(buy(c,id))flourish();action('evolve');break
  case 'refund':if(respec(c))action('evolve');else dialog('Cannot refund','<p>Shorten long lines, reduce extra storage and finish any active trial.</p>'+btn('evolve','Back'));break

@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {launch,graft,discover,sites,research} from '../src/ecology.ts'
 import assert from 'node:assert/strict'
 import {campaign,step,travel,attack,begin,ready,guilds,stock,weather,buy,respec} from '../src/campaign.ts'
 import {layout} from '../src/plans.ts'
@@ -40,6 +41,20 @@ test('six real stages, one immune dispatch, loss, checkpoint restore, autonomous
  c=parseSave(packet(c,checkpoint)).book;run(90);assert.equal(weather(c).id,'dry')
  run(90);assert.equal(weather(c).id,'morning');run(90)
  assert.equal(c.result,'win');assert.equal(c.interventions,0);assert.equal(begin(c),false);bounds(c)
+ // Keep the same factory and the same weather sequence. A strong factory alone
+ // cannot complete the genetics contract, but a working graft can.
+ assert.ok(launch(c));run(240)
+ assert.equal(c.eco.level,1)
+ const replay=JSON.stringify(c)
+ assert.ok(launch(c));run(240);assert.equal(c.eco.level,1)
+ assert.equal(c.eco.records[0].work,0)
+ c=JSON.parse(replay)
+ assert.ok(discover(c,sites[1],1));assert.ok(research(c,2))
+ assert.ok(graft(c,c.zones[0].nodes[2],1));assert.ok(launch(c))
+ run(95);c=parseSave(packet(c,checkpoint)).book;run(145)
+ assert.equal(c.eco.level,2);assert.ok(c.eco.records[0].work>=120)
+ bounds(c)
+
 })
 test('valid ports and proportional output limits',()=>{
  for(let d of Object.values(defs))for(let k of [...d.inputs,...d.outputs,...d.select||[]])assert.ok(resources.includes(k))

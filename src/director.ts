@@ -45,7 +45,7 @@ export function diagnose(z,start){
   if(n.kind==='valve'&&(n.effective??n.limit)===0){cause='Closed valve. Check the manual rate and neural rule.';break}
   if(d.storage&&n.reserve>=n.inv[n.key]&&n.reserve>0){cause='Reserve held. Lower the minimum or enable release.';break}
   const full=outputs(n).find(k=>n.inv[k]>=cap(k,n)-.01)
-  const missing=inputs(n).find(k=>!(n.kind==='digester'&&k==='enzyme')&&!(d.yield&&(k==='mixed'||k!=='water'&&n.inv.mixed>.1))&&n.inv[k]<.001)
+  const missing=inputs(n).find(k=>!(n.kind==='digester'&&k==='enzyme')&&!(n.traits?.includes(6)&&k==='waste')&&!(d.yield&&(k==='mixed'||k!=='water'&&n.inv.mixed>.1))&&n.inv[k]<.001)
   key=full||missing
   if(!key){cause=n.note||'Starting';break}
   const routes=z.links.filter(l=>l.key===key&&(full?l.from:l.to)===n.id)

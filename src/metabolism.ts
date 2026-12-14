@@ -48,7 +48,8 @@ export function transfer(s,w){
   if(!group){group={a,k,edges:[]};groups.set(id,group)}
   if(!room.has(slot))room.set(slot,Math.max(0,cap(k,b)-b.inv[k]))
   let rate=l.reinforced?3:s.mods.includes(0)?2.5:2
-  if(w.id==='pulse'&&a.x*b.x<=0)rate*=.5
+  if(l.raised&&s.research?.[0]>=1)rate*=1.5
+  if(w.id==='pulse'&&!l.raised&&a.x*b.x<=0)rate*=.5
   if(b.kind==='merger'){
    if((s.links.find(q=>q.to===b.id)===l)===!!b.turn)group.late=true
    room.set(slot,Math.min(room.get(slot),2*dt*multiplier))
@@ -89,7 +90,9 @@ export function batch(n,input,out,scale){
  n.note=why;return q
 }
 export function metabolism(s,w,emit=()=>{}){
+ const beforeSpill=s.spilled
  supply(s,w)
+ if(s.research?.[0]>=4)s.bio+=(s.spilled-beforeSpill)*.15
  if(s.time%1===0)automate(s,w)
  for(let n of s.nodes)n.rate=0
  transfer(s,w)
@@ -99,7 +102,9 @@ export function metabolism(s,w,emit=()=>{}){
  for(let n of s.nodes){
   const k=n.kind,d=defs[k],col=d.yield||d.defence
   if(col){sample.count++;n.feed=0}
+  const trait=i=>n.traits?.includes(i)
   let harm=(s.pressure>75||s.bloom>70?.1:0)
+  if(trait(4))harm*=.2
   n.integrity=clamp(n.integrity-harm*dt*(s.mods.includes(1)?.7:1))
   if(!live(s,n)){n.note=n.paused?'Paused':n.integrity<20?'Damaged':'Building';continue}
   const eff=(.4+.006*n.integrity)*n.suit*(col?1:boost)
@@ -123,6 +128,7 @@ export function metabolism(s,w,emit=()=>{}){
   }else if(k==='digester'){
    const boosted=n.inv.enzyme>=.08*dt
    let rate=boosted?1.8*(s.mods.includes(2)?1.15:1):1.2
+   if(s.research?.[0]>=3)rate*=1.12
    input={food:rate,water:.05,...(boosted?{enzyme:.08}:{})}
    out=Object.fromEntries(parts.map((r,i)=>[r,n.inv.food>eps?rate*n.food[i]/n.inv.food:0]))
    q=batch(n,input,out,dt*eff)
@@ -132,10 +138,14 @@ export function metabolism(s,w,emit=()=>{}){
    let demand=dt*w.demand
    let mixed=d.yield&&n.inv.mixed>eps&&(n.mixedFirst||Object.keys(input).some(r=>n.inv[r]<input[r]*demand))
    if(mixed){input={mixed:.45,water:.08};out={}}
+   if(n.traits?.length)input={...input,water:input.water*(trait(0)?1.4:1)*(trait(1)?.5:1)*(trait(7)?1.2:1)}
    let water=Math.min(1,n.inv.water/(input.water*demand))
-   q=batch(n,input,out,demand*eff);n.feed=Math.min(1,q/demand)
+   const tolerance=trait(5)&&(s.pressure>55||w.demand>1)?1.2:1
+   q=batch(n,input,out,demand*eff*tolerance*(trait(4)?1:w.antibiotics??1))
+   if(trait(7))sample.m+=q*.06
+   n.feed=Math.min(1,q/demand)
    sample.f+=n.feed;sample.w+=water
-   let starve=(water<.5?.6:.35)*(s.mods.includes(4)?.75:1)
+   let starve=(trait(2)?.25:1)*(water<.5?.6:.35)*(s.mods.includes(4)?.75:1)
    n.vitality=clamp(n.vitality+dt*(.45*n.feed-starve*(1-n.feed)))
    n.pop=clamp(n.pop+dt*(.30*n.feed-.18*(1-n.feed)))
    n.dormant=n.vitality<(n.dormant?30:20)
@@ -143,14 +153,17 @@ export function metabolism(s,w,emit=()=>{}){
    s.fed+=q
    if(d.yield&&!n.dormant&&n.vitality>=45){
     let prev=Math.floor(s.bio)
-    s.bio+=q*d.yield*crowd*Math.min(1,n.vitality/70,n.pop/65)
+    const synergy=trait(3)&&s.nodes.some(a=>a.kind!==k&&defs[a.kind].yield&&a.feed>=.75&&live(s,a)&&dist(n,a)<5)
+    const bonus=(trait(0)?1.45:1)*(trait(1)?.88:1)*(synergy?1.3:1)*(trait(8)?1.35:1)
+    s.bio+=q*d.yield*bonus*crowd*Math.min(1,n.vitality/70,n.pop/65)
     if(Math.floor(s.bio)>prev)emit('bio',n)
    }
   }else if(k==='beacon'&&n.charge>=100-eps)n.note='Charged'
   else{
    if(k==='fermenter'&&s.mods.includes(8))out={...out,gas:.14,scfa:.4}
-   q=batch(n,input,out,k==='beacon'?Math.min(dt*eff,(100-n.charge)/5):dt*eff)
-   if(k==='beacon')n.charge=clamp(n.charge+5*q)
+   const charge=s.research?.[3]>=1?6.25:5
+   q=batch(n,input,out,k==='beacon'?Math.min(dt*eff,(100-n.charge)/charge):dt*eff)
+   if(k==='beacon')n.charge=clamp(n.charge+charge*q)
    if(k==='vent'){vent+=q;s.relief+=q}
    if(k==='fermenter'&&n.inv.gas>=12-eps){let x=.15*dt;n.inv.gas-=x;leak+=x;s.leaks+=x}
   }

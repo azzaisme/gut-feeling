@@ -258,3 +258,27 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 #tip .reading{display:grid;align-items:center;grid-template-columns:70px 1fr 68px;gap:6px;margin-top:5px}
 #tip .reading span:last-child{text-align:right}
 #tip .reading i,#tip .reading b{display:block;border-radius:6px;height:5px;background:#fff2}
+
+#panel[data-menu="ecology"]{width:min(790px,94vw);max-width:94vw;background:linear-gradient(155deg,#331929fa,#161628fc);border:1px solid #ffd8ab46}
+.eco{font:700 15px/1.42 Nunito,sans-serif;color:#fff1dc}
+.ecoMeta,.ecoNav,.ecoLine{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:space-between;margin:10px 0}
+.ecoMeta{color:#87ffdf;font-size:14px}
+.ecoNav{justify-content:start;margin:12px 0 18px}
+.ecoNav button{flex:auto}
+.ecoBtn{border-radius:12px;padding:9px 12px;background:#ffe1e614;color:#fff1df;font:700 14px Nunito,sans-serif;border:1px solid #ffe3ce25;margin:2px;cursor:pointer}
+.ecoBtn.chosen{background:#beff87;color:#24392b}
+.ecoBtn:disabled{opacity:.46;cursor:default}
+.ecoBtn:enabled:hover{box-shadow:0 0 0 2px #ffce86}
+.ecoGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(287px,100%),1fr));gap:10px;margin:14px 0}
+.ecoTile,.ecoHero,.eco aside{border:1px solid #ffcdc630;border-radius:18px;padding:15px;background:linear-gradient(135deg,#ffffff0e,#ffc7c50a);overflow:hidden}
+.ecoHero{padding:20px;background-size:cover;background-position:center}
+.eco h3{margin:4px 0;font:600 20px Fredoka,sans-serif}
+.ecoHero h3{font-size:30px}
+.ecoTile img{float:right;width:74px;height:74px;object-fit:contain}
+.ecoBar{margin:8px 0;border-radius:10px;height:5px;background:#140c21;overflow:hidden}
+.ecoBar i{display:block;height:100%;border-radius:10px}
+.ecoStep{display:block;opacity:.7;font-size:14px;margin:7px 0}
+.ecoStep.learned,.eco aside{color:#aaf2da;opacity:1}
+.ecoStep.nextStep{opacity:1;color:#ffda8b}
+.ecoLine{border-top:1px solid #fff2;padding-top:6px;font-size:14px}
+.quickActions #ecoButton{font-size:14px;padding:9px 13px;border-radius:16px;color:#9cffde;order:4}

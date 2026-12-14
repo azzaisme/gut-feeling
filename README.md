@@ -42,3 +42,16 @@ Press N for ten optional requests. Accept one at a time. Only new production aft
 Three green buds in one district charge a reflex. Press G in first person or the microscope. Rush adds 10 pressure immediately and gives processors, sinks and membrane lines up to 50% more capacity for 15 simulated seconds. It cannot create food, override a valve or feed a starving colony. Mend immediately removes up to 20 pressure and restores up to 25 integrity per machine. For 15 seconds it supports the lining and slows bloom growth. You can bank another charge during either effect. Each activation during dinner counts as one intervention.
 
 In the microscope, select a machine and choose Link. Highlighted partners have a compatible free port. The shortlist shows up to six nearby options. Pick a partner to review all matching materials, then confirm the direction and price. In first person, hold the pointer over a compatible machine after selecting the first end with the link tool to preview flow direction.
+
+## Living biome
+
+Press C or use the regional atlas. The console pauses the simulation. All six tabs use your existing campaign and save slot.
+
+- **Fieldwork** has three sites per district. Track one, walk within 2.7 m and press E with the scanner. Each site awards two insight and a sample. A pool, spring or repair bed stays behind and supplies one organism within 3.5 m. Hold right click to locate sites. Walking through a district gate brings you out on the adjoining side when the area is clear.
+- **Strains** lets you graft traits or cross two different, fed strains after researching Hybridisation. Cultures mature after 120 fed seconds. Iridescence lets a mature hybrid bank the ninth trait. A Scavenger Generalist or Fibre guild accepts waste and produces enzyme. Remove these optional lines before replacing the trait.
+- **Host** follows an eight-phase routine from chapter two. A full simulated day lasts 12 minutes. The original event forecast runs alongside it. Dinner has its own schedule. Repeated planting of a single successful guild can drain water and damage tissue as wild colonies expand. Diversify, prune, or bank a wild sample.
+- **Research** offers four branches of four tiers each. Tier costs rise from one to four insight. Survey all regions for 24 insight and win mastery rounds to earn more. U still opens the separate neural adaptations.
+- **Freight** connects same-resource storage across visited districts. Exports observe reserves, capacity and regional priority. A raised local membrane ignores the centre pulse slowdown. Lifting costs three biomass and is refundable when removing the line.
+- **Mastery** unlocks after dinner. Four disruptions last 60 seconds each. Keep all three guilds viable, every bloom at 30% or below and each region above its recovery target for 180 seconds and at the finish. After the first round, rotating contracts test modified colonies, freight, elevated flow, diversity, waste recovery, hybrids and lining health. Every eighth round completes a cycle. The next cycle raises targets up to their caps. Losing preserves the factory and the same challenge is available again.
+
+All biology and rates are fictional gameplay mechanics. Times are simulation time. The normal speed controls still apply.

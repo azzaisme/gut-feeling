@@ -1,3 +1,4 @@
+import {pigment} from './specimens'
 import {motionOf,active,rush} from './reflex'
 import {T,group,v,orb,solid,curve,ring,bake,lathe,leaf,glow,face,TAU,glass,range,pick,rand,mesh,shade,texture,rgb,ghostMat,clock} from './art'
 import {defs,status,colours} from './sim'
@@ -294,7 +295,17 @@ export function organism(scene,n,template){
    leaf(a,0xc4fd71,0,.292,d.r*.91,.5,.183,.68,-.39)
  }
  bake(flowers)
+ const halo=d.yield?[0,1].map(i=>glow(g,0,d.height,0,0xffffff,1.24,.74)):[]
  return {g,art,anim(t,s,acc=0){
+  halo.forEach((h,i)=>{
+   const trait=n.traits?.[i]
+   h.visible=trait!==undefined
+   if(h.visible){
+    const a=t*1.4+i*Math.PI
+    h.material.color.setHex(pigment[trait])
+    h.position.set(.59*Math.cos(a),d.height+.13*Math.sin(2*a),.59*Math.sin(a))
+   }
+  })
   let age=s.time+acc-n.born,fired=s.time+acc-n.last,working=status(n)==='Working',k=Math.min(1,Math.max(.01,age/Math.max(.1,n.ready-n.born)))
   g.scale.setScalar(k===1?1:1-Math.pow(1-k,3)+.109*Math.sin(k*3.14159))
   art.scale.y=1+(working?.011:.003)*Math.sin(t*2.44+n.id)+.038*Math.exp(-fired*4)*Math.sin(fired*14)
@@ -344,7 +355,7 @@ export function tube(scene,a,b,l){
  let dir=B.clone().sub(A);dir.y=0;dir.normalize()
  A.addScaledVector(dir,defs[a.kind].r*.754);B.addScaledVector(dir,-defs[b.kind].r*.758)
  let span=A.distanceTo(B),mid=A.clone().lerp(B,.5)
- mid.y+=Math.min(1.08,span*.29)
+ mid.y+=(l.raised?2.45:0)+Math.min(1.08,span*.29)
  let pts=[A,A.clone().lerp(mid,.34).setY(A.y+.09),mid,mid.clone().lerp(B,.34).setY(B.y+.097),B]
  const pipe=curve(g,glass(col,.26),pts,.167,0,52,14),path=pipe.userData.path
  curve(g,glass(0xfff0dc,.069),pts,.132,0,52,12)

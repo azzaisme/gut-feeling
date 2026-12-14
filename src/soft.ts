@@ -1,3 +1,5 @@
+import {pigment} from './specimens'
+import {sites} from './ecology'
 import {motionOf,active,rush} from './reflex'
 import {orbit} from './immune'
 import {dropState} from './goop'
@@ -133,7 +135,7 @@ export async function software(canvas,cam,bg){
   c.strokeStyle=warm?'#ffc13bcc':'#b5e75bac';c.lineWidth=.026*H;c.stroke()
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
- function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still){
+ function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still,eco){
   f=height*.5/Math.tan(cam.fov*Math.PI/360)
   backdrop(P)
   let tasks=[]
@@ -156,6 +158,10 @@ export async function software(canvas,cam,bg){
    put(p.d,()=>{
     if(ghosting)c.globalAlpha=.53
     c.drawImage(image,X-W*.5,Y-H,W,H);c.globalAlpha=1
+    n?.traits?.forEach((trait,i)=>{
+     const a=t*1.4+i*Math.PI
+     aura(X+W*.29*Math.cos(a),Y-H*.98+H*.057*Math.sin(a),H*.24,'#'+pigment[trait].toString(16).padStart(6,'0'),.86)
+    })
     if(ghosting){aura(X,Y-H*.38,W*.53,ghost.error?'#ef234c':'#4fffc3',.62);return}
     let col=key==='digester'||key==='collector'?'#ffac22':key==='bud'?'#c3ff30':key==='fermenter'?'#e35bff':'#61ffed'
     if(n&&defs[key].storage){
@@ -211,6 +217,30 @@ export async function software(canvas,cam,bg){
    const q=orbit(s,i,t,P)
    if(q)spr(i<24?'bug':'cell',q.x,q.z,q.r*1.22,q.y-q.r*.61)
   }
+  for(const a of sites)if(a.region===s.index){
+   if(eco.found.includes(a.id)){
+    const p=pos(a.x,.12,a.z),col=['#ffd562','#5ddfff','#86ffa2'][a.id%3]
+    if(p.d>.6&&p.x>-200&&p.x<width+200)put(p.d,()=>{
+     aura(p.x,p.y,.94*p.k,col,.88,.26*p.k)
+     for(let j=0;j<7;j++)dot(p.x+p.k*.31*Math.sin(j*2.4+t),p.y-p.k*(.12+j*.11+.08*Math.cos(t*3)),p.k*.045,col)
+    })
+    continue
+   }
+   spr('flower'+a.id%3,a.x,a.z,1)
+   const mid=pos(a.x,1.46,a.z)
+   if(mid.d<.32||mid.x<-200||mid.x>width+200)continue
+   put(mid.d,()=>{
+    aura(mid.x,mid.y,mid.k*.83,'#78ffd7',.52)
+    for(let i=0;i<=26;i++){
+     const u=i/26,r=.21*Math.sin(Math.PI*u),b=t*1.6+u*9
+     for(const side of [-1,1])dot(mid.x+side*mid.k*r*Math.cos(b),mid.y+mid.k*(.6-1.2*u+.08*Math.sin(t*2)),mid.k*.038,side===1?'#99ffdc':'#fff0be')
+    }
+   })
+  }
+  if(s.wild?.size>1){
+   const n=s.nodes.find(q=>q.kind===s.wild.kind)||s.nodes[0]
+   for(let j=0;j<Math.ceil(s.wild.size*.18);j++)spr('flower2',n.x+Math.sin(2.4*j)*1.38,n.z+Math.cos(2.4*j)*1.38,.71)
+  }
   for(let b of s.buds)spr('bud',b.x,b.z,1.381,0,b.ready<=s.time?1+Math.sin(t*2+b.x)*.026:.176)
   for(let n of s.nodes)spr(n.kind,n.x,n.z,defs[n.kind].height,0,Math.min(1,.13+1.42*(s.time+acc-n.born))*(1+.009*Math.sin(t*2+n.id)),n)
   if(ghost?.p)spr(ghost.kind,ghost.p.x,ghost.p.z,defs[ghost.kind].height,0,1,null,true)
@@ -220,7 +250,7 @@ export async function software(canvas,cam,bg){
    let color='#'+colours[l.key].toString(16).padStart(6,'0')
    let age=s.time+acc-l.last,points=[],flow=motionOf(l,t,l.count)
    for(let j=0;j<=28;j++){
-    let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*Math.min(1.04,b.distanceTo(a)*.32)
+    let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*((l.raised?2.45:0)+Math.min(1.04,b.distanceTo(a)*.32))
     points.push(pos(pt.x,pt.y,pt.z))
    }
    const visible=points.filter(p=>p.d>.34)

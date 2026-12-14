@@ -1,3 +1,4 @@
+import {specimens} from '../src/specimens'
 import {mirrorPose,reflectFactory} from '../src/optics'
 import {immuneModels} from '../src/immune'
 import {crown} from '../src/habitat'
@@ -60,6 +61,7 @@ world(scene)(1,{x:0,z:6.66},s)
 for(let n of s.nodes){let o=organism(scene,n,models[n.kind]);reflectFactory(o.g);o.anim(1,s)}
 for(let l of s.links){let o=tube(scene,s.nodes.find(n=>n.id===l.from),s.nodes.find(n=>n.id===l.to),l);reflectFactory(o.g);o.anim(.1,s)}
 for(let b of s.buds){let a=biomass();reflectFactory(a);scene.add(a);a.position.set(b.x,0,b.z)}
+specimens(scene)(1,s,{found:[]})
 const cam=new T.PerspectiveCamera(62.32,16/9,.044,100)
 cam.position.set(0,1.79,6.66);cam.rotation.x=-.04
 const mirror=new T.PerspectiveCamera()

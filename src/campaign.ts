@@ -1,3 +1,4 @@
+import {nourish,ecosystem,conditions,cultivate,freight,lifecycle,hazards,contract} from './ecology.ts'
 import {active,rush} from './reflex.ts'
 import {fulfil} from './requests.ts'
 import {monitor} from './director.ts'
@@ -75,7 +76,7 @@ function environment(c,z,w){
   let waste=z.nodes.some(n=>n.inv.waste>10.8&&dist(n,p)<5)
   if(mend)p.coat=Math.max(p.coat,dt)
   if(z.metrics.m>.02)p.coat=30
-  let growth=.12*(1-z.lining/110)*w.growth*(1-p.strength/110)+(waste?.04:0)-(z.lining>65?.06:0)-Math.min(.56,.28*guards)-(p.coat>0?.12:0)
+  let growth=.12*(1-z.lining/110)*w.growth*(1-p.strength/110)+(waste?.04:0)-(z.lining>65?.06:0)-Math.min(.76,(z.research?.[3]>=2?.378:.28)*guards)-(p.coat>0?.12:0)
   if(z.index<2&&z.nodes.some(n=>n.feed>.55))growth-=.10
   if(z.order?.id===p.id&&z.order.eta<=0)growth-=z.order.rate
   p.coat=Math.max(0,p.coat-dt);p.strength=clamp(p.strength+growth*dt)
@@ -147,7 +148,7 @@ export function weather(c){
  if(id==='dinner'){food+=2.5;water+=.35;mix=[.35,.20,.15,.30]}
  if(id==='morning'&&t<300)water+=.5
  let stress=id==='stress'||id==='dry'&&t!==null
- return {id,food,water,mix,demand:stress?1.1:1,growth:stress?1.25:id==='sleep'?.75:1,dry:id==='dry'?-.15:0,pressure:id==='stress'?.1:0,next:t!==null?(t<0?'dinner':t>=60&&t<90?'sleep':t>=150&&t<180?'dry':''):e.mode==='forecast'?e.id:''}
+ return conditions(c,{id,food,water,mix,demand:stress?1.1:1,growth:stress?1.25:id==='sleep'?.75:1,dry:id==='dry'?-.15:0,pressure:id==='stress'?.1:0,next:t!==null?(t<0?'dinner':t>=60&&t<90?'sleep':t>=150&&t<180?'dry':''):e.mode==='forecast'?e.id:''})
 }
 function unlock(c){
  c.stage++;c.points+=3;c.hold=c.miss=0;c.zones[c.at].bio+=30
@@ -169,16 +170,19 @@ export function step(c,emit=()=>{},signal=()=>{}){
  if(c.result==='loss')return
  c.clock++
  if(c.trial===null)schedule(c)
- const a=c.zones[c.at],w=weather(c)
+ const e=ecosystem(c),a=c.zones[c.at],w=weather(c)
+ if(e.routes.length)freight(c)
  if(w.id!==c.phase&&c.trial!==null)signal(w.id)
  else if(w.id!==c.phase&&['pizza','stress','pulse','breakfast','water','fibre','bloom','sleep','dry','dinner'].includes(w.id))emit('host',w.id==='fibre'?'mealFibre':w.id)
  c.phase=w.id
  for(let z of c.zones){
   if(!z.visited)continue
-  z.time+=dt;z.mods=c.mods
+  z.time+=dt;z.mods=c.mods;z.research=e.rank
   for(let n of z.nodes)if(defs[n.kind].storage)n.capacity=defs[n.kind].storage*(c.mods.includes(3)?1.25:1)
   let before=z.bio,acid=z.acids
+  nourish(e,z)
   metabolism(z,w,z===a?emit:()=>{})
+  cultivate(c,z,w,signal)
   if(z!==a)a.bio+=z.bio-before
   if(c.stage>=3)c.scfa+=z.acids-acid
   environment(c,z,w);monitor(z)
@@ -190,6 +194,7 @@ export function step(c,emit=()=>{},signal=()=>{}){
  }
  if(a.bio<12)a.bio=Math.min(12,a.bio+.15*dt)
  const gs=guilds(c)
+ lifecycle(c,signal,gs.every(Boolean))
  gs.forEach((yes,i)=>{if(yes&&!c.taught.includes(i)){c.taught.push(i);c.points++}})
  if(c.trial!==null){
   c.average.push(c.zones.reduce((v,z)=>v+z.recovery,0)/4)
@@ -212,7 +217,12 @@ export function step(c,emit=()=>{},signal=()=>{}){
 }
 export function task(c){
  const z=c.zones[c.at],st=c.stage
- if(c.result)return [c.result==='win'?'Free build':'Dinner review','Open the atlas for your results.','free']
+ const run=c.eco?.run
+ if(run){
+  const o=contract(c.eco)
+  return ['Mastery '+(c.eco.level+1)+' · '+o.name,Math.floor(run.good)+'/180 stable seconds · '+(o.goal?o.desc+' '+Math.floor(run.work)+'/'+o.goal+o.units:'Keep all districts ≥'+run.goal+'%, bloom ≤30 and all guilds fed.')+' C for details.','free']
+ }
+ if(c.result)return [c.result==='win'?'Beyond dinner':'Dinner review',c.result==='win'?'Press C for host mastery or continue building.':'Open the atlas for your results.','free']
  if(c.trial!==null)return [c.phase+' · '+Math.ceil(c.trial<0?-c.trial:360-c.trial)+' s',Math.round(mean(c))+'% rolling mean · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(audit(c)[0]||'On track'),'map']
  if(st===1){
   if(!connected(z,z.nodes[1],'food'))return ['Feed the digester','Press F and select Collector then Digester. Or press B for Field plans.','link','food']

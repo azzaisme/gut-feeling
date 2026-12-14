@@ -33,8 +33,8 @@ export const upgrades=[
  ['Membranes +25%',1,1],['Damage −30%',2,1],['Enzyme speed +15%',2,3],['Storage +25%',2,1],['Starvation damage −25%',2,1],['Growth time −30%',1,1],['Mucus repair +25%',2,4],['Immune cooldown −20%',2,4],['Convert 0.04 gas/s to SCFA',2,3],['Forecast +20 s',2,2],['Link range +5 m',2,1],['Automatic vacuole release',2,5]]
 export const get=(s,id)=>s.nodes.find(n=>n.id===id),dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z),cost=k=>defs[k]?.cost||0
 export const health=s=>Math.round(s.recovery),status=n=>n.paused?'Paused':n.integrity<20?'Damaged':n.note||'Building'
-export const inputs=n=>defs[n.kind].select?[n.key]:[...defs[n.kind].inputs,...(defs[n.kind].yield?['mixed']:[])]
-export const outputs=n=>defs[n.kind].pass?[n.key]:defs[n.kind].outputs
+export const inputs=n=>defs[n.kind].select?[n.key]:[...defs[n.kind].inputs,...(defs[n.kind].yield?['mixed']:[]),...(n.traits?.includes(6)?['waste']:[])]
+export const outputs=n=>defs[n.kind].pass?[n.key]:n.traits?.includes(6)?[...defs[n.kind].outputs,'enzyme']:defs[n.kind].outputs
 export const cap=(k,n)=>n.kind==='collector'?(k==='food'?60:40):defs[n.kind].storage?(n.capacity||defs[n.kind].storage):12
 export const connected=(s,n,key)=>s.links.some(l=>l.key===key&&(l.from===n.id||l.to===n.id))
 export const live=(s,n)=>!n.paused&&n.integrity>=20&&s.time>=n.ready
@@ -148,7 +148,7 @@ export function blueprint(s,ids,name){
  if(!nodes.length||nodes.length>8)throw Error('Select 1–8 player-grown organisms')
  let links=s.links.filter(l=>nodes.some(n=>n.id===l.from)&&nodes.some(n=>n.id===l.to))
  if(links.length>12)throw Error('Maximum 12 links')
- return {name,nodes:nodes.map(n=>{let {kind,key,id,x,z}=n,a={kind,key,id,x:x-nodes[0].x,z:z-nodes[0].z};configure(a,n);return a}),links:links.map(({from,to,key,reinforced})=>({from,to,key,reinforced}))}
+ return {name,nodes:nodes.map(n=>{let {kind,key,id,x,z}=n,a={kind,key,id,x:x-nodes[0].x,z:z-nodes[0].z};configure(a,n);return a}),links:links.map(({from,to,key,reinforced,raised})=>({from,to,key,reinforced,raised}))}
 }
 export function stamp(s,plan,x,z,player){
  if(s.stage<3)throw Error('Unlocks in chapter 3')
@@ -160,6 +160,7 @@ export function stamp(s,plan,x,z,player){
  }
  for(let l of plan.links){
   let r=connect(q,map[l.from],map[l.to],l.key,l.reinforced);if(!r.id)throw Error(r.error||'Duplicate')
+  if(l.raised){if(q.bio<3)throw Error('Need 3 biomass for raised line');q.bio-=3;r.paid+=3;r.raised=true}
  }
  q.undo=null;return q
 }

@@ -1,3 +1,4 @@
+import {genes,sites} from './ecology.ts'
 import {requests} from './requests.ts'
 import {campaign} from './campaign.ts'
 
@@ -58,6 +59,25 @@ export function parseSave(raw){
   for(let k of ['zones','plans','prior','history','achieved','average','mods','reports','authored','taught'])check(Array.isArray(c[k]))
   check(c.mods.every(i=>Number.isInteger(i)&&upgrades[i])&&c.history.every(k=>typeof k==='string'&&/^[\w-]+$/.test(k)))
   check(c.authored.every(k=>Object.hasOwn(events,k))&&(c.result!=='loss'||Array.isArray(c.failed)))
+  if(c.eco!=null){
+   const e=c.eco,validGene=g=>Number.isInteger(g)&&!!genes[g]
+   const unique=(xs,valid)=>Array.isArray(xs)&&xs.every(valid)&&new Set(xs).size===xs.length
+   check([e.age,e.health,e.insight,e.level,e.best].every(x=>Number.isFinite(x)&&x>=0))
+   check(e.health<=100&&[e.level,e.best,e.insight].every(Number.isSafeInteger))
+   check(Array.isArray(e.rank)&&e.rank.length===4&&e.rank.every(r=>Number.isInteger(r)&&r>=0&&r<=4))
+   check(unique(e.genes,validGene)&&unique(e.found,i=>Number.isInteger(i)&&sites[i]?.region<c.zones.length))
+   check(e.track===-1||Number.isInteger(e.track)&&!!sites[e.track])
+   check(Array.isArray(e.news)&&e.news.length<=6&&e.news.every(v=>typeof v==='string'))
+   check(Array.isArray(e.routes)&&e.routes.length<=1000)
+   for(const r of e.routes){
+    check([r.i,r.j].every(i=>Number.isInteger(i)&&c.zones[i]?.visited)&&r.i!==r.j)
+    check(positive(r.id)&&positive(r.to)&&resources.includes(r.key)&&[0,1,2].includes(r.priority))
+    check([r.count,r.rate].every(x=>Number.isFinite(x)&&x>=0))
+   }
+   check(Array.isArray(e.records)&&e.records.length<=8&&e.records.every(a=>positive(a.level)&&typeof a.win==='boolean'&&Number.isFinite(a.good)&&Number.isFinite(a.lowest)&&Number.isFinite(a.work)))
+   const r=e.run
+   if(r!=null)check(c.result==='win'&&c.trial===null&&Number.isFinite(r.work)&&r.work>=0&&Number.isFinite(r.time)&&r.time>=0&&r.time<240&&Number.isFinite(r.good)&&r.good>=0&&r.good<=r.time&&Number.isFinite(r.lowest)&&r.goal===Math.min(85,67+e.level*2)&&[0,1,2,3].includes(r.hazard))
+  }
   const valid=id=>Number.isInteger(id)&&requests[id]?.[1]<=c.stage
   if(c.medals!=null)check(Array.isArray(c.medals)&&c.medals.every(valid)&&new Set(c.medals).size===c.medals.length)
   if(c.job!=null){
@@ -82,6 +102,7 @@ export function parseSave(raw){
    check(z.index===i&&z.stage===c.stage&&z.nodes[0].kind==='collector'&&z.patches.length<=8&&z.buds.length===10)
    for(let k of ['bio','time','recovery','hydration','nutrients','lining','bloom','pressure','next'])check(Number.isFinite(z[k]))
    check(z.bio>=0&&Array.isArray(z.samples)&&Array.isArray(z.mods)&&Array.isArray(z.patches))
+   if(z.wild!=null)check(['colony','protein','fibre'].includes(z.wild.kind)&&Number.isFinite(z.wild.size)&&z.wild.size>=0&&z.wild.size<=100&&Number.isFinite(z.wild.cool))
    if(z.chargeBuds!=null)check(Number.isInteger(z.chargeBuds)&&z.chargeBuds>=0&&z.chargeBuds<=3)
    if(z.reflex!=null)check(['rush','mend'].includes(z.reflex.kind)&&Number.isFinite(z.reflex.start)&&z.reflex.start<=z.time&&z.reflex.until===z.reflex.start+15)
    if(z.trace!=null)check(Array.isArray(z.trace)&&z.trace.length<=90&&z.trace.every(row=>Array.isArray(row)&&row.length===9&&row.every(Number.isFinite)))
@@ -93,6 +114,9 @@ export function parseSave(raw){
    for(let n of [...z.nodes,...z.links]){check(positive(n.id)&&n.id<z.next&&!ids.has(n.id));ids.add(n.id)}
    for(let n of z.nodes){
     machine(n);inventory(n)
+    if(n.traits!=null)check(defs[n.kind].yield&&Array.isArray(n.traits)&&n.traits.length<=2&&new Set(n.traits).size===n.traits.length&&n.traits.every(i=>c.eco?.genes.includes(i))&&!(n.kind==='protein'&&n.traits.includes(6)))
+    if(n.culture!=null)check(Number.isFinite(n.culture)&&n.culture>=0&&n.culture<120)
+    if(n.generation!=null)check(positive(n.generation))
     for(let k of ['integrity','ready','made','vitality','pop','feed','charge','cool','reserve','ratio','limit','paid'])check(Number.isFinite(n[k]))
     for(let r of n.rules)check(get(z,r.valve)?.kind==='valve'&&get(z,r.sensor)&&resources.includes(r.key))
    }
