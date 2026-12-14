@@ -1,7 +1,7 @@
 import {defs,dist,get} from './sim.ts'
 import {regions,guilds,landscape} from './campaign.ts'
 import {sites,deposits,ecosystem,genes,paths,routine,routines,hazards,contract,research,graft,breed,upgradeLine,route,launch,discover} from './ecology.ts'
-const tabs=['Host','Fieldwork','Strains','Research','Freight','Mastery']
+const tabs=['Gary','Fieldwork','Strains','Research','Freight','Mastery']
 const tab=['host','survey','lab','science','cargo','mastery']
 const round=Math.round
 const action=(cmd,text,id=0,active=false,disabled=false)=>'<button class="ecoBtn '+(active?'chosen':'')+'" data-cmd="'+cmd+'" data-id="'+id+'" '+(disabled?'disabled':'')+'>'+text+'</button>'
@@ -74,14 +74,14 @@ export function biomeUI({campaign,player,icons,dialog,resume,save,tone,refresh,s
    }
    commit(ok,'host',cmd==='wild'?'Wild strain isolated in the gene bank.':'Wild growth cleared.')
   }
-  const intro='<div class="ecoMeta"><b>'+regions[c.at]+'</b><span>'+Math.floor(z.bio)+' biomass</span><span>'+e.insight+' insight</span><span>'+round(e.health)+'% host health</span></div>'+
+  const intro='<div class="ecoMeta"><b>'+regions[c.at]+'</b><span>'+Math.floor(z.bio)+' biomass</span><span>'+e.insight+' insight</span><span>'+round(e.health)+'% Gary’s health</span></div>'+
    '<nav class="ecoNav">'+tabs.map((t,i)=>action(tab[i],t,0,page===tab[i])).join('')+'</nav>'
   let body=''
   const phase=routine(e),current=routines[phase]
   if(page==='host'){
    const awake=c.stage>=2&&c.trial===null
-   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),'+landscape(c.at)+'"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start the host’s daily routine.')+'</div>'+
-   '<p>Recovery across visited core districts drives host health. Above 80%, blooms grow more slowly. Below 45%, they accelerate.</p>'+
+   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),'+landscape(c.at)+'"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start Gary’s daily routine.')+'</div>'+
+   '<p>Recovery across visited core districts determines Gary’s health. Above 80%, blooms grow more slowly. Below 45%, they accelerate.</p>'+
    grid(c.zones.map((q,i)=>!q.visited&&(i>=4||i>=c.stage)?'':card(regions[i],q.visited?round(q.recovery)+'% recovery · '+round(q.wild?.size||0)+'% wild growth'+meter(q.recovery)+meter(q.wild?.size||0,'#ff9891'):'Awaiting first visit',i===c.at?'<small>CURRENT DISTRICT</small>':action('visit','Travel',i))))+
    '<p>Two thriving colonies of one guild can seed a wild strain. It consumes water, damages lining and migrates at 70%. Feed a second local guild to restore diversity.</p>'+
    (z.wild?.size>=10?action('purge','Prune 45 growth · 5 biomass')+action('wild','Bank '+defs[z.wild.kind].name+' trait · 5 biomass'):'')+

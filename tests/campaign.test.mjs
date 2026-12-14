@@ -5,6 +5,7 @@ import {add,connect,evolve,harvest,plant,valid} from '../classic/sim.ts'
 import {campaign,step,travel,attack,begin,task,stock} from '../classic/campaign.ts'
 import fs from 'node:fs'
 import {narrator} from '../src/voice.ts'
+import {narrator as classicNarrator} from '../classic/voice.ts'
 test('Every caption uses matching audio, local speech or silent text without requesting stale clips',t=>{
  const caption={},book={seen:{},history:[]}
  let clip='',spoken
@@ -13,20 +14,26 @@ test('Every caption uses matching audio, local speech or silent text without req
  globalThis.document={getElementById:()=>caption,addEventListener(){}}
  globalThis.window={speechSynthesis:{getVoices:()=>[{lang:'en-US',localService:false},local],speak:u=>{spoken=u},cancel(){}}}
  window.SpeechSynthesisUtterance=globalThis.SpeechSynthesisUtterance=class{constructor(text){this.text=text}}
- const voice=narrator(()=>book,()=>true)
- t.after(()=>{voice.stop();for(const key of ['Audio','document','window','SpeechSynthesisUtterance'])delete globalThis[key]})
- const recorded=JSON.parse(fs.readFileSync('src/recorded.json'))
- for(const [k,text] of Object.entries(voice.lines)){
-  clip='';spoken=null;voice.say(k,true,true)
-  assert.equal(caption.textContent,text)
-  if(recorded[k]===text)assert.equal(clip,'voice/'+k+'.mp3')
-  else if(Object.hasOwn(dispatches,k)){assert.equal(clip,'');assert.equal(spoken,null);assert.equal(caption.hidden,false)}
-  else{assert.equal(clip,'');assert.equal(spoken.text,text);assert.equal(spoken.voice,local)}
+ t.after(()=>{for(const key of ['Audio','document','window','SpeechSynthesisUtterance'])delete globalThis[key]})
+ for(const createVoice of [narrator,classicNarrator]){
+  const voice=createVoice(()=>book,()=>true)
+  assert.match(voice.lines.intro,/Gary/)
+  assert.match(voice.lines.beacon,createVoice===classicNarrator?/protein/:/enzyme/)
+  window.speechSynthesis.getVoices=()=>[local]
+  const recorded=JSON.parse(fs.readFileSync('src/recorded.json'))
+  for(const [k,text] of Object.entries(voice.lines)){
+   clip='';spoken=null;voice.say(k,true,true)
+   assert.equal(caption.textContent,text)
+   if(recorded[k]===text)assert.equal(clip,'voice/'+k+'.mp3')
+   else if(Object.hasOwn(dispatches,k)){assert.equal(clip,'');assert.equal(spoken,null);assert.equal(caption.hidden,false)}
+   else{assert.equal(clip,'');assert.equal(spoken.text,text);assert.equal(spoken.voice,local)}
+  }
+  window.speechSynthesis.getVoices=()=>[]
+  voice.say('intro',true,true)
+  assert.equal(caption.hidden,false)
+  assert.equal(caption.textContent,voice.lines.intro)
+  voice.stop()
  }
- window.speechSynthesis.getVoices=()=>[]
- voice.say('intro',true,true)
- assert.equal(caption.hidden,false)
- assert.equal(caption.textContent,voice.lines.intro)
 })
 test('Full dinner, background production, failure, checkpoint and retry',()=>{
  let c=campaign(),s=c.zones[0]

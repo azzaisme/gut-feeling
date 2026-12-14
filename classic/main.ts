@@ -692,7 +692,7 @@ function extra(k,id,n){
    }).join('')+'</div>'+
    (c.result?btn('report','Dinner results',0,true):stage===6&&c.trial===null?btn('prepare','Prepare for dinner',0,true):'')+btn('close','Resume'),'atlas');break}
  case 'prepare':
-  dialog('Dinner service','<header>30 seconds to prepare · 6 minutes to survive</header><p>A heavy meal, a sleeping host, a dry spell, then morning. Each lasts 90 seconds. Automatic sacs spend rations during sleep and water during stress.</p><p>'+briefs[5]+'</p><p>We’ll save your factory here for retries.</p>'+btn('begin','Ring the dinner bell',0,true)+btn('atlas','Check readiness'));break
+  dialog('Dinner service','<header>30 seconds to prepare · 6 minutes to survive</header><p>Keep Gary fed through dinner, sleep, a dry spell and the morning. Each phase lasts 90 seconds. Automatic sacs spend rations during sleep and water during stress.</p><p>'+briefs[5]+'</p><p>We’ll save your factory here for retries.</p>'+btn('begin','Ring the dinner bell',0,true)+btn('atlas','Check readiness'));break
  case 'begin':checkpoint=JSON.stringify(c);begin(c);speed=1;panel.close();save();break
  case 'retry':case 'repair':
   if(checkpoint){
@@ -702,7 +702,7 @@ function extra(k,id,n){
   }break
  case 'report':{
   const won=c.result==='win'
-  dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'The host needs another run')+'</header><p>'+ (won?'Four districts breathing together. Three guilds eating in peace. One dog vindicated.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms</strong>'+
+  dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'Gary needs another go')+'</header><p>'+ (won?'Gary finishes breakfast and heads out. The dog gets an apology.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms</strong>'+
    (won?'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic voice by Flite</p>'+btn('tour','Tour this factory')+btn('close','Keep building',0,true):btn('repair','Return to pre-dinner factory',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
  default:return false
  }

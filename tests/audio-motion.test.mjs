@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import recorded from '../src/recorded.json' with {type:'json'}
+import {dispatches} from '../src/dispatches.ts'
 import {narrator} from '../src/voice.ts'
 import {stance,stride} from '../src/stride.ts'
 import {mouseLook} from '../src/mouselook.ts'
 
-function rig(t){
+// Exercise real MP3 callbacks using the archived script that matches those files.
+function rig(t,script={...recorded,...dispatches}){
  t.mock.timers.enable({apis:['setTimeout']})
  const caption={},book={seen:{},history:[],captions:false},spoken=[]
  let audio
@@ -19,7 +22,7 @@ function rig(t){
   SpeechSynthesisUtterance:class{constructor(text){this.text=text}},
   speechSynthesis:{getVoices:()=>[{lang:'en-AU',localService:false},local],speak:u=>spoken.push(u),cancel(){}}
  }
- const voice=narrator(()=>book,()=>true)
+ const voice=narrator(()=>book,()=>true,script??undefined)
  t.after(()=>{voice.stop();for(const key of ['Audio','window','document'])delete globalThis[key]})
  return {audio,book,voice,caption,spoken,local}
 }
@@ -120,4 +123,18 @@ test('written transmissions use captions without requesting a recording or brows
  assert.equal(caption.hidden,false)
  assert.equal(voice.speaking(),false)
  assert.ok(book.seen.spice)
+})
+
+test('Gary intro ignores old takes and tracks local speech boundaries until interrupted',t=>{
+ const {voice,audio,spoken}=rig(t,{intro:"Gary's awake. Test the local voice."})
+ assert.match(voice.lines.intro,/Gary/)
+ voice.say('intro')
+ assert.equal(audio.src,undefined)
+ assert.equal(spoken[0].text,voice.lines.intro)
+ const charIndex=voice.lines.intro.indexOf('Gary')
+ spoken[0].onboundary({name:'word',charIndex})
+ assert.equal(voice.introWord(),charIndex)
+ voice.stop()
+ spoken[0].onboundary({name:'word',charIndex})
+ assert.equal(voice.introWord(),null)
 })

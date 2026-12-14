@@ -164,7 +164,7 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
   const plot=idx=>logs.map((a,i)=>(i?'L':'M')+(90-logs.length+i)*2+' '+(51-.48*a[idx])).join(' ')
   $('readings').innerHTML='<h2>'+Math.round(z.recovery)+'% <small>recovery</small></h2><svg viewBox="0 0 180 55"><path d="M0 20H180" stroke="#fff3" stroke-dasharray="3 3"/>'+[0,1,2].map((k,i)=>'<path stroke="'+['#caff90','#ff879b','#70eafa'][i]+'" fill="none" stroke-width="1.8" d="'+plot(k)+'"/>').join('')+'</svg><small>Last 90 seconds</small>'+['Bloom','Water','Pressure','Lining','Nutrition'].map((k,i)=>'<div class="reading">'+k+'<b>'+Math.round([z.bloom,z.hydration,z.pressure,z.lining,z.nutrients][i])+'</b></div>').join('')+'<p>'+num(v?.[5])+' food/s digested<br>'+num(v?.[6])+' food/s spilled</p>'
   let event=c.trial!==null?w.id:c.event.mode==='quiet'?'normal':c.event.id
-  $('watch').innerHTML='<header>'+(events[event]?.[0]||'Host resting')+'</header><p>'+(effects[event]||'Build reserves before the next meal.')+'</p>'
+  $('watch').innerHTML='<header>'+(events[event]?.[0]||'Gary’s resting')+'</header><p>'+(effects[event]||'Build reserves before the next meal.')+'</p>'
   if(c.job){
    let j=c.job,r=requests[j.id]
    $('watch').innerHTML+='<header>'+r[0]+'</header><p>'+num(j.work)+' / '+r[5]+' '+r[7]+' · '+(c.trial!==null?'on hold':Math.ceil(j.left)+'s left')+'</p>'

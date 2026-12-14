@@ -8,7 +8,7 @@ function tideChart(c,index){
  if(!tide)return ''
  const {resource,now,next,left,visited}=tide,peak=Math.max(now,next,.001)
  const row=(label,value)=>'<div><span>'+label+'</span><i aria-hidden="true" style="width:'+100*value/peak+'%"></i><b>'+value.toFixed(2)+'/s</b></div>'
- return '<section class="tideChart"><b>Incoming '+resource+'</b> · At current host supply'+
+ return '<section class="tideChart"><b>Incoming '+resource+'</b> · At Gary’s current intake'+
   row(visited?'Now':'On arrival',now)+row('After '+left+'s',next)+'</section>'
 }
 

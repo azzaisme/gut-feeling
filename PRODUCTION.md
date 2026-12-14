@@ -39,8 +39,8 @@ The tide, tissue monitor and active flow effects use district simulation time. T
 | Interface | Tissue monitor with thresholds, alerts, countermeasures and saved controls | Full anatomical atlas, icon and accessibility reviews on physical devices |
 | Audio | Panned machine voices, obstruction filtering, ambient bed and dialogue ducking | Headphone and speaker listening, music transitions and district-specific field recordings |
 | Campaign | Two post-dinner chapters use the existing 40 orders, eight paired relays and two permanent ending choices | Complete every later supply order with real production. Measure human playtime before setting a campaign length. |
-| Narration | Fifteen written responses and callbacks with journal replay. The 126 recorded lines remain unchanged. | Edit, audition and approve further voiced material and supporting roles. No credits spent. |
-| Cinematics | Skippable first descent on desktop WebGL, reduced-motion alternative and new dinner camera paths | District arrival and emergency sequences and authored ending films |
+| Narration | John voices the 126 Gary campaign lines. Fifteen dispatches remain written. Classic checks its 41 lines against the same recordings. | Review the new takes for delivery and confirm distribution rights before release. |
+| Cinematics | Narrated worker selection and landing on both renderers, journal replay, reduced-motion bypass and dinner camera paths | District arrival and emergency sequences and authored ending films |
 | Optimisation | Performance preset, mobile pixel cap, reduced reflection buffers, save checks and browser regression coverage | Real desktop and mobile GPU sessions, physical controller, Safari, memory and frame-time measurements. No WebGPU backend, worker migration, KTX2 or glTF pipeline yet. |
 | Trailer and release | Private 15-second teaser with five shots rendered from game scenes and a synthesised stereo score | Editorial and mix approval, final gameplay trailer, store materials, rights review and release decision |
 

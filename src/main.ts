@@ -70,7 +70,7 @@ preferences.fps=preferences.fps===true
 if(typeof preferences.economy!=='boolean')preferences.economy=mobile
 if(preferences.still===undefined)preferences.still=matchMedia('(prefers-reduced-motion: reduce)').matches
 function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
-const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
+const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Gary’s requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
 function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','caption'])$(id).style.zoom=preferences.scale||1}
 const titles={gather:'Bio-scanner',link:'Link'}
@@ -182,8 +182,34 @@ function openFile(i,mode){
  resumeView();enter(fresh,copy);message('Slot '+slot+(copy?' · Copy saved':fresh?' · New campaign':' · Loaded'))
 }
 let descent=null
-function skipDescent(){
+const introPhrases=voice.lines.intro.trim().split(/(?<=[.!?])\s+/)
+// John's Multilingual v2 take. Align the scanner with "Number two" and
+// the launch with "You get the gut", keeping the descent at normal speed.
+const phraseStarts=[.90,2.49,4.21,5.32,6.79]
+function nurseryTime(seconds){
+ if(seconds<2.49)return seconds*3.35/2.49
+ if(seconds<6.79)return 3.35+(seconds-2.49)*4.25/(6.79-2.49)
+ return 7.6+seconds-6.79
+}
+const wordStarts=introPhrases.slice(1).map(phrase=>voice.lines.intro.indexOf(phrase))
+function startIntro(replay){
+  descent={start:performance.now(),elapsed:0,last:0,cue:0,replay}
+  $('nursery').hidden=false
+  $('nursery').style.opacity='1'
+  $('assignment').textContent='Any volunteers?'
+  window.paintNursery(0)
+  document.body.classList.add('descending')
+  $('landing').hidden=false
+  note(92,.58,.48,0,.42);note(65,.5,.35,.24,.55);note(172,1.55,.15,.65,.29)
+}
+function skipDescent(completed=false){
+ if(descent!==null){
+  if(!completed)voice.stop()
+  if(!descent.replay)say('brief')
+ }
+ if(descent)window.releaseNursery?.()
  descent=null
+ $('nursery').hidden=true
  document.body.classList.remove('descending')
  $('landing').hidden=true
 }
@@ -197,13 +223,10 @@ function enter(fresh=false,copy=false){
   viewMouse.acquire()
   if(!firstLink()&&!passage)message('Mouse to look · Hold RMB to scan · L for cursor · Esc to pause',4)
  }
- if(!soft&&!mobile&&!preferences.still&&!book.seen.intro&&!copy&&book.clock===0){
-  descent=performance.now()
-  document.body.classList.add('descending')
-  $('landing').hidden=false
-  note(92,.58,.48,0,.42);note(65,.5,.35,.24,.55);note(172,1.55,.15,.65,.29)
+ if(window.paintNursery&&!preferences.still&&!book.seen.intro&&!copy&&book.clock===0&&!passage){
+  startIntro(false)
  }
- if(!copy){if(!fresh&&loaded&&book.seen.intro)say(book.trial!==null?'backDinner':passage?'backHollow':book.result==='win'?'backWin':'return',true,true);else{say('intro');say('brief')}}
+ if(!copy){if(!fresh&&loaded&&book.seen.intro)say(book.trial!==null?'backDinner':passage?'backHollow':book.result==='win'?'backWin':'return',true,true);else{say('intro');if(!descent)say('brief')}}
  save()
 }
 function size(){
@@ -551,6 +574,39 @@ function measureFps(now){
  sampleStart=now
  frameCount=0
 }
+// Follow Tom's recording until the launch. Keep moving if playback stalls,
+// narration is muted, or the browser switches to local speech.
+function rollCall(now){
+ const d=descent,wall=Math.max(0,(now-d.start)/1000),audio=voice.introTime()
+ const elapsed=d.elapsed=Math.max(d.elapsed,wall-1.5,audio??(d.elapsed+wall-d.last))
+ d.last=wall
+ const animation=nurseryTime(elapsed)
+ const phase=animation<3.35?0:animation<7.6?1:2
+ if(phase!==d.cue){
+  d.cue=phase
+  if(phase===1){
+   setText('assignment','Worker 02 selected')
+   note(523,.32,.18);note(659,.31,.15,.095);note(784,.62,.13,.19)
+  }else{
+   setText('assignment','Next stop · '+regions[state.index])
+   note(128,.88,.19,0,3.6)
+  }
+ }
+ if(d.replay||!book.seen.brief){
+  let part=0
+  const word=voice.introWord()
+  if(word===null){while(elapsed>=phraseStarts[part])part++}
+  else{while(word>=wordStarts[part])part++}
+  setText('caption',introPhrases.length===phraseStarts.length+1?introPhrases[part]:voice.lines.intro)
+ }
+ const handoff=animation-8.6
+ if(handoff<.55){
+  window.paintNursery(preferences.still?(phase===0?1:4):Math.min(animation,8.65))
+  if(handoff>=0)$('nursery').style.opacity=String(1-handoff/.55)
+ }else $('nursery').hidden=true
+ if(handoff>=2.4)skipDescent(true)
+ return handoff
+}
 function frame(now){
  if(halted)return
  if(preferences.fps&&!opening&&!clean&&!panel.open&&!document.hidden&&descent===null)measureFps(now)
@@ -558,6 +614,8 @@ function frame(now){
  let elapsed=Math.min(.35,(now-lastTime)/1000),dt=Math.min(.125,elapsed);lastTime=now
  pollPad(dt)
  ambience?.(state,player,sound&&!book.quiet&&!opening&&!panel.open&&!document.hidden&&!fly,voice.speaking(),!!passage)
+ const handoff=descent&&!document.hidden&&!panel.open?rollCall(now):0
+ if(handoff<0){requestAnimationFrame(frame);return}
  if(passage&&!document.hidden&&!panel.open){
   t+=dt;acc+=elapsed*speed
   while(acc>=.25){simulate(book,event,signal);acc-=.25}
@@ -577,11 +635,15 @@ function frame(now){
    reel(Math.min(3,Math.floor((t-flyTime)/7.5)))
   }
   t+=dt;clock.value=t
-  if(descent!==null&&now-descent>=3200)skipDescent()
   const landing=descent!==null
   if(!fly&&!opening&&!landing)move(dt)
   let pose
-  if(landing)pose=shotPose(0,(now-descent)/3200)
+  if(landing&&preferences.still)pose=player
+  else if(landing&&descent.replay){
+   // Rejoin the player's own view without moving them or crossing a machine.
+   const ease=(1-handoff/2.4)**2
+   pose={...player,y:player.y+.45*ease,pitch:player.pitch-.22*ease}
+  }else if(landing)pose=shotPose(0,handoff/2.4)
   else if(fly&&ending)pose=shotPose([1,3,4,3][shot],preferences.still?.5:((t-flyTime)%7.5)/7.5)
   else if(fly)pose=tourPose(t-flyTime)
   else if(opening)pose=preferences.still?{x:0,z:7.65,y:1.64,yaw:.158,pitch:-.021}:
@@ -589,7 +651,7 @@ function frame(now){
   else pose={...player,y:player.y+motion*.033+gait.dip}
   camera(pose)
   if(!opening&&!ending&&!landing)acc+=elapsed*speed
-  while(acc>=.25&&!ending){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
+  while(acc>=.25&&!ending&&!landing){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
   for(let b of buds)b(t,state)
@@ -603,31 +665,41 @@ function frame(now){
    for(let k of ['protein','fibre','drain'])if(state.nodes.some(n=>n.kind===k&&n.made>0))say(k)
    if(t-lastActivity>72)say('idle')
   }
-  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc,gait,mode,preferences.still,ecosystem(book))
+  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening||landing,acc,gait,mode,preferences.still,ecosystem(book))
   else {
   samples(t,state,ecosystem(book))
   guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root,preferences.economy);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
   atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean)
   recoil=Math.max(0,recoil-dt*3.65)
-  if(t-lastSave>2){save();lastSave=t}
+  if(!landing&&t-lastSave>2){save();lastSave=t}
   if(wonPending){wonPending=false;action('win')}
  }
  requestAnimationFrame(frame)
+}
+async function loading(label,progress){
+ setText('loadStatus',label)
+ $('growth').style.width=progress+'%'
+ // Give the browser a paint between synchronous model-building stages.
+ if(!document.hidden)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
 }
 async function boot(){
  restore()
  const gl=!new URLSearchParams(location.search).has('compat')&&canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})
  if(gl)render=new T.WebGLRenderer({canvas,context:gl,antialias:true,alpha:true})
  scene=new T.Scene();cam=new T.PerspectiveCamera(65,1,.044,100)
+ await loading('Opening the membrane',32)
  await backdrop(book.at)
+ await loading('Waking the colony',59)
  if(!gl){soft=await software(canvas,cam,sky.value.image,book.at);icons=soft.urls;size()}
  else {
  for(let k of Object.keys(defs))models[k]=machine(k)
  models.bud=biomass();icons=renderIcons(render,models)
+ await loading('Growing the tissue',82)
  render.autoClear=false;render.setClearColor(0x864152,1);size()
  land=world(scene);samples=specimens(scene);tool=hand(models);swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
  initUI();bind();scaleUI()
+ await loading('Ready for the night shift',100)
  window.addEventListener('resize',size)
  if(gl)canvas.addEventListener('webglcontextlost',e=>{
   e.preventDefault()
@@ -639,7 +711,7 @@ async function boot(){
   showRecovery('Graphics interrupted',opening?'The graphics device disconnected.':ok?'Progress saved in slot '+slot+'. Reload to continue.':'Saving failed. Download your progress before reloading.',!ok)
  },{once:true})
  window.dispatchEvent(new Event('biome-ready'))
- $('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
+ window.releaseNursery?.();$('nursery').hidden=true;$('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
  $('play').onclick=()=>{if(saveError&&files&&!loaded)manager();else enter()}
  $('files').onclick=manager
  $('files').textContent='Save files  ·  Slot '+slot
@@ -647,6 +719,7 @@ async function boot(){
  requestAnimationFrame(frame)
 }
 function showRecovery(title,detail,offerBackup=false){
+ $('nursery').hidden=true
  const screen=$('load')
  screen.hidden=false;screen.style.zIndex='1000'
  const heading=document.createElement('h2'),p=document.createElement('p')
@@ -912,12 +985,16 @@ function bind(){
  const coords=e=>({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight})
  window.addEventListener('pagehide',save)
  window.addEventListener('blur',()=>{clearInput();Object.assign(padInput.move,{x:0,y:0,run:false})})
- document.addEventListener('visibilitychange',()=>{lastTime=performance.now();resetFps();if(document.hidden){clearInput();save()}})
+ document.addEventListener('visibilitychange',()=>{lastTime=performance.now();resetFps();if(document.hidden){
+   if(descent)descent.interrupted=true
+   clearInput();save()
+  }else if(descent?.interrupted)skipDescent()
+ })
  panel.addEventListener('cancel',e=>{e.preventDefault();resumeView()})
  $('cursorMode').hidden=mobile
  if(mobile)$('entryControls').textContent='Drag to look · Tap to interact'
  window.addEventListener('pointerdown',startSound)
- $('landing').onclick=skipDescent
+ $('landing').onclick=()=>skipDescent()
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
  canvas.addEventListener('pointerdown',e=>{
   if(descent!==null){skipDescent();return}
@@ -975,7 +1052,7 @@ function bind(){
  pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))joystick(e)}
  pad.onpointerup=pad.onlostpointercapture=pad.onpointercancel=()=>{stick={x:0,y:0};pad.firstElementChild.style.transform=''}
  window.addEventListener('keydown',e=>{
-  if(descent!==null){skipDescent();e.preventDefault();return}
+  if(descent!==null){if(!e.repeat)skipDescent();e.preventDefault();return}
   if(remapping){
    e.preventDefault()
    if(e.code!=='Escape'){
@@ -1149,7 +1226,7 @@ function action(key,id){
   const danger=critical(state),local=rhythm(state)
   dialog('Tissue monitor','<header>'+regions[book.at]+' · '+forecastText()+'</header><p>'+
    (danger?danger[0]+' is high. '+danger[3]+'. ':'')+
-   (effects[book.trial!==null?book.phase:book.event.mode==='quiet'?'normal':book.event.id]||'Host resting.')+'</p>'+
+   (effects[book.trial!==null?book.phase:book.event.mode==='quiet'?'normal':book.event.id]||'Gary’s resting.')+'</p>'+
    (local?'<p><b>'+local[0]+(local[1]===null?'':' · '+Math.round(local[1])+'%')+'</b>　'+local[2]+'</p>':'')+
    instruments(state)+'<p>Heat, acid or toxins above 60 erode the lining. Local cleaners spend 1 biomass every 5 seconds to repair the weakest machine below 75% by 15 points. They leave 10 biomass in reserve.</p>'+
    btn('cleaners','Repair colony · '+(state.cleaners?'On':'Off'),0,!!state.cleaners)+btn('flow','Production')+btn('atlas','Regional atlas')+btn('close','Resume'))
@@ -1247,9 +1324,11 @@ function extra(k,id,n){
  case 'fov':preferences.fov=(preferences.fov||75)>=100?65:(preferences.fov||75)+5;persist();size();action('settings');break
  case 'music':c.quiet=!c.quiet;action('settings');break
  case 'mix':action('sound');action('settings');break
+ case 'watchIntro':
+  resumeView();startIntro(true);say('intro',true,true);return
  case 'journal':{
   const keys=Object.keys(voice.lines)
-  dialog('Internal monologue','<p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
+  dialog('Internal monologue','<p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+(!opening&&window.paintNursery&&c.seen.intro?btn('watchIntro','Replay worker selection'):'')+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
   [...c.history].reverse().map(x=>btn('playline',(Object.hasOwn(dispatches,x)?'Written · ':'▷  ')+voice.lines[x],keys.indexOf(x))).join('')+btn('close','Back'),'journal');break}
  case 'narration':voice.stop();c.silent=!c.silent;if(!c.silent&&!sound)action('sound');save();action('journal');break
  case 'captions':c.captions=c.captions===false;voice.refresh();save();action('journal');break
@@ -1270,7 +1349,7 @@ function extra(k,id,n){
   else dialog('Still charging','<p>Connect sugar and enzyme. Wait for full charge and cooldown. Only one order per region and two globally.</p>'+btn('atlas','Atlas'));break
  case 'atlas':{
   let [w,m]=stock(c).map(num),feed=weather(c)
-  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Host resting.')+'</p><p>'+briefs[stage-1]+'</p>'+(c.result==='win'?btn('legacy','Night shift',0,true):'')+btn('vitals','Tissue monitor',0,!!critical(state))+btn('frontier','Beyond the villi · Y',0,true)+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Host requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
+  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Gary’s resting.')+'</p><p>'+briefs[stage-1]+'</p>'+(c.result==='win'?btn('legacy','Night shift',0,true):'')+btn('vitals','Tissue monitor',0,!!critical(state))+btn('frontier','Beyond the villi · Y',0,true)+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Gary’s requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
    (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
    '<div class="districts">'+regions.slice(0,4).map((name,i)=>{
     let z=i<c.stage?c.zones[i]:null,beacon=z?.nodes.find(n=>n.kind==='beacon')
@@ -1280,7 +1359,7 @@ function extra(k,id,n){
    }).join('')+'</div>'+
    (c.result?btn('report','Dinner results',0,true):stage===6&&c.trial===null?btn('prepare','Prepare for dinner',0,true):'')+btn('close','Resume'),'atlas');break}
  case 'prepare':
-  dialog('Dinner service','<header>30 seconds to prepare · 6 minutes to survive</header><p>A heavy meal, a sleeping host, a dry spell, then morning. Each lasts 90 seconds. Connect reserve outputs to consumers and set release policies.</p><p>'+briefs[5]+'</p><p>We’ll save your factory here for retries.</p>'+btn('begin','Ring the dinner bell',0,true)+btn('atlas','Check readiness'));break
+  dialog('Dinner service','<header>30 seconds to prepare · 6 minutes to survive</header><p>Keep Gary fed through dinner, sleep, a dry spell and the morning. Each phase lasts 90 seconds. Connect reserve outputs to consumers and set release policies.</p><p>'+briefs[5]+'</p><p>We’ll save your factory here for retries.</p>'+btn('begin','Ring the dinner bell',0,true)+btn('atlas','Check readiness'));break
  case 'begin':if(!ready(c)){dialog('Restore readiness','<p>'+briefs[4]+'</p>'+btn('atlas','Atlas'));break}checkpoint=JSON.stringify(c);begin(c);speed=1;resumeView();save();break
  case 'repair':c.result='';c.failed=[];resumeView();save();break
  case 'retry':
@@ -1291,7 +1370,7 @@ function extra(k,id,n){
   }break
  case 'report':{
   const won=c.result==='win'
-  dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'The host needs another run')+'</header><p>'+ (won?'Four districts breathing together. Three guilds eating in peace. One dog vindicated.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms · '+c.buffered+' events buffered · '+c.interventions+' interventions · '+(c.medals?.length||0)+' host requests</strong>'+
+  dialog(won?'Gut Feeling':'Dinner review','<header>'+(won?'Biome restored · Tiny Worlds':'Gary needs another go')+'</header><p>'+ (won?'Gary finishes breakfast and heads out. The dog gets an apology.':c.failed.join(' '))+'</p><strong>'+r(mean(c))+'% final mean · '+c.attempts+' attempts · '+c.zones.reduce((a,z)=>a+z.nodes.length,0)+' organisms · '+c.buffered+' events buffered · '+c.interventions+' interventions · '+(c.medals?.length||0)+' requests for Gary</strong>'+
    (won?btn('legacy','Night shift',0,true)+'<p>Created for Jamference 6 · Design by Aaron Annuscheit · Built with Three.js · Autonomic nervous system</p>'+btn('mastery','Host mastery',0,true)+btn('replay','Replay the four districts')+btn('close','Keep building',0,true):btn('repair','Keep current factory and rebuild',0,true)+btn('retry','Retry checkpoint'))+btn('atlas','Regional atlas'));break}
  default:return false
  }
@@ -1311,7 +1390,7 @@ function forecastText(){
  const e2=ecosystem(book)
  if(e2.run)return hazards[e2.run.hazard][0]+' · '+Math.ceil(60-e2.run.time%60)+'s · '+Math.floor(e2.run.good)+'/180 stable'
  if(book.trial!==null)return 'Dinner test · '+book.phase+' · '+Math.ceil(book.trial<0?-book.trial:360-book.trial)+' s'
- if(e.mode==='quiet')return 'Host resting · '+num(state.supply?.food)+' food/s'
+ if(e.mode==='quiet')return 'Gary’s resting · '+num(state.supply?.food)+' food/s'
  return events[e.id][0]+(e.id==='pulse'?' · centre lines ½ speed':'')+' · '+(e.mode==='forecast'?'in ':e.mode+' ')+Math.ceil(e.left)+' s'
 }
 function inspect(n){
@@ -1379,7 +1458,7 @@ function manage(k,id,n){
  const c=book,z=state
  switch(k){
  case 'main':if(save())location.reload();else dialog('Unsaved progress','<p>'+saveError+'</p>'+btn('recover','Download current progress',0,true)+btn('close','Resume'));break
- case 'credits':dialog('Gut Feeling','<p>Design by Aaron Annuscheit · Tiny Worlds · Three.js · Tom · ElevenLabs · Procedural organic models and generated panoramas.</p><p>A stylised fictional digestive ecosystem.</p>'+btn('close','Back'));break
+ case 'credits':dialog('Gut Feeling','<p>Design by Aaron Annuscheit · Tiny Worlds · Three.js · Narration by John via ElevenLabs · Procedural organic models and generated panoramas.</p><p>A stylised fictional digestive ecosystem.</p>'+btn('close','Back'));break
  case 'bindings':remapping='';dialog('Keyboard bindings','<p>Select an action and press a key. Shared keys swap. HUD hints use defaults.</p>'+Object.keys(actions).map((a,i)=>btn('bind',actions[a]+' · '+(Object.keys(preferences.bindings||{}).find(k=>mapped(k)===a)||a),i)).join('')+btn('defaults','Restore defaults')+btn('controls','Back'));break
  case 'bind':remapping=Object.keys(actions)[id];dialog('Press a key','<p>'+actions[remapping]+' · A–Y, Space, Tab or left Alt.</p>'+btn('bindings','Cancel'));break
  case 'defaults':preferences.bindings={};persist();action('bindings');break
@@ -1453,7 +1532,7 @@ function manage(k,id,n){
 }
 
 function jobText(c){
- if(!c.job)return 'Host requests   ·   '+(c.medals?.length||0)+' / '+requests.length+'   [N]'
+ if(!c.job)return 'Gary’s requests   ·   '+(c.medals?.length||0)+' / '+requests.length+'   [N]'
  let j=c.job,r=requests[j.id]
  return r[0]+'   '+Math.floor(j.work)+'/'+r[5]+'   ·   '+Math.ceil(j.left)+'s'
 }
@@ -1468,5 +1547,5 @@ function board(){
   return '<section class="job '+(done?'done':inProgress?'active':'')+'"><img src="'+icons[k]+'" alt=""><small>'+(regions[i]||'All districts')+' · '+time+'s</small><h3>'+name+'</h3><p>'+desc+'</p>'+
   (done?'<strong>✓ Delivered</strong>':wait?'<small>'+(c.stage<stage?'Chapter '+stage:'Visit district first')+'</small>':inProgress?'<strong>'+num(c.job.work)+' / '+goal+' '+unit+'</strong>':!c.job&&c.trial===null?btn('take','Accept request',id):'')+'</section>'
  }).join('')+'</div>'
- dialog('Host requests',html+btn('close','Return to the biome'),'build')
+ dialog('Gary’s requests',html+btn('close','Return to the biome'),'build')
 }

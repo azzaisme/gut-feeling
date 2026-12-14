@@ -15,7 +15,7 @@ def('colony','Generalist',1,10,'colony',{sugar:.25,water:.12},{},'0.25 sugar + 0
 def('protein','Protein guild',2,12,'protein',{amino:.22,sugar:.08,water:.12},{waste:.1},'',{yield:.12,tint:0xffb662})
 def('fibre','Fibre guild',2,12,'fibre',{fibre:.24,water:.12},{scfa:.1},'',{yield:.1,tint:0xb1f05b})
 def('defence','Defensive colony',4,16,'colony',{sugar:.2,mucus:.1,water:.1},{},'0.2 sugar + 0.1 mucus + 0.1 water/s protects 10 m.',{defence:true})
-def('absorb','Absorption node',2,8,'pump',{}, {},'Returns 0.35 nutrients/s to the host.',{select:['sugar','amino','lipid'],sink:.35})
+def('absorb','Absorption node',2,8,'pump',{}, {},'Returns 0.35 nutrients/s to Gary.',{select:['sugar','amino','lipid'],sink:.35})
 def('recycler','Water recycler',2,10,'pump',{waste:.4},{water:.25,residual:.15})
 def('fermenter','Fermenter',3,15,'fermenter',{fibre:.6,water:.12},{scfa:.36,gas:.18,waste:.18})
 def('enzyme','Enzyme gland',3,10,'press',{amino:.25,sugar:.10},{enzyme:.20,waste:.15})

@@ -70,12 +70,24 @@ with sync_playwright() as pw:
    p.wait_for_selector('#play:visible')
    p.screenshot(path=capture/'title.png')
   boot()
+  p.wait_for_selector('#landing:visible')
+  p.wait_for_selector('#assignment:text("Worker 02 selected")')
+  assert saved()['book']['clock']==0
+  assert p.locator('#caption').is_visible()
+  p.wait_for_selector('#caption:text("Gary")')
+  p.wait_for_selector('#landing',state='hidden')
+  print('Narrated worker selection reached the Cradle')
   p.wait_for_selector('#speaker:text("Gather a green bud")')
   if capture:
    assert p.evaluate("!!document.getElementById('view').getContext('webgl2')")
    p.screenshot(path=capture/'cradle.png')
   p.wait_for_selector('.marker:visible:has-text("Gather · +6 biomass")')
   assert not p.locator('#tip').is_visible()
+  if not capture:
+   press('j');cmd('watchIntro')
+   p.wait_for_selector('#landing:visible')
+   press('Space')
+   p.wait_for_selector('#landing',state='hidden')
   press('e')
   p.wait_for_function("document.querySelector('#bio').textContent==='51'")
   assert saved()['book']['zones'][0]['harvests']==1
@@ -147,6 +159,9 @@ with sync_playwright() as pw:
   }''')
   p.evaluate('tapPad(0)')
   p.wait_for_selector('#start',state='hidden')
+  if p.locator('#landing').is_visible():
+   p.evaluate('tapPad(0)')
+   p.wait_for_selector('#landing',state='hidden')
   p.evaluate('tapPad(9)')
   p.wait_for_selector('#panel:visible')
   p.evaluate('tapPad(13)')

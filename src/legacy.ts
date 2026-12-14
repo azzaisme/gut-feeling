@@ -25,8 +25,8 @@ export function legacy(c){
  return {links,count,chapter:links<8?7:8,ready:links===8&&count===40&&c.result==='win'&&!c.eco?.run}
 }
 export const finales=[
- ['The night shift','Keep the network awake. Relays help the host clear toxins twice as quickly.','The kettle clicks off. He fills a second mug, then takes both upstairs. For the first time in weeks, nobody asks how his stomach feels.'],
- ['The quiet morning','Let the colonies regulate their own pressure. Every district gains passive venting.','He misses the bus. He runs for the next one. Halfway down the hill he starts laughing. Somewhere below his ribs, eight little lights go out for the day.']
+ ['The night shift','Keep the network awake. Relays help Gary clear toxins twice as quickly.','Gary brings up two mugs. His daughter sniffs the tea and swaps them round.'],
+ ['The quiet morning','Let the colonies regulate their own pressure. Every district gains passive venting.','Gary runs for the bus. Eight lights go out under his ribs as he climbs aboard.']
 ]
 export function finishLegacy(c,id){
  if(!legacy(c).ready||c.finale!==undefined||![0,1].includes(id))return false
@@ -48,6 +48,6 @@ export function legacyPanel(c,btn){
  return '<header>Chapter '+chapter+' · '+(chapter===7?'The long nerve':'The last meal')+'</header>'+
   '<p>'+links+'/8 relays · '+count+'/40 restorations</p>'+
   (ready?'<p>All eight signals are coming through. Choose one permanent ending for this save.</p>'+finales.map(([title,detail],i)=>'<p>'+detail+'</p>'+btn('askFinale',title,i,true)).join(''):
-   '<p>Connect a relay from each local storage surplus to suppress local bloom. Paired relays amplify each other. Their lights meet at the north gate in the Cradle. Finish all 40 restorations to decide how the host wakes up.</p><div class="gutscope">'+cards+'</div>')+
+   '<p>Connect a relay from each local storage surplus to suppress local bloom. Paired relays amplify each other. Their lights meet at the north gate in the Cradle. Finish all 40 restorations to decide how Gary wakes up.</p><div class="gutscope">'+cards+'</div>')+
   btn('frontier','Expeditions')+btn('close','Resume')
 }

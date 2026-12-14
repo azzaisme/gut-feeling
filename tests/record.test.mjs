@@ -4,12 +4,15 @@ import {mkdtempSync,rmSync,statSync,readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {requests,record,review} from '../scripts/record.mjs'
-test('installed tracks match their scripts and audition takes can be reused without more requests',async()=>{
+test('installed track manifest covers each script key and audition takes can be reused',async()=>{
  const recorded=JSON.parse(readFileSync('src/recorded.json','utf8'))
  const script=requests('all')
  assert.equal(script.length,126)
- for(const [key,text] of Object.entries(recorded)){
+ const lines=JSON.parse(readFileSync('src/lines.json','utf8'))
+ assert.deepEqual(Object.keys(recorded).sort(),Object.keys(lines).sort())
+ for(const [key,text] of Object.entries(lines)){
   assert.equal(script.find(row=>row.key===key)?.body.text,text)
+  assert.ok(recorded[key].trim())
   assert.ok(statSync('public/voice/'+key+'.mp3').size>1024)
  }
  const folder=mkdtempSync(join(tmpdir(),'gut-voice-'))

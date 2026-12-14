@@ -1,5 +1,12 @@
 {
   "skills": {
+    "anti-ai-slop-writing": {
+      "commit": "63255f9bbb75a265dc5786a04535cd033f487756",
+      "computedHash": "185fc2be8ef5aca8bc1f0db12ac5caccb49ce33187b9ddaad8c8e9fac4f6c044",
+      "skillPath": "skills/anti-ai-slop-writing/SKILL.md",
+      "source": "jalaalrd/anti-ai-slop-writing",
+      "sourceType": "github"
+    },
     "opengame-accessibility": {
       "commit": "069c09c57d6dbf159be2bdcc43ccc2dcbe1dd16f",
       "computedHash": "5ab0662968387ac8655a0c834d3d3c42d807f53a4f788da0f137357054938823",

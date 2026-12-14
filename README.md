@@ -1,6 +1,6 @@
 # Gut Feeling · campaign edition
 
-You are rebuilding the host's microbiome after antibiotics. A healthy factory must survive a meal, sleep, a dry spell and morning. Save files are local to your browser and origin. Use the title screen to export a campaign or import it into another slot. Classic saves opens the previous edition with its original economy.
+You are rebuilding Gary's microbiome after antibiotics. A healthy factory must survive a meal, sleep, a dry spell and morning. Save files are local to your browser and origin. Use the title screen to export a campaign or import it into another slot. Classic saves opens the previous edition with its original economy.
 
 ## Run locally
 
@@ -78,7 +78,7 @@ All biology and rates are fictional gameplay mechanics. Times are simulation tim
 
 Press **Y** for the expedition board or walk through the north gate. **M** takes you back to the core atlas. The two routes start at Amber Narrows and Dewdrop Delta. Finish the first restoration in a district and reach the indicated core chapter to open the next stop. Each of the eight districts has five hollows, its own supply conditions and a permanent biome upgrade.
 
-The board compares the two tides in Amber Narrows, Silk Reservoir and the Quiet Heart. The bars show incoming food or water per second before storage limits, assuming the host keeps supplying the same meal. Local grafts and the water relic count. Each district spends 20 simulation seconds in surge and 40 in low tide. Its clock starts on arrival and continues while you work elsewhere.
+The board compares the two tides in Amber Narrows, Silk Reservoir and the Quiet Heart. The bars show incoming food or water per second before storage limits, assuming Gary keeps eating the same meal. Local grafts and the water relic count. Each district spends 20 simulation seconds in surge and 40 in low tide. Its clock starts on arrival and continues while you work elsewhere.
 
 Watch the countdown above the district name. Warnings and host events can take that space. Open **M → Tissue monitor** to check the local conditions at any time. In Villus Forest, the height of the canopy follows hydration. In the Basin, taller chimneys signal rising pressure. In the Barrier, the folds rise as the lining recovers.
 
@@ -92,18 +92,20 @@ Open **M → Tissue monitor** to review the current incident. Keep heat, acid an
 
 After winning dinner, open **Night shift** from the atlas or expedition board. Complete a first restoration in each northern district. Store eight extra units of the first requested product above reserve and connect a relay. Pair neighbouring relays to suppress bloom more strongly. Look above the north gate in the Cradle for a coloured pearl for each connected relay. A ribbon of light joins each finished pair. Finish all 40 restorations to choose one of two permanent endings. Copy the save before choosing to explore both outcomes. Free building remains available.
 
-On desktop WebGL, click or press a key to skip the first descent. Reduced motion skips it automatically. Performance graphics cap the pixel count and use smaller reflections. New written transmissions are labelled in the journal and use captions.
+On a new campaign, Gary’s autonomic nervous system picks a volunteer for the night shift. Watch Worker 02 wake up and drop into the Cradle, or tap the screen, click or press a key to skip straight to the first job. The factory clock waits until you land. Reduced motion skips the film automatically.
+
+Press **J → Replay worker selection** to watch it again from an existing campaign. The film ends where you were standing. Performance graphics cap the pixel count and use smaller reflections. New written transmissions are labelled in the journal and use captions.
 
 ## Recording the narrator
 
 Record in advance with the Node SDK. Neither gameplay nor CI contacts ElevenLabs. Until matching MP3s are installed, the game uses local English speech synthesis with a preference for Australian voices, or captions if no local voice is available. The older recordings are ignored for rewritten lines. Running scripts/voice.py locally generates Flite placeholders and overwrites installed tracks.
 
-Use a warm Australian male voice with a tired, conversational delivery. Read the opening like someone genuinely surprised to have company, keep the lift joke matter-of-fact, and let the last line land quietly. The audition covers all three beats.
+The current campaign uses John (042yRDN3sgsopkNVGQrM), an American English voice on ElevenLabs Multilingual v2. Keep the tired night-shift delivery. Read the opening like someone genuinely surprised to have company, keep the stairs joke matter-of-fact, and let the last line land quietly. The audition covers all three beats.
 
 1. Use Node 24 and run `npm ci`. Run `node scripts/record.mjs plan` for the scripts and character counts. This command works without a key.
 2. Run `npx -y @elevenlabs/cli@latest onboard init` locally and follow the secure approval steps. Keep ELEVENLABS_API_KEY in the local environment or the ignored root .env file. Verify with `npx -y @elevenlabs/cli@latest onboard check`. Never place it in public, dist, chat or a git commit.
    With a Codex Cloud HTTP secret named `ELEVENLABS_API_KEY` for `api.elevenlabs.io`, skip browser setup and use the onboarding check directly. In proxied Node 24.5+ shells run `export NODE_USE_ENV_PROXY=1` before recording.
-3. Run `npm run voice -- voices` to list saved male voices tagged Australian, or choose a voice ID in ElevenLabs. Confirm usage rights before distribution.
+3. Use the voice ID above for John. The optional `npm run voice -- voices` search only lists saved male voices tagged Australian. Confirm usage rights before distribution.
 4. Replace VOICE_ID in `npm run voice -- record audition VOICE_ID` with your chosen ID. This spends credits. Run `node scripts/record.mjs review audition VOICE_ID` and open the printed HTML path locally. Review uses cached MP3s only.
 5. When satisfied, run `npm run voice -- record remaining VOICE_ID`. This spends credits on the remaining lines and always excludes the three audition lines, even if the cache was lost. Back up .takes privately before replacing your workspace. Use `node scripts/record.mjs review all VOICE_ID` to review the complete set. Successful takes are cached by voice ID, script and delivery settings. Rerun the same command after interruptions.
 6. Run `npm run voice -- apply all VOICE_ID` to install the complete recorded set into public/voice, then `npm run build`. Applying only copies local files. Keep recordings private until approved for publication. Include src/recorded.json with any approved track changes.

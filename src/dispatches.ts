@@ -1,19 +1,18 @@
-// Written transmissions have no studio take. Keep them separate from the
-// recorded script and identify them in the journal.
+// These transmissions stay in the journal and appear as text during play.
 export const dispatches={
- spice:'He told the waiter he likes a bit of heat. Have a look at the acid reading. I think the waiter took it personally.',
- run:'He’s running for the bus. Open the water reserves, would you? The legs have put in quite a large order.',
- sweets:'There goes the whole packet. Put a bit away for later. We’ve got about half a minute before the sugar drops.',
- toxin:'I did wonder how long that rice had been on the bench. Check the drains. We’ve got company.',
- course:'Another course. He needs it. We’ll keep the little ones fed as best we can. The armoured strains should manage.',
- infection:'There are new patches on the lining. Let’s get some defenders fed before we call in the white cells.',
- alcohol:'That was meant to be one glass with dinner. I’ll mind the drains if you can find us a bit more water.',
- secondSpice:'Same waiter. Same order. How’s the cooling looking this time?',
- firstCare:'Those little cleaners have gone straight to the worst one. I reckon I could learn something from them.',
- comeback:'Look at that. Back below the line. Give it a moment and the lining should start knitting together again.',
- relayFirst:'I can feel the signal in my fingertips. Funny thing to say, I know. I haven’t got any.',
- relayHalf:'Four on the line. I used to call the northern stations every night. After a while I stopped waiting for an answer.',
- relayLast:'Eight voices. Hang on a tick. I want to hear them all say good morning.',
- vigil:'Put the kettle on. If we’re staying up, we might as well do it properly.',
- dawn:'Listen to that. They’ve got the rhythm on their own. I might actually get a bit of sleep.'
+ spice:"Gary says he likes it hot. Watch the acid reading.",
+ run:"Gary's chasing the bus. Open the water reserves.",
+ sweets:"Gary's finished the packet. Save some food for the crash.",
+ toxin:"How long was that rice on the bench, Gary? Check the drains.",
+ course:"Gary needs the antibiotics. Keep the armoured strains fed.",
+ infection:"New patches on the lining. Feed the defenders.",
+ alcohol:"Gary's pouring another glass. We'll need water and a working drain.",
+ secondSpice:"Same waiter, Gary? How's the cooling this time?",
+ firstCare:"Straight to the worst one. Those cleaners know their rounds.",
+ comeback:"We're below the line again. Give the lining time to mend.",
+ relayFirst:"I can feel that signal in my fingertips. Odd, seeing as I haven't got any.",
+ relayHalf:"Four stations answer. I used to ring those numbers just to hear them ring.",
+ relayLast:"All eight pick up. Let me say good morning.",
+ vigil:"Put the kettle on. Looks like we're staying up with Gary.",
+ dawn:"They're keeping time on their own. Gary can have the alarm clock back."
 }
