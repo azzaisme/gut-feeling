@@ -36,3 +36,27 @@ for(const i of [0,1,2,3,0]){
  scene.remove(local)
  console.log('Scene passed',i,Object.keys(models).length,'models')
 }
+
+import {hand} from '../src/equipment'
+import {stance} from '../src/stride'
+const draw=hand(models)
+const renderer={clearDepth(){},render(scene,cam){
+ scene.updateMatrixWorld(true)
+ scene.traverseVisible(o=>assert.ok(o.matrixWorld.elements.every(Number.isFinite)))
+ assert.ok(cam.projectionMatrix.elements.every(Number.isFinite))
+}}
+for(const mode of ['gather','link',...Object.keys(models),'gather']){
+ for(const time of [0,.2,1])draw(renderer,1.77,time,.3,.5,{...stance(),zoom:time,swap:time},mode,false)
+}
+console.log('Tool transitions passed')
+
+import {mirrorPose} from '../src/optics'
+const eye=new T.PerspectiveCamera(76,1.8,.044,100),mirror=new T.PerspectiveCamera()
+eye.position.set(1.7,2.1,-3)
+for(const pitch of [-1.4,-.2,.1,.8])for(const yaw of [0,1.1,3.7]){
+ eye.rotation.set(pitch,yaw,.017,'YXZ');eye.updateMatrixWorld()
+ mirrorPose(eye,mirror)
+ const p=new T.Vector3(1,0,5),a=p.clone().project(eye),b=p.project(mirror)
+ assert.ok(Math.abs(a.x-b.x)+Math.abs(a.y+b.y)<1e-7)
+}
+console.log('Wet floor alignment passed')

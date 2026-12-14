@@ -1,3 +1,4 @@
+import {film,filmSize} from './optics'
 import {districtArt,habitat} from './habitat'
 import {garden} from './garden'
 import {T,group,curve,orb,ring,lathe,solid,bake,leaf,glow,glass,range,pick,rand,shade,mesh,texture,face,TAU,v,sky,clock,heal,rgb} from './art'
@@ -20,11 +21,12 @@ function terrain(scene){
   ctx.putImageData(data,0,0)
  })
  tex.colorSpace=T.NoColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping
- let landMat=new T.ShaderMaterial({uniforms:{habitat,tex:{value:tex},sky,heal,time:clock},vertexShader:`
+ let landMat=new T.ShaderMaterial({uniforms:{filmMap:film,filmSize,habitat,tex:{value:tex},sky,heal,time:clock},vertexShader:`
  varying vec3 wp;
  void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`
  varying vec3 wp;
- uniform sampler2D tex,sky;
+ uniform sampler2D tex,sky,filmMap;
+ uniform vec2 filmSize;
  uniform float time,heal;
  uniform vec4 habitat;
  void main(){
@@ -88,7 +90,22 @@ function terrain(scene){
  vec3 glaze=vec3(.59,.94,.93)+.19*cos(vec3(.2,2.,4.)+dirt.g*8.+wave*3.);
  rock+=glaze*habitat.z*smoothstep(.36,.68,dirt.r)*(.24+.59*gloss);
  water*=mix(tissueTone,vec3(.93,1.,.91),habitat.y);
- vec3 outcol=mix(rock,water,river);
+ // The membrane has a rough lower layer and a thinner, sharper wet coat.
+ vec3 outcol=mix(rock*vec3(.87,.84,.94),water,river);
+ if(filmSize.x>0.){
+  vec2 uv=gl_FragCoord.xy/filmSize;
+  uv.y=1.-uv.y;
+  float wet=mix(.21+.79*film,1.,river);
+  vec2 shift=vec2(micro.g-.5,dirt.g-.5)*vec2(.013,.034)+n.xz*.018;
+  shift.y+=river*ripple*.009;
+  uv+=shift*(1.-.43*wet);
+  vec2 blur=vec2(.002,.006)*(1.45-wet);
+  vec4 image=texture2D(filmMap,uv)*.4;
+  image+=.15*(texture2D(filmMap,uv+blur)+texture2D(filmMap,uv-blur)+texture2D(filmMap,uv+vec2(-blur.x,blur.y))+texture2D(filmMap,uv+vec2(blur.x,-blur.y)));
+  float strength=(.23+.54*pow(1.-max(0.,eye.y),3.))*wet;
+  strength*=smoothstep(0.,.045,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+  outcol=outcol*(1.-strength*image.a)+strength*image.rgb*vec3(1.,.94,.89);
+ }
  outcol=mix(outcol,vec3(1.,.59,.6),.59*smoothstep(6.,31.,length(wp-cameraPosition)));
  gl_FragColor=vec4(outcol,1.);
  }`})

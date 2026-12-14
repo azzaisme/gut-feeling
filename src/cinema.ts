@@ -17,7 +17,7 @@ export function burst(n,t,col,count=32){
   particles.push({n,t,col,y,dx:r*Math.sin(a),dz:r*Math.cos(a),dy:Math.random()*2+.51})
  }
 }
-export function atmosphere(cam,t,s,pose,src,target,strong,acc=0){
+export function atmosphere(cam,t,s,pose,src,target,strong,acc=0,port='',scan=false){
  let w=innerWidth,h=innerHeight
  if(w!==layer.width||h!==layer.height){layer.width=w;layer.height=h}
  c.clearRect(0,0,w,h)
@@ -51,8 +51,18 @@ export function atmosphere(cam,t,s,pose,src,target,strong,acc=0){
   c.translate(x,y);c.rotate(Math.atan2(y-y0,x-x0))
   c.fillStyle='#fff8d4';c.beginPath();c.moveTo(10,0);c.lineTo(-7,-7);c.lineTo(-4,0);c.lineTo(-7,7);c.fill();c.restore()
  }
+ if(scan&&target){
+  for(const l of s.links){
+   if(l.to!==target.id&&l.from!==target.id)continue
+   const a=get(s,l.from),b=get(s,l.to)
+   const col='#'+colours[l.key].toString(16).padStart(6,'0')
+   stitch(a,b,1,col,true)
+   const tap=l.to===target.id?a:b,p=pos(tap.x,defs[tap.kind].height*.53,tap.z)
+   if(p.d>0)light(p.x,p.y,36,col,.46+.18*Math.sin(t*4))
+  }
+ }
  if(src&&target&&src!==target){
-  const q=linkInfo(s,src,target,'',strong)
+  const q=linkInfo(s,src,target,port,strong)
   if(q.key)stitch(get(s,q.from),get(s,q.to),1,'#'+colours[q.key].toString(16).padStart(6,'0'),true)
  }
  for(const l of s.links){

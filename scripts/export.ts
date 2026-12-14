@@ -1,3 +1,4 @@
+import {mirrorPose,reflectFactory} from '../src/optics'
 import {immuneModels} from '../src/immune'
 import {crown} from '../src/habitat'
 import {campaign} from '../src/campaign'
@@ -19,7 +20,7 @@ function output(root,name,cam,w,h){
  root.updateMatrixWorld()
  let items=[]
  root.traverseVisible(m=>{
-  if(!m.isMesh||!m.material?.isShaderMaterial)return
+  if(!cam.layers.test(m.layers)||!m.isMesh||!m.material?.isShaderMaterial)return
   let {geometry:g,material:mat}=m
   if(!code.has(mat)){
     let uni={};for(let [key,{value}] of Object.entries(mat.uniforms)){
@@ -56,11 +57,14 @@ const models={}
 for(let k in defs)models[k]=machine(k)
 let s=campaign().zones[0]
 world(scene)(1,{x:0,z:6.66},s)
-for(let n of s.nodes)organism(scene,n,models[n.kind]).anim(1,s)
-for(let l of s.links)tube(scene,s.nodes.find(n=>n.id===l.from),s.nodes.find(n=>n.id===l.to),l).anim(.1,s)
-for(let b of s.buds){let a=biomass();scene.add(a);a.position.set(b.x,0,b.z)}
+for(let n of s.nodes){let o=organism(scene,n,models[n.kind]);reflectFactory(o.g);o.anim(1,s)}
+for(let l of s.links){let o=tube(scene,s.nodes.find(n=>n.id===l.from),s.nodes.find(n=>n.id===l.to),l);reflectFactory(o.g);o.anim(.1,s)}
+for(let b of s.buds){let a=biomass();reflectFactory(a);scene.add(a);a.position.set(b.x,0,b.z)}
 const cam=new T.PerspectiveCamera(62.32,16/9,.044,100)
 cam.position.set(0,1.79,6.66);cam.rotation.x=-.04
+const mirror=new T.PerspectiveCamera()
+mirrorPose(cam,mirror)
+output(scene,'reflection',mirror,800,450)
 output(scene,'scene',cam,1600,900)
 const plane=new T.OrthographicCamera(-15,15,15,-15,.1,70);plane.position.y=20;plane.rotation.x=-Math.PI/2;const floor=group(null);floor.add(scene.children[0]);output(floor,'floor',plane,2048,2048)
 for(let k in defs)sprite(models[k],k,1,1,.077)

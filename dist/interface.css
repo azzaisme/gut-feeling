@@ -247,3 +247,14 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 .fps #aim{width:17px;height:17px;border:1.5px solid #fffaf1cc;transition:width .09s,height .09s,border-color .09s}
 .fps #aim.onTarget{width:24px;height:24px;border-color:#caff87}
 .fps #aim.onTarget i{background:#caff87}
+
+/* Handheld diagnostic lens */
+.fps #aim.scanning{width:52px;height:52px;border:2px dashed #91ffe9;box-shadow:0 0 24px #5effe354,inset 0 0 16px #86fff344}
+#tip.scanCard{width:min(280px,42vw);background:linear-gradient(125deg,#10252bf7,#1c162cfa);border:1px solid #8effdf80;border-radius:16px;padding:14px 16px;text-align:left;font:700 13px/1.4 Nunito,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 10px 38px #23071b66}
+#tip.scanCard header{display:flex;align-items:center;justify-content:space-between;gap:10px;color:white;font-size:16px}
+#tip.scanCard small,#tip.scanCard footer{color:#8dffeb;font-size:12px}
+#tip.scanCard p{margin:9px 0 0;color:#ffda94}
+#tip.scanCard footer{margin-top:10px}
+#tip .reading{display:grid;align-items:center;grid-template-columns:70px 1fr 68px;gap:6px;margin-top:5px}
+#tip .reading span:last-child{text-align:right}
+#tip .reading i,#tip .reading b{display:block;border-radius:6px;height:5px;background:#fff2}

@@ -12,6 +12,7 @@ def texture(index,w,h,buf):
  gl.glGenTextures(1,C.byref(tex));gl.glBindTexture(3553,tex)
  gl.glTexImage2D(3553,0,6408,w,h,0,6408,5121,buf)
  gl.glTexParameteri(3553,10241,9729);gl.glTexParameteri(3553,10240,9729)
+ gl.glTexParameteri(3553,10242,33071);gl.glTexParameteri(3553,10243,33071)
  return tex
 sky=Image.open('public/cavern.png').convert('RGBA').transpose(Image.Transpose.FLIP_TOP_BOTTOM)
 texture(0,*sky.size,sky.tobytes())
@@ -35,15 +36,19 @@ def buffer(target,path):
  return (buf,len(raw))
 for job in data['results']:
  w,h,name=job['w'],job['h'],job['name']
- if len(sys.argv)>1 and name not in sys.argv[1:]:continue
+ if len(sys.argv)>1 and name not in sys.argv[1:] and not (name=='reflection' and 'scene' in sys.argv):continue
  fb=I();gl.glGenFramebuffers(1,C.byref(fb));gl.glBindFramebuffer(36160,fb)
  col=texture(2,w,h,None);gl.glFramebufferTexture2D(36160,36064,3553,col,0)
- depth=I();gl.glGenRenderbuffers(1,C.byref(depth));gl.glBindRenderbuffer(36161,depth)
- gl.glRenderbufferStorage(36161,33190,w,h);gl.glFramebufferRenderbuffer(36160,36096,36161,depth)
+ depth=texture(3,w,h,None)
+ gl.glTexImage2D(3553,0,33190,w,h,0,6402,5125,None)
+ gl.glTexParameteri(3553,10241,9728);gl.glTexParameteri(3553,10240,9728)
+ gl.glFramebufferTexture2D(36160,36096,3553,depth,0)
  assert gl.glCheckFramebufferStatus(36160)==36053
  gl.glViewport(0,0,w,h);gl.glDepthMask(1);gl.glClear(16640)
  for o in job['items']:
   prog=programs[o['program']];gl.glUseProgram(prog)
+  gl.glUniform1i(gl.glGetUniformLocation(prog,b'filmMap'),6)
+  gl.glUniform2f(gl.glGetUniformLocation(prog,b'filmSize'),C.c_float(w if name=='scene' else 0),C.c_float(h))
   for k in ['viewMatrix','projectionMatrix','cameraPosition','modelMatrix','modelViewMatrix']:
    loc=gl.glGetUniformLocation(prog,k.encode())
    if loc<0:continue
@@ -65,13 +70,35 @@ for job in data['results']:
   gl.glDrawElements(4,n//4,5125,None)
   assert gl.glGetError()==0,name
   for b in buffers:gl.glDeleteBuffers(1,C.byref(b))
+ if name=='scene':
+  gl.glDisable(2929);gl.glDisable(3042);gl.glDisable(2884)
+  gl.glFramebufferTexture2D(36160,36096,3553,0,0)
+  quad_data=np.array([[-1,-1,0,0],[3,-1,2,0],[-1,3,0,2]],dtype='f4')
+  quadbuf=I();gl.glGenBuffers(1,C.byref(quadbuf));gl.glBindBuffer(34962,quadbuf)
+  gl.glBufferData(34962,quad_data.nbytes,P(quad_data.ctypes.data),35044)
+  for index,program in enumerate(post_programs):
+   tw,th=(w,h) if index else (w//5,h//5)
+   target=texture(4+index,tw,th,None)
+   gl.glFramebufferTexture2D(36160,36064,3553,target,0)
+   gl.glViewport(0,0,tw,th);gl.glUseProgram(program)
+   for k,unit in [(b'baseMap',2),(b'zMap',3),(b'halo',4)]:
+    gl.glUniform1i(gl.glGetUniformLocation(program,k),unit)
+   gl.glUniform2f(gl.glGetUniformLocation(program,b'delta'),C.c_float(1/w),C.c_float(1/h))
+   for attr,offset in [(b'position',0),(b'uv',8)]:
+    loc=gl.glGetAttribLocation(program,attr)
+    gl.glEnableVertexAttribArray(loc);gl.glVertexAttribPointer(loc,2,5126,0,16,P(offset))
+   gl.glDrawArrays(4,0,3)
+   assert gl.glGetError()==0,'post'
+  gl.glEnable(2929);gl.glEnable(2884)
+  gl.glDeleteBuffers(1,C.byref(quadbuf))
  pixels=np.empty((h,w,4),dtype='uint8')
  gl.glReadPixels(0,0,w,h,6408,5121,P(pixels.ctypes.data))
  assert pixels[:,:,3].max()>0,name
  rgba=pixels[::-1].astype('f4')
  rgba[:,:,:3]*=255/np.maximum(rgba[:,:,3:],1)
  image=Image.fromarray(np.minimum(rgba,255).astype('uint8'))
- if name=='scene':image.save(src/'scene.png')
+ if name=='reflection':texture(6,w,h,P(pixels.ctypes.data))
+ elif name=='scene':image.save(src/'scene.png')
  else:image.save(output/(name+'.webp'),quality=92)
- gl.glDeleteFramebuffers(1,C.byref(fb));gl.glDeleteRenderbuffers(1,C.byref(depth));gl.glDeleteTextures(1,C.byref(col))
+ gl.glDeleteFramebuffers(1,C.byref(fb));gl.glDeleteTextures(1,C.byref(depth));gl.glDeleteTextures(1,C.byref(col))
  print(name,flush=True)

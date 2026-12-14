@@ -1,3 +1,7 @@
+import {stance,stride} from './stride'
+import {ports,scan} from './field'
+const gait=stance()
+let focusing=false,port='',portNode=null
 import {mouseLook} from './mouselook'
 import {trigger,meter,active} from './reflex'
 import {requests,accept} from './requests'
@@ -14,7 +18,7 @@ import {campaign,step as simulate,travel,regions,skies,chapters,briefs,attack,be
 import {narrator} from './voice'
 import {slime} from './goop'
 import {school} from './swarm'
-import {optics} from './optics'
+import {optics,reflectFactory} from './optics'
 import {patrol} from './immune'
 let jelly,swim,finish,guards
 import {tourPose,atmosphere,burst} from './cinema'
@@ -41,7 +45,7 @@ function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','cap
 const titles={gather:'Bio-scanner',link:'Link'}
 const title=kind=>defs[kind]?.name||titles[kind]
 let state=newGame(),player={x:0,z:innerWidth<innerHeight?9.48:6.66,y:1.79,yaw:0,pitch:-.04,vy:0}
-let render,scene,cam,land,tool,models={},icons={},preview,ringLight,nodes=new Map(),lines=new Map(),buds=[],target,screen={x:0,y:0},pointer={x:0,y:0},lastTime=0,t=0,motion=0,recoil=0,step=0,oldGoal='',lastSave=0,mode='gather',src=null,curHover='',msgTime=0,acc=0,keys={},mouse=null,stick={x:0,y:0},markers=[],wonPending=false,lookLocked=false,zoom=1
+let render,scene,cam,land,tool,models={},icons={},preview,ringLight,nodes=new Map(),lines=new Map(),buds=[],target,screen={x:0,y:0},pointer={x:0,y:0},lastTime=0,t=0,motion=0,recoil=0,oldGoal='',lastSave=0,mode='gather',src=null,curHover='',msgTime=0,acc=0,keys={},mouse=null,stick={x:0,y:0},markers=[],wonPending=false,lookLocked=false,zoom=1
 let sound=true,context,master
 let book=campaign(state),checkpoint=null,speed=1,opening=true,loaded=false,quality=1,ending=0,lastActivity=0
 let slot=1,token=null,files,saveError='',listed=[]
@@ -118,7 +122,7 @@ function enter(fresh=false,copy=false){
  if(book.result==='loss'){action('report');return}
  if(!mobile){
   viewMouse.acquire()
-  message('Mouse to look · L for the cursor · Esc to pause',4)
+  message('Mouse to look · Hold RMB to scan · L for cursor · Esc to pause',4)
  }
  if(!copy){if(!fresh&&loaded&&book.seen.intro)say('return',true,true);else{say('intro');say('brief')}}
  save()
@@ -171,9 +175,13 @@ function sync(){
  if(jelly){jelly.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.isMesh)o.geometry.dispose()});jelly.root.removeFromParent()}
  jelly=slime(scene,state)
  for(let [id,o] of nodes)if(!get(state,id)){dispose(o.g);nodes.delete(id)}
- for(let n of state.nodes)if(!nodes.has(n.id))nodes.set(n.id,organism(scene,n,models[n.kind]))
+ for(let n of state.nodes)if(!nodes.has(n.id)){
+  const o=organism(scene,n,models[n.kind]);reflectFactory(o.g);nodes.set(n.id,o)
+ }
  for(let [id,o] of lines)if(!state.links.some(l=>l.id===id)){dispose(o.g);lines.delete(id)}
- for(let l of state.links)if(!lines.has(l.id))lines.set(l.id,tube(scene,get(state,l.from),get(state,l.to),l))
+ for(let l of state.links)if(!lines.has(l.id)){
+  const o=tube(scene,get(state,l.from),get(state,l.to),l);reflectFactory(o.g);lines.set(l.id,o)
+ }
 }
 function makeBuds(){
  for(let [i,b] of state.buds.entries()){
@@ -181,7 +189,7 @@ function makeBuds(){
   shade(g,0,0,1.85,1.68,.91);let light=glow(g,0,.94,.19,0xbbff33,2.24,.41)
   let fx=group(g)
   for(let j=0;j<7;j++)orb(fx,0xdcff71,.48*Math.sin(j*2.4),.66+.137*j,Math.cos(j*2.4)*.48,.032,.036,.031,1,7)
-  bake(fx);buds.push((t,s)=>{
+  bake(fx);reflectFactory(g);buds.push((t,s)=>{
    let q=s.buds[i],u=Math.max(0,Math.min(1,s.time+acc-q.ready+1)),scale=.152+.848*(1+2.5*(u-1)**3+1.5*(u-1)**2)
    art.scale.set(scale,scale*(1+.044*Math.sin(t*2.2+i)),scale)
    light.visible=fx.visible=q.ready<=s.time
@@ -209,6 +217,8 @@ function initUI(){
 }
 function choose(kind,beep=true){
  stampIndex=-1;copySettings=null
+ if(mode!==kind)gait.swap=1
+ focusing=false;port='';portNode=null
  src=null;mode=kind;curHover=''
  if(preview)preview.removeFromParent()
  preview=null
@@ -329,7 +339,7 @@ function hud(){
  if(mode==='link'){
   for(let n of state.nodes){
    if(n===src)continue
-   let q=src&&linkInfo(state,src,n,'',strong)
+   let q=src&&linkInfo(state,src,n,n===portNode?port:'',strong)
    if(q?.error)continue
    if(!src&&which==='link'&&![...inputs(n),...outputs(n)].includes(sub))continue
    marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid:''))
@@ -338,8 +348,11 @@ function hud(){
  for(;i<markers.length;i++)markers[i].hidden=true
 }
 function camera(pose){
- cam.rotation.order='YXZ';cam.rotation.set(pose.pitch,pose.yaw,0,'YXZ')
- cam.position.set(pose.x,pose.y+motion*.096,pose.z);cam.updateMatrixWorld()
+ cam.rotation.order='YXZ';cam.rotation.set(pose.pitch,pose.yaw,soft?0:-gait.roll*.011,'YXZ')
+ const base=preferences.fov||75
+ const fov=base*(1-.35*gait.zoom)+gait.run*6
+ if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
+ cam.position.set(pose.x,pose.y,pose.z);cam.updateMatrixWorld()
 }
 function frame(now){
  let elapsed=Math.min(.35,(now-lastTime)/1000),dt=Math.min(.125,elapsed);lastTime=now
@@ -356,7 +369,7 @@ function frame(now){
    if(t>=ending){cleanView(false);say('encore',true);requestAnimationFrame(frame);return}
    reel(Math.min(3,Math.floor((t-flyTime)/7.5)))
   }
-  t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:player;camera(pose);if(!opening&&!ending)acc+=elapsed*speed
+  t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:{...player,y:player.y+motion*.033+gait.dip};camera(pose);if(!opening&&!ending)acc+=elapsed*speed
   while(acc>=.25&&!ending){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
@@ -371,11 +384,11 @@ function frame(now){
    for(let k of ['protein','fibre','drain'])if(state.nodes.some(n=>n.kind===k&&n.made>0))say(k)
    if(t-lastActivity>72)say('idle')
   }
-  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc)
+  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc,gait,mode,preferences.still)
   else {
-  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root);if(!clean&&!opening)tool(render,cam.aspect,t,motion,recoil)
+  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root);if(!clean&&!opening)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
-  atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc)
+  atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean)
   recoil=Math.max(0,recoil-dt*3.65)
   if(t-lastSave>2){save();lastSave=t}
   if(wonPending){wonPending=false;action('win')}
@@ -393,7 +406,7 @@ async function boot(){
  for(let k of Object.keys(defs))models[k]=machine(k)
  models.bud=biomass();icons=renderIcons(render,models)
  render.autoClear=false;render.setClearColor(0x864152,1);size()
- land=world(scene);tool=hand();swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
+ land=world(scene);tool=hand(models);swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
  initUI();bind();scaleUI()
  window.addEventListener('resize',size)
  $('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
@@ -426,17 +439,18 @@ function move(dt){
   return 0
  }
  player.reach=preferences.reach?20:12;let x=(held('KeyD')-held('KeyA'))+stick.x,z=(held('KeyW')-held('KeyS'))-stick.y
- let speed=(keys.ShiftLeft||keys.ShiftRight?8:5)*dt/Math.max(1,Math.hypot(x,z))
+
  player.yaw+=dt*1.8*(held("ArrowLeft")-held("ArrowRight"))
  player.pitch=T.MathUtils.clamp(player.pitch+dt*1.32*(held("ArrowUp")-held("ArrowDown")),-1.48,1.48)
- if(x||z){
-  let c=Math.cos(player.yaw),s=Math.sin(player.yaw)
-  for(let j=0;j<3;j++)walk((x*c-z*s)*speed/3,(-z*c-x*s)*speed/3)
-  step+=speed*2.57;motion=preferences.still?0:Math.sin(step)*.26
- }else motion*=Math.exp(-dt*10)
+ stride(gait,player,dt,x,z,keys.ShiftLeft||keys.ShiftRight,focusing,preferences.still,walk,footfall)
+ motion=gait.bob
  if(Math.abs(player.x)>10.42&&Math.abs(player.z)<1.65&&book.zones[book.at+Math.sign(player.x)]){clearInput();arrive(book.at+Math.sign(player.x));return}
- player.vy-=18*dt;player.y+=player.vy*dt
- if(player.y<1.79){player.y=1.79;player.vy=0}
+}
+function footfall(kind,force){
+ if(kind==='jump'){say('jump');return}
+ const land=kind==='land',pitch=land?93:126+Math.random()*22
+ note(pitch,.155,land?.24:.11*force,0,.42)
+ note(pitch*1.72,.092,land?.105:.054*force,.032,1.64)
 }
 const ray=new T.Raycaster(),ground=new T.Plane(v(0,1,0),0)
 function hit(pt){
@@ -465,13 +479,16 @@ function hit(pt){
   best=f;return true
  }
  for(let n of state.nodes)if(test(n,defs[n.kind].r,defs[n.kind].height))node=n
- if(mode!=='link')state.buds.forEach((b,i)=>{if(b.ready<=state.time&&test(b,.641,1.45)){bud=i;node=null}})
+ if(mode!=='link')state.buds.forEach((b,i)=>{if((b.ready<=state.time||focusing)&&test(b,.641,b.ready<=state.time?1.45:.65)){bud=i;node=null}})
  return {p,node,bud}
 }
 function aim(){
  const pos=lookLocked?{x:0,y:0}:pointer
  const x=innerWidth*(1+pos.x)*.5,y=innerHeight*(1-pos.y)*.5
  let {p,node,bud}=target=hit(pos),el=$('tip'),info=''
+ if(portNode!==node){portNode=node;port=''}
+ $('aim').classList.toggle('scanning',focusing)
+ el.classList.toggle('scanCard',focusing&&!!node)
  $('aim').style.left=x+'px';$('aim').style.top=y+'px'
  $('aim').hidden=!!curHover
  $('aim').classList.toggle('onTarget',!!node||bud!==-1)
@@ -486,13 +503,24 @@ function aim(){
   if(bud!==-1&&state.bio<cost(mode))info='Harvest · +6 biomass'
  }else if(node){
   if(mode==='link'){
-   let q=src&&linkInfo(state,src,node,'',strong)
+   const choices=ports(state,src,node,strong)
+   if(!choices.includes(port))port=''
+   let q=src&&linkInfo(state,src,node,port,strong)
    info=!src?'Select '+title(node.kind):src===node?'Select another organism':q.error||((q.same?'Remove ':'Connect ')+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
-  }else info='<strong>'+title(node.kind)+'</strong> · '+status(node)+'<br>Click to inspect'
- }else if(bud!==-1)info='<strong>Gather</strong> · +6 biomass'
+   if(choices.length>1)info+='<br>Wheel · '+choices.join(' / ')
+  }else if(focusing)info=scan(state,node,indexName)
+  else info='<strong>'+title(node.kind)+'</strong> · '+status(node)+'<br>Click to inspect'+(lookLocked?' · Hold RMB to scan':'')
+ }else if(bud!==-1)info=state.buds[bud].ready>state.time?'Regrowing · '+Math.ceil(state.buds[bud].ready-state.time)+'s':'<strong>Gather</strong> · +6 biomass'
+ else if(focusing)info='Aim at an organism to scan'
  el.hidden=!info||curHover!==''||mobile||(!pos.x&&!pos.y&&!lookLocked&&mode==='gather')
  if(!el.hidden){
-  if(el.innerHTML!==info)el.innerHTML=info;el.style.left=Math.min(innerWidth-134,Math.max(134,x))+'px'
+  if(el.innerHTML!==info)el.innerHTML=info
+  if(focusing&&node){
+   el.style.left=Math.max(158,Math.min(innerWidth-158,x+(x>innerWidth-340?-205:205)))+'px'
+   el.style.top=Math.max(12,Math.min(innerHeight-el.offsetHeight-12,y-el.offsetHeight/2))+'px'
+   return
+  }
+  el.style.left=Math.min(innerWidth-134,Math.max(134,x))+'px'
   el.style.top=(y>innerHeight-242?y-84:y+27)+'px'
  }
 }
@@ -523,7 +551,7 @@ function interact(pt){
  }
  if(mode==='link'){
   if(!node){message('Select an organism at either end of the line');return}
-  linkClick(node);return
+  linkClick(node,node===portNode?port:'');return
  }
  if(node)inspect(node)
  else message('Select a glowing green bud or inspect an organism')
@@ -540,6 +568,7 @@ function linkClick(node,want=''){
  say('link');message('Connected · '+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
 }
 function clearInput(){
+ focusing=false;motion=0;Object.assign(gait,stance())
  keys={};pulses={};mouse=null;stick={x:0,y:0};$('stick').firstElementChild.style.transform=''
 }
 // Switch the rendered district only. Travel would transfer biomass and change the save.
@@ -571,7 +600,7 @@ function reel(i){
 function tour(){
  if(!ending&&!fly)say('tour')
  if(fly){cleanView(false);return}
- const finishAt=ending;ending=0;cleanView(true);ending=finishAt;fly=true;flyTime=t;motion=0
+ const finishAt=ending;ending=0;clearInput();cleanView(true);ending=finishAt;fly=true;flyTime=t;motion=0
  viewMouse.release()
  document.body.classList.add('tour')
  $('restore').textContent='Exit tour'
@@ -593,7 +622,7 @@ const viewMouse=mouseLook(document,canvas,{
  pause:()=>action('pause'),
  turn(dx,dy){look(dx,dy);if(dx||dy)lastActivity=t},
  mode(kind){
-  lookLocked=kind!=='cursor';pointer={x:0,y:0};mouse=null;curHover=''
+  focusing=false;lookLocked=kind!=='cursor';pointer={x:0,y:0};mouse=null;curHover=''
   document.body.classList.toggle('windowLook',kind==='window')
   document.body.classList.toggle('fps',lookLocked)
   $('cursorMode').textContent=lookLocked?'L · Free cursor':'L · Mouse look'
@@ -601,7 +630,11 @@ const viewMouse=mouseLook(document,canvas,{
  }
 })
 function look(dx,dy){
- const k=(mobile?.0048:.00375)*(preferences.sensitivity||1)
+ const k=(mobile?.0048:.00375)*(preferences.sensitivity||1)*(1-.42*gait.zoom)
+ if(!preferences.still){
+  gait.turn=T.MathUtils.clamp(gait.turn+dx*k,-.32,.32)
+  gait.lift=T.MathUtils.clamp(gait.lift+dy*k,-.26,.26)
+ }
  player.yaw-=dx*k
  player.pitch=T.MathUtils.clamp(player.pitch-dy*k*(preferences.invert?-1:1),-1.48,1.48)
 }
@@ -627,7 +660,11 @@ function bind(){
   if(e.button===1&&target?.node&&!defs[target.node.kind].fixed){
    let n=target.node;choose(n.kind);resource=n.key;yaw=n.yaw;copySettings=n;message('Copied '+title(n.kind));return
   }
-  if(e.button===2){choose('gather');return}
+  if(e.button===2){
+   if(mode==='gather'&&stampIndex<0&&lookLocked&&!clean&&!panel.open){focusing=true;note(615,.12,.13,0,1.56)}
+   else choose('gather')
+   return
+  }
   if(e.button!==0||panel.open)return
   mouse={x:e.clientX,y:e.clientY,id:e.pointerId,drag:false}
   if(!lookLocked){pointer=coords(e);canvas.setPointerCapture(e.pointerId)}
@@ -641,15 +678,28 @@ function bind(){
   if(!mouse.drag&&Math.hypot(dx,dy)<4)return
   mouse.drag=true;mouse.x=e.clientX;mouse.y=e.clientY;look(dx,dy);pointer={x:0,y:0}
  })
+ window.addEventListener('pointerup',e=>{if(e.button===2||!(e.buttons&2))focusing=false})
+ // Pointer events report only the first and last button. Keep simultaneous scan/use independent.
+ canvas.addEventListener('mousedown',e=>{
+  if(e.button===0&&focusing&&lookLocked&&!mouse&&!panel.open)interact({x:0,y:0})
+ })
+ window.addEventListener('mouseup',e=>{if(e.button===2)focusing=false})
  canvas.addEventListener('pointerup',e=>{
+  if(e.button!==0)return
   if(!mouse||e.pointerId!==mouse.id)return
   if(!mouse.drag&&!clean)interact(lookLocked?{x:0,y:0}:coords(e))
   mouse=null;if(e.pointerType==='touch')pointer={x:0,y:0}
  })
- canvas.addEventListener('pointercancel',()=>mouse=null)
+ canvas.addEventListener('pointercancel',()=>{mouse=null;focusing=false})
  canvas.addEventListener('pointerleave',()=>{pointer={x:0,y:0}})
  let lastWheel=-1
- canvas.addEventListener('wheel',e=>{if(t-lastWheel>.182&&!panel.open&&!clean){lastWheel=t;choose(stages[(stages.indexOf(mode)+Math.sign(e.deltaY)+stages.length)%stages.length])}},{passive:true})
+ canvas.addEventListener('wheel',e=>{if(t-lastWheel>.182&&!panel.open&&!clean){lastWheel=t
+   const opts=ports(state,src,target?.node,strong)
+   if(mode==='link'&&opts.length>1){
+    port=opts[(Math.max(0,opts.indexOf(port))+Math.sign(e.deltaY)+opts.length)%opts.length]
+    portNode=target.node;note(450,.085,.12,0,1.17);return
+   }
+   choose(stages[(stages.indexOf(mode)+Math.sign(e.deltaY)+stages.length)%stages.length])}},{passive:true})
  const pad=$('stick')
  function joystick(e){
   let a=pad.getBoundingClientRect(),x=e.clientX-a.left-a.width/2,y=e.clientY-a.top-a.height/2,k=Math.max(28,Math.hypot(x,y))
@@ -700,11 +750,17 @@ function bind(){
    case 'KeyT':action('speed');break
    case 'KeyH':cleanView(!clean);break
    case 'KeyE':interact({x:0,y:0});break
-   case 'KeyF':choose(mode==='link'?'gather':'link');break
+   case 'KeyF':{
+    const n=hit({x:0,y:0}).node
+    if(mode==='gather'&&n&&lookLocked){choose('link');linkClick(n)}
+    else if(mode==='link'&&n&&lookLocked)linkClick(n,n===portNode?port:'')
+    else choose(mode==='link'?'gather':'link')
+    break
+   }
    case 'KeyU':action('evolve');break
    case 'KeyM':action('atlas');break
    case 'Tab':action('flow');break
-   case 'Space':if(player.y<1.8){player.vy=6.3;say('jump')};break
+   case 'Space':gait.queue=.14;break
    case 'KeyL':action('lock');break
    case 'KeyX':if(target?.node&&!target.node.base)action('remove',target.node.id);break
    case 'Escape':case 'KeyP':action('pause');break
@@ -780,7 +836,7 @@ function action(key,id){
  case 'clean':resumeView();cleanView(true);return
  case 'pause':
   if(clean)cleanView(false)
-  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p><div class="about"><span>WASD · Move</span><span>Mouse · Look</span><span>Shift · Run</span><span>Space · Jump</span><span>1–8 · Choose tool</span><span>F · Link</span><span>Click · Use tool</span><span>E · Use at centre</span><span>Right click · Cancel</span><span>Tab · Production</span><span>L · Toggle cursor</span><span>U · Evolve</span></div>'+btn('close','Resume',0,true)+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas · M')+btn('build','Grow organisms · B')+btn('journal','Narrator & captions · J')+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour · V')+btn('clean','Hide interface · H')+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
+  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p><div class="about"><span>WASD · Move</span><span>Mouse · Look</span><span>Hold RMB · Scan in gather mode</span><span>Wheel · Choose matching port</span><span>Shift · Run</span><span>Space · Jump</span><span>1–8 · Choose tool</span><span>F · Link</span><span>Click · Use tool</span><span>E · Use at centre</span><span>Right click · Cancel</span><span>Tab · Production</span><span>L · Toggle cursor</span><span>U · Evolve</span></div>'+btn('close','Resume',0,true)+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas · M')+btn('build','Grow organisms · B')+btn('journal','Narrator & captions · J')+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour · V')+btn('clean','Hide interface · H')+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
  case 'home':
   player.x=0;player.z=innerWidth<innerHeight?9.48:6.66;player.yaw=0;player.pitch=-.04;player.y=1.79;player.vy=0;walk(0,.001);resumeView();return
  case 'inspect':inspect(n);return
@@ -841,9 +897,9 @@ function extra(k,id,n){
  case 'speed':speed=speed===1?2:speed===2?4:1;message('Simulation · '+speed+'×');break
  case 'settings':
   dialog('Display & sound','<header>'+(soft?'Compatibility renderer':'WebGL 2 · Refraction, scattering, bloom & occlusion')+'</header><p>Desktop controls · T changes simulation speed. Mouse look starts automatically. L toggles the cursor. Esc pauses.</p>'+
-  (soft?'':btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fov','Field of view · '+r(cam.fov)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close','Resume',0,true));break
+  (soft?'':btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fov','Field of view · '+r(preferences.fov||75)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close','Resume',0,true));break
  case 'resolution':quality=quality===1?1.25:quality===1.25?1.5:quality===1.5?.75:1;size();action('settings');break
- case 'fov':preferences.fov=cam.fov>=100?65:cam.fov+5;persist();size();action('settings');break
+ case 'fov':preferences.fov=(preferences.fov||75)>=100?65:(preferences.fov||75)+5;persist();size();action('settings');break
  case 'music':c.quiet=!c.quiet;action('settings');break
  case 'mix':action('sound');action('settings');break
  case 'journal':{

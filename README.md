@@ -30,7 +30,9 @@ Press N for ten optional requests. Accept one at a time. Only new production aft
 ## Default keys
 
 - WASD moves, Shift sprints, Space jumps. Mouse look starts automatically. L toggles the free cursor for HUD buttons. Click or E uses the centre target in mouse look. Escape or P pauses and releases capture. Resume restores your chosen mode. Touch uses drag and tap.
-- B builds, R rotates, F links, X reclaims. Right click cancels. Middle click copies settings. Ctrl+Z undoes the latest eligible construction action within ten simulation seconds.
+- Hold the right mouse button in scanner mode (1) to focus. Trace live routes, check integrity, read individual buffers and locate the source of a stoppage. Aim at a harvested bud for its regrowth time.
+- In mouse look, aim at an organism and press F, then aim at its partner. Scroll to cycle matching resources. Click or press F to confirm. Selecting an existing connection opens a removal prompt.
+- B builds, R rotates, F selects the link tool, X reclaims. Right click cancels building or wiring. Middle click copies settings. Ctrl+Z undoes the latest eligible construction action within ten simulation seconds.
 - Tab opens production, Alt labels flows, M opens the atlas, J opens the voice log, U spends adaptation points. T cycles 1×, 2× and 4×. V tours and H hides the interface.
 - Inspect a regulator to set a sensor, threshold and valve. Rules run once per second. The five-unit hysteresis and three-second delay prevent chatter. Manual override takes precedence.
 - Dinner starts from the atlas after chapter five. Failure allows either a checkpoint retry or continued repairs. Success keeps the factory playable.

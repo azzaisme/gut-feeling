@@ -46,3 +46,10 @@ for name in ['world','art','mucus']:
  for inst in ([False,True] if name!='world' else [False]):
   compile_pair(v,f,inst)
   print(name,'instanced' if inst else 'ordinary','compiled and linked')
+post=Path('src/optics.ts').read_text()
+quad=re.search(r"vertexShader:'([^']+)'",post)[1]
+header=re.search(r"fragmentShader:'([^']+)'",post)[1].replace('\\n','\n')
+passes=re.findall(r'const (\w+)=pass\(`([^`]+)`\)',post)
+assert len(passes)==2
+post_programs=[compile_pair(quad,header+body,False) for name,body in passes]
+print('optics',*[name for name,body in passes],'compiled and linked')

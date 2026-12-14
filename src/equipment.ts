@@ -79,17 +79,65 @@ export function renderIcons(renderer,models){
  }
  return icons
 }
-export function hand(){
+export function hand(models={}){
  let scene=new T.Scene(),cam=new T.OrthographicCamera(-5,5,5,-5,.1,60);cam.position.z=12;cam.position.y=6
  let g=group(scene),tool=group(g);scanner(tool);bake(tool)
  let lamp=glow(tool,0,.96,.529,0x5cfff3,1.91,.366);glow(tool,0,-.11,1.11,0x67ffe2,1.88,.206)
  tool.rotation.order='YXZ'
  tool.rotation.z=.842;tool.rotation.x=-.64;tool.rotation.y=-.38
- return function(renderer,aspect,t,motion,recoil){
+ // A live seed sample floats inside the grow head. All samples share world geometry.
+ const head=group(tool,0,2.14,0),link=group(head),grow=group(head),lens=group(head)
+ const mint=0x75ffed,pink=0xff80de
+ for(let i=0;i<3;i++){
+  const claw=group(grow);claw.rotation.y=i*TAU/3
+  curve(claw,gold,[[0,-.18,.34],[0,.06,.48],[0,.36,.56],[0,.57,.53]],.055)
+  orb(claw,mint,0,.57,.53,.07,.085,.07,.92)
+ }
+ ring(grow,mint,0,.19,0,.51,.014,.9)
+ for(let side of [-1,1]){
+  const points=[]
+  for(let j=0;j<=20;j++){
+   const u=j/20,r=.32+.11*Math.sin(Math.PI*u)
+   points.push([side*r*Math.sin(u*4),-.25+u*1.14,side*r*Math.cos(u*4)])
+  }
+  curve(link,side===1?pink:mint,points,.049,.73,38,9)
+  orb(link,gold,...points[20],.108)
+  glow(link,...points[20],side===1?pink:mint,.46,.78)
+ }
+ for(let j=0;j<3;j++){
+  const blade=group(lens);blade.rotation.y=j*TAU/3
+  ring(blade,mint,0,0,0,.52,.022,.97,1.65)
+  orb(blade,shell,.52,0,0,.048)
+ }
+ bake(lens);bake(grow);bake(link)
+ const sample=group(grow),samples=new Map()
+ let last=''
+ return function(renderer,aspect,t,motion,recoil,m,mode,still){
   cam.left=-aspect*5;cam.right=aspect*5;cam.updateProjectionMatrix()
   const k=aspect<1.12?.72:1
-  g.position.set(aspect*5-k*1.37,2.21+Math.sin(t*2.4)*.033+motion*.4-recoil*.31,0);g.rotation.z=recoil*.158
-  g.scale.setScalar(k*1.281);lamp.material.opacity=.36+recoil
+  if(mode!==last){
+   last=mode;sample.clear()
+   grow.visible=!!models[mode];link.visible=mode==='link'
+   if(grow.visible){
+    if(!samples.has(mode)){
+     const mini=models[mode].clone(),bounds=new T.Box3().setFromObject(mini)
+     const scale=.83/Math.max(...bounds.getSize(v()).toArray())
+     mini.scale.multiplyScalar(scale);mini.position.copy(bounds.getCenter(v())).multiplyScalar(-scale)
+     samples.set(mode,mini)
+    }
+    sample.add(samples.get(mode))
+   }
+  }
+  const time=still?0:t,dip=Math.sin(m.swap*Math.PI)
+  link.rotation.y=time*1.9;grow.rotation.y=-time*.62
+  sample.rotation.y=time*1.84;sample.position.y=.69+.06*Math.sin(time*3)
+  lens.visible=m.zoom>.025
+  lens.rotation.y=time*2.7;lens.scale.setScalar(.69+.69*m.zoom)
+  lens.position.y=m.zoom*(.29+.14*Math.sin(time*5))
+  g.position.set(aspect*5-k*(1.37+.66*m.zoom)+m.sway*.16-m.turn*.89,
+   2.21+Math.sin(time*2.4)*.033+motion*.105-recoil*.31+m.dip*2+m.lift-.68*dip-.34*m.run+.28*m.zoom,0)
+  g.rotation.z=recoil*.158+m.turn*.27+m.roll*.07-.18*dip+.09*m.run
+  g.scale.setScalar(k*1.281);lamp.material.opacity=.36+recoil+.42*m.zoom
   renderer.clearDepth();renderer.render(scene,cam)
  }
 }

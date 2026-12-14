@@ -16,6 +16,23 @@ export async function software(canvas,cam,bg){
  let c=canvas.getContext('2d',{alpha:false}),images={},urls={},width,height,f,lightmap={},floorTex,backCanvas=sheet(4,4),bc=backCanvas.getContext('2d'),last=''
  await Promise.all(names.map(async key=>{let img=new Image();img.src=urls[key]='art/'+key+'.webp';await img.decode();images[key]=img}))
  let q=sheet(2048,2048),ct=q.getContext('2d');ct.drawImage(images.floor,0,0);floorTex=new Uint32Array(ct.getImageData(0,0,2048,2048).data.buffer)
+ // The same spherical projection as the GPU sky. A lookup table keeps steep
+ // pitch angles affordable without a singularity when looking at the ceiling.
+ const angles=Float32Array.from({length:4097},(_,i)=>Math.atan(i/4096))
+ function angle(y,x){
+  const a=Math.abs(x),b=Math.abs(y)
+  const r=a>=b?angles[(4096*b/a)|0]:Math.PI/2-angles[(4096*a/b)|0]
+  const u=x<0?Math.PI-r:r
+  return y<0?-u:u
+ }
+ let panorama
+ function setSky(img){
+  const source=sheet(2048,1024),paint=source.getContext('2d')
+  paint.drawImage(img,0,0,2048,1024)
+  panorama=new Uint32Array(paint.getImageData(0,0,2048,1024).data.buffer)
+  last=''
+ }
+ setSky(bg)
  let rows=[],sparks=[]
  for(let j=0;j<125;j++){let a=j*2.4,r=range(10.75,14.07);rows.push([Math.cos(a)*r,Math.sin(a)*r,range(.58,1.51),j%4])}
  for(let j=0;j<190;j++)sparks.push([range(-12,12),range(0,9),range(-12,12),range(.43,1.5)])
@@ -29,32 +46,31 @@ export async function software(canvas,cam,bg){
   data=tc.createImageData(tmp.width,tmp.height);pixels=new Uint32Array(data.data.buffer);last=''
  }
  function backdrop(P){
-  let str=[P.x,P.z,P.yaw,P.pitch,P.y].join(',')
+  let str=[P.x,P.z,P.yaw,P.pitch,P.y,f].join(',')
   if(str!==last){
    last=str
    let yaw=P.yaw,pitch=P.pitch,si=Math.sin(yaw),co=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch)
-   bc.fillStyle='#873751';bc.fillRect(0,0,width,height)
-   // Cylindrical projection using vertical strips
-   for(let x=0;x<width;x+=1){
-    let a=Math.atan((x-width*.5)/f),u=.53+(a-yaw+TAU*3)*2/Math.PI
-    u=1-Math.abs(u%2-1)
-    let sx=u*(bg.width-3),scale=f/Math.cos(a),h=scale*.88
-    let y=height*.5+f*Math.tan(pitch)-h*.72+scale*(P.y-1.79)/26
-    bc.drawImage(bg,sx,0,2,bg.height,x,y,1.01,h)
-    if(y>0){bc.save();bc.translate(x,y);bc.scale(1,-1);bc.drawImage(bg,sx,0,2,bg.height,0,0,1.01,h);bc.restore()}
-    if(y+h<height)bc.drawImage(bg,sx,bg.height-6,2,5,x,y+h-1,1.01,height-y-h+2)
-   }
-   pixels.fill(0)
    const w=tmp.width,h=tmp.height,ff=f*w/width,k=2048/30
+   const heading=.53-yaw*2/Math.PI
    for(let y=0;y<h;y++){
-    let vy=(h*.5-y)/ff,dy=vy*cp+sp
-    if(dy>=-.001)continue
-    let d=-P.y/dy,dz=(vy*sp-cp)*d,dx=-w*.5*d/ff
+    const vy=(h*.5-y)/ff,dy=vy*cp+sp,forward=cp-vy*sp
+    const d=dy<-.001?-P.y/dy:0,dz=-forward*d,dx=-w*.5*d/ff
     let px=k*(P.x+dx*co+dz*si+15),pz=k*(P.z+dz*co-dx*si+15)
-    let ix=k*d*co/ff,iz=-k*d*si/ff
+    const ix=k*d*co/ff,iz=-k*d*si/ff
     for(let x=0;x<w;x++,px+=ix,pz+=iz){
-     if((px-1024)**2+(pz-1024)**2>910*910)continue
-     pixels[y*w+x]=floorTex[(pz|0)*2048+(px|0)]
+     if(d&&(px-1024)**2+(pz-1024)**2<=910*910){
+      pixels[y*w+x]=floorTex[(pz|0)*2048+(px|0)]
+      continue
+     }
+     const vx=(x-w*.5)/ff
+     const u=heading+angle(vx,forward)*2/Math.PI
+     const v=.281+angle(dy,Math.sqrt(vx*vx+forward*forward))*1.255
+     const tx=(1-Math.abs(u-2*Math.floor(u*.5)-1))*2047
+     const ty=Math.abs(v-2*Math.floor(v*.5)-1)*1023
+     const col=panorama[(ty|0)*2048+(tx|0)]
+     if(v<.95){pixels[y*w+x]=col;continue}
+     const fade=Math.min(1,(v-.95)*.86)
+     pixels[y*w+x]=0xff000000|((col&255)*(1-fade)+fade*110)|(((col>>8&255)*(1-fade)+fade*42)<<8)|(((col>>16&255)*(1-fade)+fade*68)<<16)
     }
    }
    tc.putImageData(data,0,0);bc.drawImage(tmp,0,0,width,height)
@@ -117,7 +133,8 @@ export async function software(canvas,cam,bg){
   c.strokeStyle=warm?'#ffc13bcc':'#b5e75bac';c.lineWidth=.026*H;c.stroke()
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
- function draw(s,P,t,recoil,motion,ghost,clean,acc=0){
+ function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still){
+  f=height*.5/Math.tan(cam.fov*Math.PI/360)
   backdrop(P)
   let tasks=[]
   const put=(dep,fn)=>tasks.push({dep,fn})
@@ -243,7 +260,24 @@ export async function software(canvas,cam,bg){
   }
   if(clean)return
   let H=Math.min(height*.49,width*.552),W=H*images.hand.width/images.hand.height
-  c.drawImage(images.hand,width-W*.801,height-H*(.789-motion*.11-recoil*.075+.009*Math.sin(t*2.3)),W,H)
+  const dip=Math.sin(m.swap*Math.PI),time=still?0:t
+  c.save()
+  c.translate(width+H*(m.sway*.035-m.turn*.18-m.zoom*.15),
+    height+H*(.15*dip-.45*m.dip-.22*m.lift+.071*m.run-.067*m.zoom))
+  c.rotate(-m.turn*.22-m.roll*.06+.14*dip)
+  const y=-H*(.789-motion*.025-recoil*.075+.009*Math.sin(time*2.3))
+  c.drawImage(images.hand,-W*.801,y,W,H)
+  if(mode!=='gather'||m.zoom>.05){
+   const x=-W*.633,top=y+H*.193
+   aura(x,top,H*.22,mode==='link'?'#ff93df':'#60ffea',.52)
+   c.strokeStyle='#acfff4';c.lineWidth=H*.005
+   for(let i=0;i<3;i++){
+    const a=time*2+i*TAU/3
+    c.beginPath();c.arc(x,top,H*(.097+.031*m.zoom),a,a+1.5);c.stroke()
+   }
+   if(mode!=='gather'&&images[mode])c.drawImage(images[mode],x-H*.075,top-H*.075,H*.15,H*.15)
+  }
+  c.restore()
  }
- return {size,draw,urls,setSky(img){bg=img;last=''}}
+ return {size,draw,urls,setSky}
 }
