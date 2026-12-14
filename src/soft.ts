@@ -1,3 +1,4 @@
+import {motionOf,active,rush} from './reflex'
 import {orbit} from './immune'
 import {dropState} from './goop'
 import {shoal} from './swarm'
@@ -116,7 +117,7 @@ export async function software(canvas,cam,bg){
   c.strokeStyle=warm?'#ffc13bcc':'#b5e75bac';c.lineWidth=.026*H;c.stroke()
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
- function draw(s,P,t,recoil,motion,ghost,clean){
+ function draw(s,P,t,recoil,motion,ghost,clean,acc=0){
   backdrop(P)
   let tasks=[]
   const put=(dep,fn)=>tasks.push({dep,fn})
@@ -127,6 +128,12 @@ export async function software(canvas,cam,bg){
    if(H<2)return
    let image=images[key],W=H*image.width/image.height
    if(p.x<-W||p.x>width+W||p.y<-10||a.y>height*1.46)return
+   if(n){
+    const work=motionOf(n,t,n.made)
+    const beat=work.value*4.5+t*2.35+n.id*2.4
+    const squeeze=work.drive*(.035*Math.sin(beat)-.048*Math.cos(beat*2))
+    H*=1+squeeze;W*=1-squeeze*.52
+   }
    let X=(p.x+a.x)*.5,Y=p.y+H*(key.startsWith('flower')?.147:.026)
    if(!key.startsWith('swimmer'))aura(X,Y-1,W*.709,'#4c122d',.83,W*.157)
    put(p.d,()=>{
@@ -143,6 +150,7 @@ export async function software(canvas,cam,bg){
       for(let j=0;j<6;j++)dot(X+.19*W*Math.sin(t+j*7),y+H*.03*Math.sin(t+j),W*.016,'#fff9cf')
      }
     }
+    if(n&&active(s))aura(X,Y-H*.62,W*.68,rush(s)?'#ffac25':'#5fffb7',.26+.14*Math.sin(t*6+n.id))
     if(n)syrup(X,Y,W,H,n,t)
     if(n||key==='bud'&&scale>.8){
      if(key==='digester'){
@@ -187,13 +195,13 @@ export async function software(canvas,cam,bg){
    if(q)spr(i<24?'bug':'cell',q.x,q.z,q.r*1.22,q.y-q.r*.61)
   }
   for(let b of s.buds)spr('bud',b.x,b.z,1.381,0,b.ready<=s.time?1+Math.sin(t*2+b.x)*.026:.176)
-  for(let n of s.nodes)spr(n.kind,n.x,n.z,defs[n.kind].height,0,Math.min(1,.13+1.42*(s.time-n.born))*(1+.009*Math.sin(t*2+n.id)),n)
+  for(let n of s.nodes)spr(n.kind,n.x,n.z,defs[n.kind].height,0,Math.min(1,.13+1.42*(s.time+acc-n.born))*(1+.009*Math.sin(t*2+n.id)),n)
   if(ghost?.p)spr(ghost.kind,ghost.p.x,ghost.p.z,defs[ghost.kind].height,0,1,null,true)
   for(let l of s.links){
    let A=get(s,l.from),B=get(s,l.to),d=v(B.x-A.x,0,B.z-A.z).normalize()
    let aa=defs[A.kind],bb=defs[B.kind],a=v(A.x,aa.height*.41,A.z).addScaledVector(d,aa.r*.79),b=v(B.x,bb.height*.42,B.z).addScaledVector(d,-bb.r*.79)
    let color='#'+colours[l.key].toString(16).padStart(6,'0')
-   let age=s.time-l.last,points=[]
+   let age=s.time+acc-l.last,points=[],flow=motionOf(l,t,l.count)
    for(let j=0;j<=28;j++){
     let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*Math.min(1.04,b.distanceTo(a)*.32)
     points.push(pos(pt.x,pt.y,pt.z))
@@ -208,8 +216,8 @@ export async function software(canvas,cam,bg){
      for(let p of visible)c.lineTo(p.x,p.y+dy*p.k)
      c.strokeStyle=cl;c.lineWidth=Math.max(.9,k*rad);c.stroke()
     }
-    if(age<.6)for(let j=0;j<8;j++){
-     let u=(l.count*.45+age*l.rate*.45+j/8)%1,v=u*(visible.length-1),p=visible[Math.floor(v)],q=visible[Math.floor(v)+1]
+    if(age<.6||flow.drive>.013)for(let j=0;j<8;j++){
+     let u=(flow.value*.45+j/8)%1,v=u*(visible.length-1),p=visible[Math.floor(v)],q=visible[Math.floor(v)+1]
      if(!q)continue
      let x=p.x+(q.x-p.x)*(v%1),y=p.y+(q.y-p.y)*(v%1)
      aura(x,y,k*.29,color,.6);dot(x,y,k*(j%2?.048:.083),'#ffefaa');dot(x-k*.021,y-k*.028,k*.031,'#fffde3')

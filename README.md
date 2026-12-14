@@ -34,3 +34,9 @@ Press N for ten optional requests. Accept one at a time. Only new production aft
 - Tab opens production, Alt labels flows, M opens the atlas, J opens the voice log, U spends adaptation points. T cycles 1×, 2× and 4×. V tours and H hides the interface.
 - Inspect a regulator to set a sensor, threshold and valve. Rules run once per second. The five-unit hysteresis and three-second delay prevent chatter. Manual override takes precedence.
 - Dinner starts from the atlas after chapter five. Failure allows either a checkpoint retry or continued repairs. Success keeps the factory playable.
+
+## Reflexes and routing
+
+Three green buds in one district charge a reflex. Press G in first person or the microscope. Rush adds 10 pressure immediately and gives processors, sinks and membrane lines up to 50% more capacity for 15 simulated seconds. It cannot create food, override a valve or feed a starving colony. Mend immediately removes up to 20 pressure and restores up to 25 integrity per machine. For 15 seconds it supports the lining and slows bloom growth. You can bank another charge during either effect. Each activation during dinner counts as one intervention.
+
+In the microscope, select a machine and choose Link. Highlighted partners have a compatible free port. The shortlist shows up to six nearby options. Pick a partner to review all matching materials, then confirm the direction and price. In first person, hold the pointer over a compatible machine after selecting the first end with the link tool to preview flow direction.

@@ -34,3 +34,7 @@ node_modules/.bin/esbuild scripts/scene-check.ts --bundle --platform=node --outf
 node /tmp/gut-scene-check.cjs
 python3 scripts/shader-check.py
 ```
+
+## Playtest 9
+
+25 passing tests. The four new checks cover charge, persistence and stacking, production across 60 boosted ticks, repairs and pathogen suppression, and frame interpolation. Browser checks covered both reflexes, carrying a second charge, restoring a slot, and clearing a fibre blockage with the new routing menu. The scene test passed across all four regions. Dedicated GPU performance remains unmeasured.

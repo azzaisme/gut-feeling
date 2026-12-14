@@ -1,3 +1,4 @@
+import {trigger,meter,active} from './reflex'
 import {requests,accept} from './requests'
 import {diagnose,urgent,effects} from './director'
 import {microscope} from './scope'
@@ -33,7 +34,7 @@ const num=x=>Number(x||0).toFixed(1)
 const fmt=x=>Math.round(x*100)/100
 const preferences=(()=>{try{return JSON.parse(localStorage.getItem('gut-options'))||{}}catch{return {}}})()
 function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
-const actions={KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Mouse capture',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
+const actions={KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Mouse capture',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
 function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','caption'])$(id).style.zoom=preferences.scale||1}
 const titles={gather:'Bio-scanner',link:'Link'}
@@ -176,7 +177,7 @@ function makeBuds(){
   let fx=group(g)
   for(let j=0;j<7;j++)orb(fx,0xdcff71,.48*Math.sin(j*2.4),.66+.137*j,Math.cos(j*2.4)*.48,.032,.036,.031,1,7)
   bake(fx);buds.push((t,s)=>{
-   let q=s.buds[i],scale=Math.min(1,.152+Math.max(0,(s.time-q.ready+1))*.9)
+   let q=s.buds[i],u=Math.max(0,Math.min(1,s.time+acc-q.ready+1)),scale=.152+.848*(1+2.5*(u-1)**3+1.5*(u-1)**2)
    art.scale.set(scale,scale*(1+.044*Math.sin(t*2.2+i)),scale)
    light.visible=fx.visible=q.ready<=s.time
    fx.position.y=Math.sin(i+t*1.72)*.169;fx.rotation.y=t*.7+i;light.material.opacity=.456+.12*Math.cos(t*2+i)
@@ -259,6 +260,10 @@ function hud(){
  setText('rate',speed+'×')
  $('request').hidden=book.trial!==null
  setText('request',jobText(book))
+ setText('reflex',meter(state)+'   [G]')
+ $('reflex').classList.toggle('charged',state.chargeBuds===3&&!active(state))
+ $('reflex').classList.toggle('firing',active(state))
+ if(state.chargeBuds===3&&!active(state))say('charged')
  $('request').classList.toggle('busy',!!book.job)
  $('timeline').hidden=book.trial===null
  if(book.trial!==null){
@@ -322,7 +327,7 @@ function hud(){
    let q=src&&linkInfo(state,src,n,'',strong)
    if(q?.error)continue
    if(!src&&which==='link'&&![...inputs(n),...outputs(n)].includes(sub))continue
-   marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':''))
+   marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid:''))
   }
  }
  for(;i<markers.length;i++)markers[i].hidden=true
@@ -348,8 +353,8 @@ function frame(now){
   }
   t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:player;camera(pose);if(!opening&&!ending)acc+=elapsed*speed
   while(acc>=.25&&!ending){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
-  for(let a of nodes.values())a.anim(t,state)
-  for(let a of lines.values())a.anim(t,state)
+  for(let a of nodes.values())a.anim(t,state,acc)
+  for(let a of lines.values())a.anim(t,state,acc)
   for(let b of buds)b(t,state)
   if(land)land(t,pose,state)
   if(!opening&&!ending){
@@ -361,11 +366,11 @@ function frame(now){
    for(let k of ['protein','fibre','drain'])if(state.nodes.some(n=>n.kind===k&&n.made>0))say(k)
    if(t-lastActivity>72)say('idle')
   }
-  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening)
+  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening,acc)
   else {
   guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root);if(!clean&&!opening)tool(render,cam.aspect,t,motion,recoil)
   }
-  atmosphere(cam,t,state,pose)
+  atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc)
   recoil=Math.max(0,recoil-dt*3.65)
   if(t-lastSave>2){save();lastSave=t}
   if(wonPending){wonPending=false;action('win')}
@@ -636,6 +641,7 @@ function bind(){
   lastActivity=t
   if(panel.open){
    if(['SELECT','INPUT'].includes(e.target.tagName))return
+   if(code==='KeyG'&&!e.repeat&&lens.inside()){action('reflex');return}
    if(code==='KeyQ'&&!e.repeat&&lens.inside()){panel.close();return}
    let page={Tab:'flow',KeyB:'build',KeyM:'atlas',KeyJ:'journal'}[code]
    if(page&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&(code!=='Tab'||panel.dataset.menu==='flow')){e.preventDefault();if(panel.dataset.menu===page)panel.close();else action(page)}
@@ -652,6 +658,7 @@ function bind(){
   if(clean&&!['KeyH','KeyP','Escape','KeyM','Space','KeyL'].includes(code))return
   if(/^Digit[1-8]$/.test(code)){let k=stages[Number(code.slice(-1))-1];defs[k]?pick(k):choose(k)}
   switch(code){
+   case 'KeyG':action('reflex');break
    case 'KeyN':action('requests');break
    case 'KeyQ':action('scope');break
    case 'KeyR':if(defs[mode])yaw=(yaw+Math.PI/4)%(2*Math.PI);else action('atlas');break
@@ -702,6 +709,23 @@ function action(key,id){
  if(book.trial!==null&&['toggle','disconnect','reclaim','fix','attack','setrule','limit','manual'].includes(key))book.interventions++
  if(manage(key,id,n)||extra(key,id,n))return
  switch(key){
+ case 'reflex':{
+  const z=state,ready=z.chargeBuds===3&&!active(z)
+  const option=(cmd,label,desc,disabled=false)=>'<section><h3>'+label+'</h3><p>'+desc+'</p>'+(ready&&!disabled?btn(cmd,'Activate '+label,0,true):'')+'</section>'
+  dialog('Gut reflex','<header>'+regions[z.index]+' · '+meter(z)+'</header><p>Harvest three green buds here to charge one reflex. You keep the biomass. Each reflex lasts 15 seconds. You can charge the next one while it runs.</p><div class="reflexes">'+
+   option('rush','Rush','Process and transport up to 50% faster. Costs 10 pressure immediately. Supply, colony appetite and valve settings stay fixed.'+(z.pressure>90?' Pressure too high. Vent first.':''),z.pressure>90)+
+   option('mend','Mend','Release 20 pressure and restore 25 integrity to every machine. Regrow lining and slow pathogen growth.')+'</div><p>Pressure '+num(z.pressure)+' · Lining '+num(z.lining)+' · '+z.nodes.filter(n=>n.integrity<100).length+' damaged</p>'+btn('scope','Open microscope')+btn('close','Return'),'reflex')
+  return
+ }
+ case 'rush':case 'mend':{
+  if(!trigger(book,key)){action('reflex');return}
+  panel.close();save();recoil=1
+  const fast=key==='rush'
+  for(const n of state.nodes)burst(n,t,fast?'#ffba54':'#68ffdb',8)
+  note(fast?95:220,.52,.32,0,fast?3:1.5);flourish(fast?310:220)
+  message((fast?'Rush':'Mend')+' · 15s · Pressure '+num(state.pressure),3)
+  say(fast?'rushOn':'mendOn',true);return
+ }
  case 'scope':lens.show();say('scope');return
  case 'requests':board();return
  case 'take':if(accept(book,id)){panel.close();say('order');flourish(424);save()}else board();return

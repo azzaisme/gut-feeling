@@ -1,3 +1,4 @@
+import {motionOf,active,rush} from './reflex'
 import {T,group,v,orb,solid,curve,ring,bake,lathe,leaf,glow,face,TAU,glass,range,pick,rand,mesh,shade,texture,rgb,ghostMat,clock} from './art'
 import {defs,status,colours} from './sim'
 const petal=0xffaa8e,rose=0xd76484,porcelain=0xffdab0,gold=0xf7ad49,pink=0xf08e9c,berry=0x922b65
@@ -275,14 +276,26 @@ export function organism(scene,n,template){
    bake(part);sprites.push(part)
   }
  }
+ // A sprung intake valve rides the actual rate of work.
+ const valve=group(g)
+ if(['digester','vent','fermenter','collector'].includes(kind)){
+  const radius={digester:.45,vent:.32,fermenter:.38,collector:.58}[kind]
+  for(let j=0;j<8;j++){
+   let arm=group(valve);arm.rotation.y=j*TAU/8
+   let lip=orb(arm,j%2?rose:petal,0,0,radius,.155,.13,.21,.12,12)
+   lip.rotation.x=.4
+   orb(arm,c,0,.087,radius+.075,.066,.047,.077,.8,9)
+  }
+  bake(valve)
+ }
  let flowers=group(g)
  for(let j=0;j<6;j++){let a=group(flowers);a.rotation.y=j*TAU/6
    leaf(a,0x89f498,0,.146,d.r*.85,.73,.176,1.12,.2)
    leaf(a,0xc4fd71,0,.292,d.r*.91,.5,.183,.68,-.39)
  }
  bake(flowers)
- return {g,art,anim(t,s){
-  let age=s.time-n.born,fired=s.time-n.last,working=status(n)==='Working',k=Math.min(1,Math.max(.01,age/Math.max(.1,n.ready-n.born)))
+ return {g,art,anim(t,s,acc=0){
+  let age=s.time+acc-n.born,fired=s.time+acc-n.last,working=status(n)==='Working',k=Math.min(1,Math.max(.01,age/Math.max(.1,n.ready-n.born)))
   g.scale.setScalar(k===1?1:1-Math.pow(1-k,3)+.109*Math.sin(k*3.14159))
   art.scale.y=1+(working?.011:.003)*Math.sin(t*2.44+n.id)+.038*Math.exp(-fired*4)*Math.sin(fired*14)
   lamp.material.opacity=(working?.33:.14)+.13*Math.sin(t*2+n.id)+.29*Math.exp(-fired*6)
@@ -299,7 +312,22 @@ export function organism(scene,n,template){
   }
   if(d.yield||d.defence)art.scale.y*=.82+.0021*n.pop
   art.scale.x=art.scale.z=d.yield||d.defence?.82+.0021*n.pop:1
+  const work=motionOf(n,t,n.made),drive=n.paused?0:Math.max(work.drive,working&&n.rate>0?.32:0)
+  const beat=work.value*4.5+t*2.35+n.id*2.4
+  const wave=Math.sin(beat),compression=drive*(.035*wave-.048*Math.cos(beat*2))
+  const ageVisual=Math.max(0,age)
+  const emerge=ageVisual<2?Math.sin(ageVisual*9)*Math.exp(-ageVisual*2.4):0
+  art.scale.y*=1+compression+.19*emerge
+  art.scale.x*=1-compression*.52-.095*emerge;art.scale.z=art.scale.x
+  art.rotation.z=.032*drive*Math.sin(beat-.5)+emerge*.092
   if(n.paused||n.integrity<20)art.scale.y*=.67
+  valve.position.y=h*art.scale.y-.15+.08*drive*wave
+  valve.scale.setScalar(.9+.24*drive*Math.cos(beat-.7))
+  valve.rotation.y=.22*Math.sin(beat)+work.value*.25
+  if(active(s)){
+   top.material.color.setHex(rush(s)?0xff982e:0x67ffbc)
+   top.material.opacity=.48+.26*Math.cos(t*6-Math.hypot(n.x,n.z)*.8)
+  }else top.material.color.setHex(c)
   flowers.visible=s.up&&!d.fixed&&!d.pass;flowers.scale.setScalar(Math.min(1,.05+(s.time-s.speedTime)*.9))
   for(let i=0;i<sprites.length;i++){
    let m=sprites[i],f=(t*(.26+i%4*.045)+i*.427)%1,r=.54+.32*Math.sin(i*17)
@@ -333,11 +361,27 @@ export function tube(scene,a,b,l){
  const pulse=group(g)
  for(let j=0;j<7;j++)orb(pulse,j%3?col:0xffefad,0,0,0,j%3?.068:.112,undefined,undefined,.89,10)
  const flash=glow(pulse,0,0,0,col,.97,.63)
- return {g,anim(t,s){
-   let elapsed=s.time-l.last,live=elapsed<.6
-   pulse.visible=live;let f=(l.count*.45+elapsed*l.rate*.45)%1
+ const sleeve=group(pulse)
+ orb(sleeve,glass(col,.35),0,0,0,.218,.218,.36)
+ ring(sleeve,porcelain,0,0,-.09,.185,.018,.43).rotation.x=0
+ ring(sleeve,col,0,0,.075,.19,.021,.84).rotation.x=0
+ bake(sleeve)
+ const forward=v(0,0,1),tangent=v()
+ return {g,anim(t,s,acc=0){
+   const m=motionOf(l,t,l.count)
+   let live=m.drive>.013||s.time+acc-l.last<.6
+   pulse.visible=live;let f=(m.value*.45)%1
    if(!live)return
    for(let j=0;j<7;j++){let x=(f+j*.157)%1,o=pulse.children[j];o.position.copy(path.getPointAt(x));o.scale.setScalar((j%3?.068:.11)*Math.min(1,Math.sin(x*Math.PI)*4))}
    flash.position.copy(pulse.children[0].position)
+   flash.material.opacity=.2+.67*m.drive
+   for(let j=0;j<7;j++){
+    const o=pulse.children[j]
+    o.quaternion.setFromUnitVectors(forward,path.getTangentAt((f+j*.157)%1,tangent))
+    o.scale.z*=1+.85*m.drive
+   }
+   sleeve.position.copy(pulse.children[0].position)
+   sleeve.quaternion.copy(pulse.children[0].quaternion)
+   sleeve.scale.setScalar(Math.min(1,Math.sin(f*Math.PI)*6)*(.86+.19*m.drive))
  }}
 }

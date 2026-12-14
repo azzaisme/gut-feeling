@@ -1,3 +1,4 @@
+import {meter,active} from './reflex'
 import {requests} from './requests.ts'
 import {get,defs,inputs,outputs,cap,valid,plant,linkInfo,connect,resources,colours,pads,harvest,undo,status} from './sim.ts'
 import {diagnose,urgent,effects,throughput} from './director.ts'
@@ -21,7 +22,7 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
   let c=campaign(),z=c.zones[c.at]
   focus=from=to=0;build=resource=kind=filter=notice=layout=last='';held=false
   dialog('Live microscope','<section class="micro"><aside id="bioleft"><header>'+regions[c.at]+'</header><div id="readings"></div><div id="watch"></div><div id="triage"></div></aside>'+
-  '<main><div class="scopeHead"><b id="scopeStock"></b>'+button('hold','Pause')+button('speed',speed()+'×')+button('undo','Undo')+'</div><div id="dish"><div id="bed"></div><div id="cross"></div></div><div id="scopeMsg"></div></main>'+
+  '<main><div class="scopeHead"><b id="scopeStock"></b>'+button('reflex','Reflex')+button('hold','Pause')+button('speed',speed()+'×')+button('undo','Undo')+'</div><div id="dish"><div id="bed"></div><div id="cross"></div></div><div id="scopeMsg"></div></main>'+
   '<aside id="bioright"><div class="modes">'+button('inspect','Inspect')+button('build','Grow')+button('wire','Link')+'</div><div id="tools"></div><div id="detail"></div></aside></section>'+
   '<div class="microFoot"><span id="microGoal"></span>'+button('requests','Requests')+button('plans','Field plans')+button('flow','Production')+button('atlas','Atlas')+button('close','Back to biome')+'</div>','scope')
   const root=panel.querySelector('.micro')
@@ -57,7 +58,7 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
  function click(k,id){
   const c=campaign(),z=c.zones[c.at]
   notice=''
-  if(['flow','atlas','plans','requests','close','targets'].includes(k)){action(k);return}
+  if(['reflex','flow','atlas','plans','requests','close','targets'].includes(k)){action(k);return}
   if(k==='more'){action('inspect',focus);return}
   if(k==='hold')held=!held
   if(k==='speed')speed(true)
@@ -101,6 +102,12 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
    const a=get(z,from),b=get(z,to)
    content='<header>'+(a?defs[a.kind].name+' → '+(b?defs[b.kind].name:'…'):'Select a source')+'</header>'
    if(c.stage>=5)content+=button('reinforce',reinforce?'Reinforced · 3/s':'Standard membrane')
+   if(a&&!b){
+    const options=z.nodes.map(n=>({n,q:linkInfo(z,a,n,'',reinforce&&c.stage>=5)}))
+     .filter(({q})=>q.key).sort((a,b)=>a.q.length-b.q.length)
+    content+='<p>'+(options.length?'Choose a highlighted partner. You’ll review the resource and cost before connecting.':'No free matching ports in range. Try a relay or distributor.')+'</p>'
+    content+=options.slice(0,6).map(({n,q})=>button('select',(q.from===a.id?'→ ':'← ')+defs[n.kind].name+' · '+q.key+' · '+q.paid,n.id,'partner')).join('')
+   }
    if(a&&b){
     const routes=resources.map(k=>linkInfo(z,a,b,k,reinforce&&c.stage>=5)).filter(q=>q.from)
     content+=routes.map(q=>button('join',(q.from===a.id?'Send ':'Receive ')+q.key+' · '+q.paid+' biomass',resources.indexOf(q.key),'join')).join('')||'<p>'+(linkInfo(z,a,b).error||'Already connected. Inspect to unlink.')+'</p>'
@@ -130,8 +137,10 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
     return '<g style="opacity:'+(faded?.075:1)+'"><path d="'+curve(a,b)+'" stroke="#1a0e21" stroke-width="1.22"/><path d="'+curve(a,b)+'" stroke="'+co+'" stroke-width=".74" opacity=".52"/><path id="edge'+l.id+'" class="run" d="'+curve(a,b)+'" stroke="'+co+'" stroke-width=".65"/></g>'
    }).join('')
    let circles=z.nodes.map(a=>{
+    const match=kind==='wire'&&from&&from!==a.id&&linkInfo(z,get(z,from),a,'',reinforce&&c.stage>=5)
+    const suggestion=match?.key?' compatible':''
     let r=defs[a.kind].r,lit=focus===a.id||to===a.id,problem=issues.includes(a)
-    return '<button data-s="select" data-i="'+a.id+'" class="lens '+(lit?'hot':problem?'fault':path?.chain.includes(a.id)?'trail':'')+'" style="'+pos(a)+';width:'+Math.max(5.1,r*7.5)+'%" title="'+defs[a.kind].name+'" aria-label="'+defs[a.kind].name+'"><img alt="" src="'+icons[a.kind]+'"></button>'
+    return '<button data-s="select" data-i="'+a.id+'" class="lens '+suggestion+' '+(lit?'hot':problem?'fault':path?.chain.includes(a.id)?'trail':'')+'" style="'+pos(a)+';width:'+Math.max(5.1,r*7.5)+'%" title="'+defs[a.kind].name+(suggestion?' · '+match.key+' · '+match.paid+' biomass':'')+'" aria-label="'+defs[a.kind].name+'"><img alt="" src="'+icons[a.kind]+'"></button>'
    }).join('')
    let buds=z.buds.map((b,j)=>b.ready<=z.time?'<button title="Harvest 6 biomass" class="bud" data-s="harvest" data-i="'+j+'" style="'+pos(b)+'"><img alt="Harvest" src="'+icons.bud+'"></button>':'').join('')
    let targets=z.patches.map(p=>'<button data-s="targets" class="nest" title="Immune orders" style="'+pos(p)+'">✹</button>').join('')
@@ -145,6 +154,9 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
    e.style.opacity=l.rate>0?'1':'0';e.style.animationPlayState=held?'paused':'running'
    e.style.animationDuration=(1.4/(.47+l.rate))+'s'
   }
+  const reflex=panel.querySelector('[data-s=reflex]')
+  reflex.textContent=meter(z)
+  reflex.classList.toggle('on',z.chargeBuds===3||active(z))
   $('scopeStock').textContent=Math.floor(z.bio)+' biomass'
   $('microGoal').textContent='0'+c.stage+'   /   '+task(c)[0]
   $('scopeMsg').textContent=notice&&Date.now()<expires?notice:build?'Click to grow '+defs[build].name+' · right click to cancel':kind==='wire'?from?'Choose the second organism and a resource.':'Choose the first organism.':held?'Factory paused':'Live · '+z.nodes.length+' organisms · '+z.links.length+' membranes'

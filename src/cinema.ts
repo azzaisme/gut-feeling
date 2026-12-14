@@ -1,5 +1,6 @@
 import {v,TAU} from './art'
-import {defs,health} from './sim'
+import {active,rush} from './reflex'
+import {defs,health,linkInfo,get,colours} from './sim'
 export function tourPose(t){
  const a=.39*Math.sin(t*.135)+t*.046,r=8.9-1.63*Math.cos(t*.172),y=2.08+1.57*(1-Math.cos(t*.18))
  const x=Math.sin(a)*r,z=Math.cos(a)*r,fx=-.77+1.5*Math.sin(t*.208),fz=.46+.68*Math.sin(t*.12)
@@ -16,7 +17,7 @@ export function burst(n,t,col,count=32){
   particles.push({n,t,col,y,dx:r*Math.sin(a),dz:r*Math.cos(a),dy:Math.random()*2+.51})
  }
 }
-export function atmosphere(cam,t,s,pose){
+export function atmosphere(cam,t,s,pose,src,target,strong,acc=0){
  let w=innerWidth,h=innerHeight
  if(w!==layer.width||h!==layer.height){layer.width=w;layer.height=h}
  c.clearRect(0,0,w,h)
@@ -30,6 +31,44 @@ export function atmosphere(cam,t,s,pose){
   const g=c.createRadialGradient(x,y,0,x,y,r)
   g.addColorStop(0,col);g.addColorStop(.34,col+'61');g.addColorStop(1,col+'00')
   c.globalAlpha=alpha;c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);c.globalAlpha=1
+ }
+ // Project the actual source and destination so reverse picks draw in the right direction.
+ function stitch(a,b,u,col,preview){
+  const A=pos(a.x,defs[a.kind].height*.46,a.z),B=pos(b.x,defs[b.kind].height*.46,b.z)
+  if(A.d<.2||B.d<.2)return
+  const midX=(A.x+B.x)*.5,midY=(A.y+B.y)*.5-Math.min(150,Math.hypot(A.x-B.x,A.y-B.y)*.32)
+  function point(f){
+   const m=1-f
+   return [m*m*A.x+2*m*f*midX+f*f*B.x,m*m*A.y+2*m*f*midY+f*f*B.y]
+  }
+  c.save();c.lineCap='round';c.lineWidth=preview?3:6;c.strokeStyle=col;c.shadowColor=col;c.shadowBlur=12
+  if(preview){c.setLineDash([9,8]);c.lineDashOffset=-t*45}
+  c.beginPath();c.moveTo(A.x,A.y)
+  for(let i=1;i<=32;i++)c.lineTo(...point(i*u/32))
+  c.stroke();c.setLineDash([])
+  const at=preview?.15+.7*((t*.76)%1):u
+  const [x,y]=point(at),[x0,y0]=point(at-.02)
+  c.translate(x,y);c.rotate(Math.atan2(y-y0,x-x0))
+  c.fillStyle='#fff8d4';c.beginPath();c.moveTo(10,0);c.lineTo(-7,-7);c.lineTo(-4,0);c.lineTo(-7,7);c.fill();c.restore()
+ }
+ if(src&&target&&src!==target){
+  const q=linkInfo(s,src,target,'',strong)
+  if(q.key)stitch(get(s,q.from),get(s,q.to),1,'#'+colours[q.key].toString(16).padStart(6,'0'),true)
+ }
+ for(const l of s.links){
+  const u=(s.time+acc-l.born)/.68
+  if(u>=0&&u<1)stitch(get(s,l.from),get(s,l.to),1-(1-u)**3,'#fff1ae',false)
+ }
+ if(active(s)){
+  const col=rush(s)?'#ffae43':'#59ffcc'
+  const u=((s.time+acc-s.reflex.start)%3)/3
+  c.save();c.globalAlpha=Math.sin(u*Math.PI)*.64;c.lineWidth=3;c.strokeStyle=col;c.shadowColor=col;c.shadowBlur=14
+  let pathOpen=false; c.beginPath()
+  for(let i=0;i<=100;i++){
+   const a=TAU*i/100,p=pos(Math.cos(a)*u*13,.21,Math.sin(a)*u*13)
+   if(p.d>.65){if(i&&pathOpen)c.lineTo(p.x,p.y);else c.moveTo(p.x,p.y);pathOpen=true}else pathOpen=false
+  }
+  c.stroke();c.restore()
  }
  let sun=pos(4.8,14,-28)
  if(sun.d>5&&sun.x>-w*.4&&sun.x<w*1.4){
@@ -69,6 +108,11 @@ export function atmosphere(cam,t,s,pose){
   if(u>=1){particles.splice(i,1);continue}
   let p=pos(q.n.x+q.dx*u*2,q.y+q.dy*u-u*u*.45,q.n.z+q.dz*u*2)
   if(p.d<.25)continue
+  if(q.col==='#beff4f'){
+   let f=Math.min(1,Math.max(0,(u-.14)/.66))**2
+   p.x+=(w*.88-p.x)*f;p.y+=(h*.88-p.y)*f-h*.18*Math.sin(f*Math.PI)
+   if(f===1)continue
+  }
   let r=Math.min(8,p.k*.038)*(1-u)
   light(p.x,p.y,r*5,q.col,.93)
   c.fillStyle='#fff6cf';c.beginPath();c.arc(p.x,p.y,r,0,TAU);c.fill()

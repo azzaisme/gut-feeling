@@ -76,7 +76,7 @@ export function plant(s,k,p,player,key){
 }
 export function harvest(s,i){
  let b=s.buds[i];if(!b||b.ready>s.time)return false
- b.ready=s.time+45;s.bio+=6;s.harvests++;return true
+ s.chargeBuds=Math.min(3,(s.chargeBuds||0)+1);b.ready=s.time+45;s.bio+=6;s.harvests++;return true
 }
 export function linkInfo(s,a,b,want='',reinforced=false){
  if(!a||!b||a===b)return {error:'Pick two different organisms'}
@@ -101,7 +101,7 @@ export function connect(s,a,b,k='',reinforced=false,gift=false){
  if(gift)q.paid=0
  if(s.bio<q.paid)return {error:'Need '+q.paid+' biomass for membrane'}
  s.bio-=q.paid
- let l={...q,id:s.next++,last:-100,count:0,rate:0}
+ let l={...q,id:s.next++,born:gift?-10:s.time,last:-100,count:0,rate:0}
  s.links.push(l);if(!gift)s.undo={type:'link',id:l.id,time:s.time};return l
 }
 export function unlink(s,id){

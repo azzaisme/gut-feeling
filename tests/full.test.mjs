@@ -183,3 +183,55 @@ test('all ten payouts respect location, health, the dinner clock and unchanged l
  assert.equal(c.points,10);assert.equal(c.zones[0].bio,45+180)
  assert.deepEqual(messages,Array(10).fill('paid'))
 })
+
+import {active,trigger,motionOf,meter} from '../src/reflex.ts'
+test('three distinct buds bank one reflex, no stacking, saves retain it, pressure limits spending',()=>{
+ let c=campaign(),z=c.zones[0]
+ assert.equal(trigger(c,'rush'),false)
+ assert.ok(harvest(z,0));assert.equal(harvest(z,0),false)
+ for(let j of [1,2,3])harvest(z,j)
+ assert.equal(z.bio,69);assert.equal(z.chargeBuds,3)
+ z.pressure=91;assert.equal(trigger(c,'rush'),false)
+ z.pressure=75;assert.ok(trigger(c,'rush'));assert.equal(z.pressure,85)
+ for(let j of [4,5,6])harvest(z,j)
+ for(let i=0;i<30;i++)step(c)
+ c=parseSave(packet(c)).book;z=c.zones[0]
+ assert.equal(meter(z),'Rush · 8s')
+ assert.equal(trigger(c,'mend'),false)
+ for(let i=0;i<30;i++)step(c)
+ assert.equal(active(z),false)
+ z.pressure=7;z.nodes[1].integrity=12
+ assert.ok(trigger(c,'mend'));assert.equal(z.pressure,0);assert.equal(z.nodes[1].integrity,37)
+ z.chargeBuds=4;assert.throws(()=>parseSave(packet(c)))
+})
+test('Rush accelerates a supplied digester for exactly sixty ticks and preserves material bounds',()=>{
+ let c=campaign(),s=c.zones[0]=layout(c.zones[0],0).s
+ let d=s.nodes.find(n=>n.kind==='digester')
+ for(let i=0;i<16;i++)step(c)
+ for(let i=0;i<3;i++)harvest(s,i)
+ s.nodes[0].inv.food=20;s.nodes[0].food=[9,4,2,5]
+ assert.ok(trigger(c,'rush'))
+ for(let j=0;j<60;j++){
+  step(c);assert.ok(Math.abs(d.rate-1.8)<1e-6,'rate '+d.rate+' tick '+j);bounds(c)
+ }
+ step(c);assert.equal(d.rate,1.2)
+})
+test('Mend improves lining, suppresses patches, and counts once during dinner',()=>{
+ const c=campaign(),z=c.zones[0],other=structuredClone(c)
+ z.chargeBuds=3;c.trial=other.trial=0
+ assert.ok(trigger(c,'mend'));assert.equal(c.interventions,1)
+ c.trial=other.trial=null
+ for(let i=0;i<60;i++){step(c);step(other)}
+ assert.ok(z.lining>other.zones[0].lining+9)
+ assert.ok(z.bloom<other.zones[0].bloom)
+})
+test('flow moves smoothly between commits without overshoot or changing the simulation',()=>{
+ const l={count:0};motionOf(l,0,0)
+ let prior=0
+ for(let i=1;i<60;i++){
+  const m=motionOf(l,i/60,1)
+  assert.ok(m.value>prior&&m.value<1);prior=m.value
+ }
+ assert.ok(prior>.999);assert.deepEqual(l,{count:0})
+ assert.equal(motionOf(l,3,10).value,10)
+})

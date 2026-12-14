@@ -82,6 +82,8 @@ export function parseSave(raw){
    check(z.index===i&&z.stage===c.stage&&z.nodes[0].kind==='collector'&&z.patches.length<=8&&z.buds.length===10)
    for(let k of ['bio','time','recovery','hydration','nutrients','lining','bloom','pressure','next'])check(Number.isFinite(z[k]))
    check(z.bio>=0&&Array.isArray(z.samples)&&Array.isArray(z.mods)&&Array.isArray(z.patches))
+   if(z.chargeBuds!=null)check(Number.isInteger(z.chargeBuds)&&z.chargeBuds>=0&&z.chargeBuds<=3)
+   if(z.reflex!=null)check(['rush','mend'].includes(z.reflex.kind)&&Number.isFinite(z.reflex.start)&&z.reflex.start<=z.time&&z.reflex.until===z.reflex.start+15)
    if(z.trace!=null)check(Array.isArray(z.trace)&&z.trace.length<=90&&z.trace.every(row=>Array.isArray(row)&&row.length===9&&row.every(Number.isFinite)))
    for(let l of z.links){
     if(l.history!=null)check(Array.isArray(l.history)&&l.history.length<=10&&l.history.every(Number.isFinite))

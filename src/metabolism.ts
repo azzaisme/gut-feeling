@@ -1,3 +1,4 @@
+import {rush} from './reflex.ts'
 import {defs,cap,parts,inputs,outputs,dt,eps,get,live,dist} from './sim.ts'
 export const clamp=(v,max=100)=>Math.max(0,Math.min(max,v))
 export const viable=n=>defs[n.kind].yield&&n.vitality>=55&&n.pop>=40&&n.feed>=.75&&!n.dormant
@@ -36,6 +37,7 @@ export function automate(s,w){
  }
 }
 export function transfer(s,w){
+ const multiplier=rush(s,dt)?1.5:1
  const nodes=new Map(s.nodes.map(n=>[n.id,n])),groups=new Map(),room=new Map(),moves=[]
  for(let l of s.links){
   l.rate=0
@@ -49,15 +51,15 @@ export function transfer(s,w){
   if(w.id==='pulse'&&a.x*b.x<=0)rate*=.5
   if(b.kind==='merger'){
    if((s.links.find(q=>q.to===b.id)===l)===!!b.turn)group.late=true
-   room.set(slot,Math.min(room.get(slot),2*dt))
+   room.set(slot,Math.min(room.get(slot),2*dt*multiplier))
   }
-  group.edges.push({l,b,slot,max:rate*dt})
+  group.edges.push({l,b,slot,max:rate*dt*multiplier})
  }
  for(let {a,k,edges} of [...groups.values()].sort((x,y)=>Number(!!x.late)-Number(!!y.late))){
   let reserve=defs[a.kind].storage?a.reserve:0
   if(a.auto&&(a.kind==='vault'||s.mods.includes(11))&&['sleep','dry','stress'].includes(w.id))reserve=0
   let qty=Math.max(0,a.inv[k]-reserve),limit=a.kind==='valve'?a.effective??a.limit:a.kind==='vault'?3:defs[a.kind].pass?2:4
-  const total=Math.min(qty,limit*dt)
+  const total=Math.min(qty,limit*dt*(a.kind==='valve'?1:multiplier))
   let left=total
   function offer(e,q){
    let x=Math.min(e.max,room.get(e.slot),q,left)
@@ -91,6 +93,7 @@ export function metabolism(s,w,emit=()=>{}){
  if(s.time%1===0)automate(s,w)
  for(let n of s.nodes)n.rate=0
  transfer(s,w)
+ const boost=rush(s,dt)?1.5:1
  const sample={f:0,w:0,count:0,a:0,m:0,s:0},crowd=Math.max(.5,1-.1*Math.max(0,s.nodes.filter(viable).length-6))
  let vent=0,leak=0
  for(let n of s.nodes){
@@ -99,7 +102,7 @@ export function metabolism(s,w,emit=()=>{}){
   let harm=(s.pressure>75||s.bloom>70?.1:0)
   n.integrity=clamp(n.integrity-harm*dt*(s.mods.includes(1)?.7:1))
   if(!live(s,n)){n.note=n.paused?'Paused':n.integrity<20?'Damaged':'Building';continue}
-  const eff=(.4+.006*n.integrity)*n.suit
+  const eff=(.4+.006*n.integrity)*n.suit*(col?1:boost)
   let input=d.input,out=d.out,q=0
   if(d.pass||d.controls||k==='collector'){
    n.note=d.controls?'Monitoring':k==='collector'?(n.spillRate>eps?'Food spilling':'Working'):n.rate?'Working':n.inv[n.key]<=eps?'Needs '+n.key:n.kind==='valve'&&n.effective===0?'Paused by valve':n.inv[n.key]<=n.reserve?'Reserved':'Output blocked'
@@ -107,7 +110,7 @@ export function metabolism(s,w,emit=()=>{}){
   }else if(d.sink){
    let left=d.sink*dt*eff
    for(let r of inputs(n)){
-    let x=Math.min(n.inv[r],left,r==='sugar'?.35*dt:Infinity)
+    let x=Math.min(n.inv[r],left,r==='sugar'?.35*dt*boost:Infinity)
     n.inv[r]-=x;left-=x;q+=x
     if(r==='mucus')sample.m+=x
     if(r==='scfa')sample.s+=x

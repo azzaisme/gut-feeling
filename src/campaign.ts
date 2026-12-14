@@ -1,3 +1,4 @@
+import {active,rush} from './reflex.ts'
 import {fulfil} from './requests.ts'
 import {monitor} from './director.ts'
 import {dt,defs,dist,get,newGame,live,sockets,upgrades,connected} from './sim.ts'
@@ -67,9 +68,12 @@ export function attack(c,i,id,beaconId=0){
  z.order={id,eta:4,left:15,rate:beacon?2:1};return true
 }
 function environment(c,z,w){
+ const mend=active(z,dt)&&!rush(z,dt)
+ if(mend)z.lining=clamp(z.lining+.7*dt)
  for(let p of z.patches){
   let guards=z.nodes.filter(n=>n.kind==='defence'&&n.feed>.75&&!n.dormant&&dist(n,p)<=10).length
   let waste=z.nodes.some(n=>n.inv.waste>10.8&&dist(n,p)<5)
+  if(mend)p.coat=Math.max(p.coat,dt)
   if(z.metrics.m>.02)p.coat=30
   let growth=.12*(1-z.lining/110)*w.growth*(1-p.strength/110)+(waste?.04:0)-(z.lining>65?.06:0)-Math.min(.56,.28*guards)-(p.coat>0?.12:0)
   if(z.index<2&&z.nodes.some(n=>n.feed>.55))growth-=.10
