@@ -29,7 +29,7 @@ Press N for ten optional requests. Accept one at a time. Only new production aft
 
 ## Default keys
 
-- WASD moves, Shift sprints, Space jumps. Drag to look, L captures the mouse, E uses the centre target. Escape or P pauses.
+- WASD moves, Shift sprints, Space jumps. Mouse look starts automatically. L toggles the free cursor for HUD buttons. Click or E uses the centre target in mouse look. Escape or P pauses and releases capture. Resume restores your chosen mode. Touch uses drag and tap.
 - B builds, R rotates, F links, X reclaims. Right click cancels. Middle click copies settings. Ctrl+Z undoes the latest eligible construction action within ten simulation seconds.
 - Tab opens production, Alt labels flows, M opens the atlas, J opens the voice log, U spends adaptation points. T cycles 1×, 2× and 4×. V tours and H hides the interface.
 - Inspect a regulator to set a sensor, threshold and valve. Rules run once per second. The five-unit hysteresis and three-second delay prevent chatter. Manual override takes precedence.

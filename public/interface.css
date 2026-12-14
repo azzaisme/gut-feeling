@@ -241,3 +241,9 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 @keyframes partnerGlow{from{outline-offset:0}to{outline-offset:4px}}
 @media(max-width:700px){.quickActions{width:158px}}
 @media(prefers-reduced-motion:reduce){#dish .lens.compatible,#reflex.charged{animation:none}}
+#cursorMode{padding:0 14px;border-radius:22px;font-size:13px;color:#b8ffea}
+.windowLook #view{cursor:none}
+.windowLook #ui *{pointer-events:none!important}
+.fps #aim{width:17px;height:17px;border:1.5px solid #fffaf1cc;transition:width .09s,height .09s,border-color .09s}
+.fps #aim.onTarget{width:24px;height:24px;border-color:#caff87}
+.fps #aim.onTarget i{background:#caff87}
