@@ -1,5 +1,7 @@
+import {dispatches} from './dispatches.ts'
 import recorded from './recorded.json' with {type:'json'}
-import lines from './lines.json' with {type:'json'}
+import studio from './lines.json' with {type:'json'}
+const lines={...studio,...dispatches}
 export function narrator(book,enabled){
  const audio=new Audio(),speech=window.speechSynthesis
  const caption=document.getElementById('caption')
@@ -41,6 +43,9 @@ export function narrator(book,enabled){
   }
   const reading=Math.max(5000,lines[k].length*68)
   timeout(reading)
+  if(Object.hasOwn(dispatches,k)&&recorded[k]!==lines[k]){
+   textOnly=true;refresh();return
+  }
   if(!enabled()||c.silent)return
   // A media error and rejected play promise can describe the same failure.
   let recovered=false
@@ -90,5 +95,5 @@ export function narrator(book,enabled){
   if(queue.length<2||k.startsWith('stage')){queue.push(k);next()}
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
- return {say,stop,refresh,lines}
+ return {say,stop,refresh,lines,speaking:()=>active&&!textOnly&&enabled()&&!book().silent}
 }

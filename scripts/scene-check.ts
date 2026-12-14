@@ -1,7 +1,8 @@
+import {greeting} from '../src/resident'
 import {specimens} from '../src/specimens'
 // Exercise the actual Three.js hierarchy without requiring a display or GPU.
 import assert from 'node:assert/strict'
-import {T,dispose} from '../src/art'
+import {T,dispose,mesh,bake,tissue} from '../src/art'
 import {world,walkFactory} from '../src/world'
 import {machine,organism,tube} from '../src/life'
 import {campaign} from '../src/campaign'
@@ -37,6 +38,17 @@ function checkBody(model,kind){
  const {bottom,outer}=envelope(model)
  assert.ok(bottom<=.01&&bottom>=-.15,kind+' footing '+bottom)
  assert.ok(outer<defs[kind].r+.20,kind+' intrudes on camera '+outer)
+}
+// A negative transform baked into positions reverses vertex winding.
+for(const indexed of [true,false]){
+ const root=new T.Group(),box=new T.BoxGeometry()
+ mesh(root,indexed?box:box.toNonIndexed(),tissue).scale.x=-1
+ const geo=bake(root).children[0].geometry
+ const point=j=>new T.Vector3().fromBufferAttribute(geo.attributes.position,geo.index.getX(j))
+ for(let j=0;j<geo.index.count;j+=3){
+  const normal=new T.Vector3().fromBufferAttribute(geo.attributes.normal,geo.index.getX(j))
+  assert.ok(point(j+1).sub(point(j)).cross(point(j+2).sub(point(j))).dot(normal)>0)
+ }
 }
 const planted=models.vent.clone()
 planted.position.y=.3
@@ -85,6 +97,15 @@ assert.ok(shared>0&&released>0)
 land(0,pose,probeState)
 const resident=scene.children.find(o=>o.name==='flora-friend'&&o.visible)
 assert.ok(resident)
+const respond=greeting()
+respond(0,.1,0,2,false)
+assert.ok(respond(.75,.1,0,2,false).lift>1)
+assert.equal(respond(2,.1,0,2.75,false).lift,0)
+assert.equal(respond(2.75,.1,0,2,false).lift,0)
+respond(3,.1,0,4,false)
+respond(4,.1,0,2,false)
+assert.ok(respond(4.75,.1,0,2,false).lift>1)
+assert.equal(respond(4.75,.1,0,2,true).lift,0)
 const {x,z}=resident.position
 add(probeState,'fork',x,z)
 land(.1,pose,probeState)
@@ -92,6 +113,27 @@ assert.equal(resident.visible,false)
 probeState.nodes.pop()
 land(.2,pose,probeState)
 assert.equal(resident.visible,true)
+const visitor={...pose,x,z:z+1.5}
+const rig=resident.children[0].children[0].geometry
+const vertices=rig.attributes.position
+land(.24,pose,probeState,true)
+const neutral=vertices.array.slice()
+for(let j=0;j<120;j++)land(.3+j/120,visitor,probeState)
+assert.ok(vertices.array.some((v,j)=>Math.abs(v-neutral[j])>.04))
+assert.ok(vertices.updateRanges.length>0&&vertices.updateRanges.length<=8)
+land(1.4,visitor,probeState,true)
+assert.ok(vertices.array.every((v,j)=>Math.abs(v-neutral[j])<.00001))
+const pearls=scene.getObjectByName('relay-pearls')
+assert.equal(pearls.visible,false)
+const regions=Array.from({length:12},()=>({voyage:{relay:false}}))
+for(const [i,count] of [[4,1],[6,2],[5,14],[7,26],[8,27],[9,39],[10,40],[11,52]]){
+ regions[i].voyage.relay=true
+ land(1.6,pose,probeState,false,undefined,regions)
+ assert.equal(pearls.count,count)
+}
+land(1.7,pose,probeState)
+assert.equal(pearls.visible,false)
+console.log('Greeting, reduced motion and bounded buffer updates passed')
 console.log('Model contact, camera clearance, resident occupancy, disposal and movement probes passed')
 for(const i of [0,1,2,3,4,5,6,7,8,9,10,11,0]){
  const z=campaign(newGame(i,6)).zones[0],local=new T.Group()
@@ -111,11 +153,23 @@ for(const i of [0,1,2,3,4,5,6,7,8,9,10,11,0]){
  for(const t of [1,9,17]){
   z.time=t;z.recovery=t*5
   for(const a of anim)a.anim(t,z)
-  fieldwork(t,z,{found:t===17?[0,1,2]:[]});land(t,pose,z);guard(z,t,pose);gel.animate(t,pose)
+  fieldwork(t,z,{found:t===17?[0,1,2]:[]});land(t,pose,z,t===17);guard(z,t,pose);gel.animate(t,pose)
   scene.updateMatrixWorld(true)
   const banks=scene.children.filter(o=>o.name==='district-skyline'&&o.visible)
   assert.equal(banks.length,1)
   checkBank(banks[0])
+  const landmark=banks[0].getObjectByName('landmark-'+i)
+  assert.equal(!!landmark,i!==0)
+  if(landmark)assert.ok(landmark.scale.y>.6&&landmark.scale.y<1.2)
+  const tunnel=banks[0].getObjectByName('amber-passage')
+  assert.equal(!!tunnel,i===0)
+  if(tunnel){
+   const {position,uv}=tunnel.geometry.attributes
+   for(let j=0;j<position.count;j++){
+    assert.ok(position.getZ(j)<-13)
+    if(uv.getY(j)===1)assert.ok(Math.abs(position.getX(j)-3)<1e-5&&Math.abs(position.getY(j)-3.6)<1e-5)
+   }
+  }
   scene.traverseVisible(m=>{
    assert.ok(m.matrixWorld.elements.every(Number.isFinite),m.type)
    if(m.isInstancedMesh)assert.ok(m.instanceMatrix.array.every(Number.isFinite))

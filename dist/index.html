@@ -4,6 +4,7 @@
 <link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="interface.css"></head>
 <body>
 <canvas id="view" aria-label="Gut Feeling, a first person biome restoration game"></canvas>
+<span id="fps" hidden></span>
 <div id="vignette"></div>
 <div id="ui" hidden>
  <div id="vitals">
@@ -43,6 +44,7 @@
 <div id="start" hidden><div><div class="eyebrow">T I N Y  &nbsp; W O R L D S &nbsp; / &nbsp; 0 1</div><h1>Gut<br><i>Feeling</i></h1><p>A factory inside a human.<br>Try to keep lunch down.</p><button id="play"></button><button id="files">Save files</button><div class="front"><a href="classic.html">Classic saves</a> <button data-act="settings">Settings</button> <button data-act="credits">Credits</button></div><small id="entryControls">WASD to move &nbsp; · &nbsp; Mouse to look &nbsp; · &nbsp; L for cursor</small></div><img id="mascot" alt=""></div>
 <button id="caption" data-act="skipvoice" title="Skip narration" class="glass" hidden aria-live="polite"></button>
 <dialog id="panel" class="glass" aria-labelledby="panel-title"></dialog>
+<button hidden id="landing" aria-label="Skip introduction"><small>01　/　THE CRADLE</small><strong>First responders</strong>Press any key or click to skip</button>
 <div hidden id="endCard"></div>
 <button class="glass" id="restore" aria-label="Show interface" hidden>Show interface</button>
 <div id="load" role="status"><img src="icon.svg" width="82" alt=""><h1>Gut Feeling</h1><span>Growing your tiny world…</span></div>

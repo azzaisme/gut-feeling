@@ -1,10 +1,12 @@
+import {signature,tracer} from './districts'
+import {nurseryLights,signalPearls} from './cradle'
 import {frontiers} from './frontier'
 // Each district has a different living skyline. Build only the districts the player visits.
 import {group,orb,lathe,ring,curve,leaf,bake,glow,glass,TAU,T} from './art'
 export const habitat={value:new T.Vector4()}
 const ivory=0xffedb0,rose=0xf0788b,teal=0x57f8d8
 const tones=[0xffb251,0x7affcf,0x70deff,0xfb8cc7]
-function throat(g,i){
+export function throat(g,i){
  const skin=[0xe05b75,0x69cfa3,0xba72c0,0xc24b82][i],light=tones[i]
  // Folded muscular arches over the entrance, each lined with tiny luminous cilia.
  for(let j=0;j<3;j++){
@@ -77,27 +79,16 @@ export function districtArt(scene){
  function make(index,site){
   let root=group(scene),landmark=group(root),spires=[],lights=[]
   root.name="district-skyline"
-  throat(landmark,index)
+  const lamps=!index&&!site?nurseryLights():null
+  const animate=signature(root,site?.index??index)
+  if(!animate)throat(landmark,index)
+  lamps?.passage(root)
+  const signals=lamps&&signalPearls(root,frontiers)
   for(let side of [-1,1]){
    let arch=group(landmark,side*11.75,0,0);arch.rotation.y=-side*Math.PI/2
    for(let row=0;row<3;row++){
     let loop=ring(arch,row===0?tones[index]:rose,0,.08,-row*.52,2.2+row*.22,row?.38:.17,.48,Math.PI,56)
     loop.rotation.x=0;loop.scale.y=1.51
-   }
-  }
-  if(site){
-   // The arch records restorations as a growing constellation of five buds.
-   for(let j=0;j<site.i+4;j++){
-    const a=(j+.5)*TAU/(site.i+4)
-    const p=group(landmark,13.4*Math.sin(a),0,13.4*Math.cos(a))
-    p.rotation.y=a
-    const h=4+Math.sin(a*4+.2)*1.4+site.i*.55
-    for(let k=0;k<6;k++){
-     const b=group(p,Math.sin(k+a)*.6,h*k/6,0)
-     const petal=orb(b,site.color,0,0,0,.3+.13*(site.i%3),h/7,.42,.18)
-     petal.rotation.z=Math.cos(a+k)*.8
-     orb(b,ivory,.38,.4,0,.12,.18,.11,.72)
-    }
    }
   }
   bake(landmark)
@@ -106,7 +97,7 @@ export function districtArt(scene){
    if(Math.abs(Math.cos(a))>.95||Math.cos(a)<-.93)continue
    const x=12.6*Math.sin(a),z=12.6*Math.cos(a)
    let p=group(root,x,0,z);p.rotation.y=a
-   let g=crown(p,index,j);spires.push(g)
+   let g=lamps?lamps.grow(p,j):crown(p,index,j);spires.push(g)
    // Sway and growth are local XY only. Bound the inward reach of the
    // baked leaves on local Z, keeping the jump corridor clear as they grow.
    let inward=0
@@ -121,25 +112,39 @@ export function districtArt(scene){
   }
   const spheres=new T.InstancedMesh(new T.SphereGeometry(1,12,9),new T.MeshPhysicalMaterial({color:tones[index],roughness:.1,transparent:true,opacity:.38,depthWrite:false,emissive:tones[index],emissiveIntensity:.83}),96)
   spheres.frustumCulled=false;root.add(spheres)
+  if(site){
+   spheres.material.emissive.setHex(site.color)
+   spheres.material.color.setHex(site.color)
+   spheres.material.opacity=.67
+   spheres.material.emissiveIntensity=1.45
+  }
   const stars=[]
   if(site)for(let j=0;j<5;j++){
    const a=.42+j*.57,p=group(root,Math.cos(a)*2,Math.sin(a)*2.55+1,-11.88)
    orb(p,site.color,0,0,0,.23,.33,.23,.95);glow(p,0,0,0,site.color,2.25,.55)
    stars.push(p)
   }
-  return {root,spires,lights,spheres,stars}
+  return {root,spires,lights,spheres,stars,lamps,signals,animate}
  }
- let prev,life=.35
+ let prev,previousTime,life=.35
  const b=new T.Object3D()
- return (t,z)=>{
+ return (t,z,still=false,zones)=>{
   const i=frontiers[z.index-4]?.skin??z.index
   const id=z.index
   if(prev!==id){if(cache[prev])cache[prev].root.visible=false;prev=id;life=z.recovery/100}
-  const {root,spires,lights,spheres,stars}=cache[id]??=make(i,frontiers[id-4])
+  const {root,spires,lights,spheres,stars,lamps,signals,animate}=cache[id]??=make(i,frontiers[id-4])
   stars.forEach((p,j)=>{p.visible=j<(z.voyage?.level||0)})
   root.visible=true
-  life+=(z.recovery/100-life)*.024
+  // Let colour settle at the same rate on 30 and 120 Hz displays.
+  // Independent stills may sample different recovery values at the same time.
+  if(previousTime===undefined||t<=previousTime||still)life=z.recovery/100
+  else life+=(z.recovery/100-life)*(1-Math.exp(-1.46*(t-previousTime)))
+  previousTime=t
+  const sy=animate?.(t,z,still)
+  lamps?.update(t,life,still)
+  signals?.(zones,t,still)
   habitat.value.set(i,life,Math.min(1,(z.metrics?.m||0)*4),z.bloom/100)
+  if(still)t=0
   for(let [j,g] of spires.entries()){
    g.scale.y=.60+life*.48+.018*Math.sin(t*1.78+j)
    g.rotation.z=.042*Math.sin(t*.83+j*3)+(.5-life*.5)*.32*Math.cos(j*3.3)
@@ -150,6 +155,7 @@ export function districtArt(scene){
    if(i===2)r=11+1.8*Math.sin(j*1.4)
    b.position.set(r*Math.cos(a)+.3*Math.sin(t+j),f*8+(i===2?2:.1),r*Math.sin(a)+.5*Math.cos(t+j))
    b.scale.setScalar((i===2?.19:.055)*Math.sin(Math.PI*f)*(.4+Math.sin(j*3.47)**2))
+   if(animate&&j>=32)tracer(b,j,t,z,sy)
    b.updateMatrix();spheres.setMatrixAt(j,b.matrix)
   }
   spheres.instanceMatrix.needsUpdate=true

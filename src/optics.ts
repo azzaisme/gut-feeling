@@ -1,5 +1,7 @@
+import {canopy,fillLight} from './light'
 import {behind,viewport} from './mucus'
 import {T} from './art'
+export const cradleLight={value:0}
 // Only production objects render into the film. Excluding terrain prevents feedback.
 export const film={value:null},filmSize={value:new T.Vector2()}
 export function reflectFactory(root){
@@ -22,10 +24,10 @@ export function optics(renderer){
  const base=new T.WebGLRenderTarget(2,2,{depthTexture:new T.DepthTexture(2,2,T.UnsignedIntType)})
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const stage=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
+ const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={canopy,fillLight,nursery:cradleLight,aperture:{value:new T.Vector3()},clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
  const pass=(body)=>new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform vec2 delta,clipRange;\n'+body})
+  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform float nursery; uniform vec3 aperture,canopy,fillLight; uniform vec2 delta,clipRange;\n'+body})
  const light=pass(`
  void main(){
  vec3 sum=vec3(0.);
@@ -35,7 +37,16 @@ export function optics(renderer){
  // Isolate the wet highlights from the midtone pink membrane.
  sum+=a*smoothstep(.78,.98,dot(a,vec3(.36,.47,.17)));
  }
- gl_FragColor=vec4(sum/9.,1.);
+ // Accumulate light visibility in the low-resolution bloom alpha channel.
+ float shafts=0.;
+ if(aperture.z>0.){
+  for(int i=0;i<16;i++){
+   vec2 uv=mix(coord,aperture.xy,float(i)/20.);
+   float depth=clipRange.x/(1.-texture2D(zMap,uv).x*clipRange.y);
+   shafts+=smoothstep(8.,19.,depth)*smoothstep(.53,.97,texture2D(baseMap,uv).r);
+  }
+ }
+ gl_FragColor=vec4(sum/9.,aperture.z*shafts/16.);
  }`)
  const composite=pass(`
  float luma(vec3 c){return dot(c,vec3(.299,.587,.114));}
@@ -96,6 +107,18 @@ export function optics(renderer){
  a=mix(vec3(luma(a)),a,.91);
  a+=vec3(.025,.011,.044)*(1.-lum);
  a+=bloom/14.*vec3(.34,.27,.19)*(1.-a);
+ float hazeLight=texture2D(halo,coord).a*smoothstep(2.,13.,dist);
+ a+=vec3(.17,.11,.059)*hazeLight*(1.-a);
+ // Compress distant highlights to preserve the warm work lamps up front.
+ float farBank=nursery*smoothstep(8.,20.,dist);
+ float dusk=smoothstep(.3,.88,luma(a));
+ vec3 veil=mix(vec3(.09,.11,.22),vec3(.16,.11,.19),dusk);
+ a=mix(a,a*vec3(.62,.63,.77)+veil,farBank);
+ a=mix(a,a*vec3(.89,.95,1.02),nursery*(1.-dusk));
+ // Foreground colours stay readable in every district.
+ float depthBlend=smoothstep(5.,20.,dist);
+ vec3 fogged=a*canopy+fillLight*(1.-.52*dusk);
+ a=mix(a,fogged,depthBlend*(.74-.32*dusk));
  vec2 v=coord-.5;
  a*=1.-.17*smoothstep(.08,.55,dot(v,v));
  gl_FragColor=vec4(a,1.);
@@ -103,16 +126,24 @@ export function optics(renderer){
  const plane=new T.Mesh(new T.PlaneGeometry(2,2),light)
  plane.frustumCulled=false;stage.add(plane)
  const dims=new T.Vector2()
- return (scene,cam,fluid)=>{
+ let previousMode
+ return (scene,cam,fluid,economy=false)=>{
+  const sun=uniforms.aperture.value.set(3,13,-23)
+  cam.updateMatrixWorld()
+  sun.project(cam)
+  const fade=sun.z>1?0:1-T.MathUtils.smoothstep(Math.max(Math.abs(sun.x),Math.abs(sun.y)),.65,1.)
+  sun.set(.5+.5*sun.x,.5+.5*sun.y,economy?0:fade)
   clip.set(cam.near,1-cam.near/cam.far)
   renderer.getDrawingBufferSize(dims)
-  if(!behind.value||base.width!==dims.x||base.height!==dims.y){
+  if(previousMode!==economy||!behind.value||base.width!==dims.x||base.height!==dims.y){
    behind.value?.dispose()
    behind.value=new T.FramebufferTexture(dims.x,dims.y)
    behind.value.minFilter=behind.value.magFilter=T.LinearFilter
    viewport.value.copy(dims)
    filmSize.value.copy(dims)
-   reflections.setSize(Math.ceil(dims.x*.5),Math.ceil(dims.y*.5))
+   previousMode=economy
+   const divisor=economy?4:2
+   reflections.setSize(Math.ceil(dims.x/divisor),Math.ceil(dims.y/divisor))
    base.setSize(dims.x,dims.y);haze.setSize(Math.ceil(dims.x/5),Math.ceil(dims.y/5));stepSize.set(1/dims.x,1/dims.y)
   }
   mirrorPose(cam,mirror)

@@ -1,5 +1,8 @@
 """Run after npm run build. Requires Python Playwright and Chromium."""
-import http.server,threading,os,json,shutil
+import http.server,threading,os,json,shutil,subprocess,sys
+from pathlib import Path
+capture=Path(sys.argv[2]).resolve() if sys.argv[1:2]==["--opening"] else None
+if capture:capture.mkdir(exist_ok=True,parents=True)
 from playwright.sync_api import sync_playwright
 class Handler(http.server.SimpleHTTPRequestHandler):
  def log_message(self,*a):pass
@@ -24,9 +27,55 @@ with sync_playwright() as pw:
   return p.evaluate('k=>JSON.parse(localStorage.getItem(k))','gut-feeling:v7'+('' if i==1 else ':slot-'+str(i)))
  press=p.keyboard.press
  try:
-  p.goto(url+'?compat')
+  if '--fps' in sys.argv:
+   p.context.grant_permissions(['clipboard-read','clipboard-write'],origin=url.rstrip('/'))
+   p.set_viewport_size({'width':800,'height':540})
+   for mode in ['?compat','']:
+    p.goto(url+mode)
+    boot()
+    p.wait_for_selector('#landing',state='hidden')
+    assert p.evaluate("!!document.querySelector('#view').getContext('webgl2')")==bool(not mode)
+    p.wait_for_timeout(1000)
+    assert p.locator('#fps').is_hidden()
+    press('p');cmd('settings')
+    assert p.get_by_text('FPS overlay · Off',exact=True).is_visible()
+    cmd('fps');cmd('close')
+    p.wait_for_selector('#fps:visible')
+    assert float(p.inner_text('#fps').split()[0])>0
+    print(mode or 'WebGL',p.inner_text('#fps'))
+    press('p');cmd('settings');cmd('benchmark')
+    report=p.locator('#benchText').input_value()
+    assert all(word in report for word in ['GPU','Logical processors','FPS average','P99','Canvas 2D' if mode else 'WebGL 2']),report
+    cmd('copyBenchmark')
+    p.wait_for_selector('#copyStatus:text("Benchmark copied")')
+    assert p.evaluate('navigator.clipboard.readText()')==report
+    cmd('startBenchmark')
+    p.wait_for_selector('#fps:visible')
+    press('h');p.wait_for_selector('#fps',state='hidden')
+    press('h');p.wait_for_selector('#fps:visible')
+    p.reload();boot()
+    p.wait_for_selector('#fps:visible')
+    press('p');cmd('settings')
+    assert p.locator('#fps').is_hidden()
+    assert p.get_by_text('FPS overlay · On',exact=True).is_visible()
+    cmd('fps');cmd('close')
+    p.wait_for_timeout(1100)
+    assert p.locator('#fps').is_hidden()
+    assert not errors,errors
+   print('FPS settings, visibility and persistence passed')
+   sys.exit()
+  p.goto(url if capture else url+'?compat')
+  if capture:
+   p.set_default_timeout(90000)
+   p.wait_for_selector('#play:visible')
+   p.screenshot(path=capture/'title.png')
   boot()
   p.wait_for_selector('#speaker:text("Gather a green bud")')
+  if capture:
+   assert p.evaluate("!!document.getElementById('view').getContext('webgl2')")
+   p.screenshot(path=capture/'cradle.png')
+  p.wait_for_selector('.marker:visible:has-text("Gather · +6 biomass")')
+  assert not p.locator('#tip').is_visible()
   press('e')
   p.wait_for_function("document.querySelector('#bio').textContent==='51'")
   assert saved()['book']['zones'][0]['harvests']==1
@@ -34,13 +83,35 @@ with sync_playwright() as pw:
   p.wait_for_function("!document.pointerLockElement && !document.body.classList.contains('fps')")
   press('f')
   p.wait_for_function("document.querySelector('#intro').textContent.startsWith('Select the Collector')")
+  if capture:p.screenshot(path=capture/'link.png')
   p.locator('.marker:visible').filter(has_text='Collector').first.click()
   p.wait_for_function("document.querySelector('#intro').textContent.startsWith('Select the Digester')")
   p.locator('.marker:visible').filter(has_text='Digester').first.click()
   p.wait_for_function("document.querySelector('#speaker').textContent==='Route amino'")
   assert saved()['book']['zones'][0]['bio']==49
   print('gathered and linked using tutorial markers')
-  press('y');cmd('outpost');cmd('descend')
+  if capture:
+   p.screenshot(path=capture/'route.png')
+   assert not errors,errors
+   sys.exit()
+  press('m');cmd('vitals')
+  assert p.locator('.gutscope meter').count()==5
+  cmd('cleaners')
+  assert saved()['book']['zones'][0]['cleaners']
+  cmd('close')
+  print('tissue monitor and saved maintenance setting passed')
+  press('y')
+  cards=p.locator('.zoneCard').evaluate_all('(cards)=>cards.map(c=>getComputedStyle(c).backgroundImage)')
+  assert len(cards)==8 and all(f'districts/{i}-atlas.webp' in card for i,card in enumerate(cards,4))
+  assert p.locator('.tideChart').inner_text().find('On arrival')>=0
+  cmd('outpost');cmd('close')
+  p.wait_for_function("document.querySelector('#weather').textContent.includes('Syrup surge')")
+  p.wait_for_function("performance.getEntriesByType('resource').some(e=>e.name.endsWith('/districts/4-sprite.webp')&&e.decodedBodySize>0)")
+  press('m');cmd('vitals')
+  assert p.get_by_text('Food ×2.2',exact=False).count()>0
+  cmd('close')
+  print('District cards, compatibility landmark, tide countdown and forecast passed')
+  press('y');cmd('descend')
   p.wait_for_selector('body.inHollow',state='attached')
   p.keyboard.down('w');p.wait_for_timeout(550);p.keyboard.up('w')
   p.reload();boot()
@@ -95,6 +166,9 @@ with sync_playwright() as pw:
   assert original.value.ok
   boot()
   print('original panorama loaded on failed WebP')
+  p.wait_for_selector('#landing',state='hidden')
+  p.wait_for_selector('#speaker:text("Gather a green bud")')
+  print('WebGL opening reached first objective')
   p.wait_for_function("document.querySelector('#bio').textContent==='45'")
   p.evaluate("document.querySelector('#view').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()")
   p.wait_for_selector('#load:visible')
@@ -105,6 +179,23 @@ with sync_playwright() as pw:
   assert '?compat' in p.url
   assert not errors,errors
   print('WebGL context loss saved progress, compatibility mode resumed')
+  fixture=subprocess.check_output(['node','../scripts/epilogue-fixture.mjs'],text=True)
+  for finale in [0,1]:
+   p.goto(url+'?compat')
+   p.wait_for_selector('#play')
+   p.evaluate("value=>{localStorage.clear();localStorage.setItem('gut-feeling:v7',value)}",fixture)
+   p.reload();boot()
+   press('m');cmd('legacy')
+   click('[data-cmd="askFinale"][data-id="%s"]'%finale)
+   cmd('finale')
+   assert saved()['book']['finale']==finale
+   p.reload();boot()
+   press('m');cmd('legacy')
+   p.wait_for_selector('[data-cmd="replay"]')
+   assert p.locator('[data-cmd="askFinale"]').count()==0
+   assert saved()['book']['finale']==finale
+  assert not errors,errors
+  print('both finale choices survived reload in completed-campaign fixtures')
  except Exception:
   print('Last visible screen',p.inner_text('body')[-1000:],errors)
   raise

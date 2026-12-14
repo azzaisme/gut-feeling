@@ -26,8 +26,8 @@ def compile_pair(v,f,inst):
  for src,vertex in [(v,True),(f,False)]:
   common='#version 300 es\nprecision highp float;\n#define texture2D texture\nuniform vec3 cameraPosition;uniform mat4 viewMatrix;\n'
   if vertex:
-   common+='#define varying out\n#define attribute in\nuniform mat4 modelMatrix,projectionMatrix;in vec3 position,normal;in vec2 uv;in vec4 color;uniform mat4 modelViewMatrix;\n'
-   if inst:common+='#define USE_INSTANCING\nin mat4 instanceMatrix;\n'
+   common+='#define varying out\n#define attribute in\nuniform mat4 modelMatrix,projectionMatrix;in vec3 position,normal;in vec2 uv;in vec4 color;uniform mat4 modelViewMatrix;uniform mat3 normalMatrix;\n'
+   if inst:common+='#define USE_INSTANCING\nin mat4 instanceMatrix;in vec3 instanceColor;\n'
   else:common+='#define varying in\nout vec4 colour;\n#define gl_FragColor colour\n'
   shader=gl.glCreateShader(0x8B31 if vertex else 0x8B30)
   code=C.c_char_p((common+src).encode())
@@ -57,3 +57,11 @@ passes=re.findall(r'const (\w+)=pass\(`([^`]+)`\)',post)
 assert len(passes)==2
 post_programs=[compile_pair(quad,header+body,False) for name,body in passes]
 print('optics',*[name for name,body in passes],'compiled and linked')
+
+for source in ['cradle','circulation']:
+ src=Path('src/'+source+'.ts').read_text()
+ pairs=re.findall(r'vertexShader:`([^`]+)`,\s*fragmentShader:`([^`]+)`',src)
+ assert len(pairs)==(3 if source=="cradle" else 2)
+ for i,(v,f) in enumerate(pairs):
+  compile_pair(v,f,'instanceMatrix' in v)
+  print(source,i,'compiled and linked')

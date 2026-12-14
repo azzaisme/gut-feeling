@@ -1,6 +1,8 @@
+import {incidents} from './physiology.ts'
 import {defs,inputs,outputs,live,cap,get} from './sim.ts'
 import {viable} from './metabolism.ts'
 export const effects={
+ ...Object.fromEntries(Object.entries(incidents).map(([id,e])=>[id,e[3]])),
  first:'A minute of food and water. Get the digester moving before the inlet fills.',
  breakfast:'Extra food and water. Give each nutrient an outlet.',
  water:'An extra unit of water per second. Fill a vacuole now.',

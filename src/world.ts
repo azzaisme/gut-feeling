@@ -1,5 +1,8 @@
+import {lightDistrict,channel} from './light'
+import {resident} from './resident'
+import {circulation} from './circulation'
 import {defs} from './sim'
-import {film,filmSize} from './optics'
+import {film,filmSize,cradleLight} from './optics'
 import {districtArt,habitat} from './habitat'
 import {garden} from './garden'
 import {T,group,curve,orb,ring,lathe,solid,bake,leaf,glow,glass,range,pick,rand,shade,mesh,texture,face,TAU,v,sky,clock,heal,rgb} from './art'
@@ -71,14 +74,14 @@ function terrain(scene){
   ctx.putImageData(data,0,0)
  })
  tex.colorSpace=T.NoColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping
- let landMat=new T.ShaderMaterial({uniforms:{filmMap:film,filmSize,habitat,tex:{value:tex},sky,heal,time:clock},vertexShader:`
+ let landMat=new T.ShaderMaterial({uniforms:{channel,filmMap:film,filmSize,habitat,tex:{value:tex},sky,heal,time:clock},vertexShader:`
  varying vec3 wp;
  void main(){wp=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);}`,fragmentShader:`
  varying vec3 wp;
  uniform sampler2D tex,sky,filmMap;
  uniform vec2 filmSize;
  uniform float time,heal;
- uniform vec4 habitat;
+ uniform vec4 habitat,channel;
  void main(){
  vec2 p=wp.xz;
  vec3 dirt=texture2D(tex,p*.112).rgb;
@@ -141,6 +144,9 @@ function terrain(scene){
  rock+=glaze*habitat.z*smoothstep(.36,.68,dirt.r)*(.24+.59*gloss);
  water*=mix(tissueTone,vec3(.93,1.,.91),habitat.y);
  // The membrane has a rough lower layer and a thinner, sharper wet coat.
+ float stream=dot(water,vec3(.23,.65,.12));
+ water=mix(water,channel.rgb*(.26+1.14*stream)+.29*pow(max(0.,stream),3.),channel.w);
+ rock*=mix(vec3(1.),vec3(.64)+.4*channel.rgb,channel.w*.79);
  vec3 outcol=mix(rock*vec3(.87,.84,.94),water,river);
  if(filmSize.x>0.){
   vec2 uv=gl_FragCoord.xy/filmSize;
@@ -207,7 +213,8 @@ function friend(g,x,y,z,r,col,i,angle){
 }
 export function world(scene){
  terrain(scene)
- const grow=garden(scene),district=districtArt(scene)
+ const banks=[]
+ const flow=circulation(scene),grow=garden(scene),district=districtArt(scene)
  // Segmented banks, giant villi and near-ground flora
  for(let i=0;i<22;i++){
   let g=group(scene);let q=group(g),ang=i*TAU/22
@@ -231,7 +238,7 @@ export function world(scene){
    }
   }
   for(let j=0;j<5;j++)field(q,range(-1.8,1.8),.017,range(11.3,12.88),range(.408,1.04),j%4,j===2)
-  bake(g)
+  bake(g);banks.push(g)
  }
  const beds=[]
  let clusters=[[-3.47,3.82,1.03,2],[-2.51,4.09,.65,1],[-5.9,2.34,1.14,0],[-5.41,1.69,.71,1],[-7.49,.244,.79,3],[5.54,2.13,1.24,1],[6.1,1.676,1.28,2],[4.949,1.999,.94,0],[4.5,1.645,.53,3],[5.84,-.81,.72,0],[1.75,-5.1,1.211,1],[-3.474,-4.439,1.29,0],[.29,-6.87,.89,2],[6.54,7.25,.94,2],[-1.26,10.74,1.21,1],[-6.28,8.221,1.67,0],[8.53,-5.71,1,2]]
@@ -243,7 +250,9 @@ export function world(scene){
  let friends=[]
  for(let [x,z,h,r,c,i] of [[-2.56,3.587,.23,.298,0x58f4d4,0],[-3.27,3.174,.25,.349,0x74ddf1,1],[-2.03,3.992,.11,.199,0xffcd50,2],[4.7,1.29,.19,.362,0xd983ff,3],[4.096,1.344,.126,.243,0xf9bd48,4],[4.58,1.9,.201,.288,0x71eddd,5],[-5.422,1.286,.16,.26,0xff8877,6],[.96,-4.701,.06,.325,0x82dad9,7],[1.66,-5.427,.15,.368,0x98fa69,8],[4,9.6,0,.53,0xec89cd,9],[-4,9.24,0,.46,0x58f5cb,10]]){
   let a=group(scene,x,h,z)
-  friend(a,0,0,0,r,c,i,0);bake(a);a.name='flora-friend';friends.push({a,r,h})
+  // Preserve the seeded height sequence used by the rest of the biome.
+  const animate=resident(a,r,r*range(1.15,1.6),c,i)
+  a.name='flora-friend';friends.push({a,r,h,animate})
  }
  let grit=group(scene)
  for(let i=0;i<390;i++){
@@ -270,10 +279,15 @@ export function world(scene){
   glow(n,0,.4,0,0x71ff9a,2,.21);newPlants.push(n)
  }
  let previousTime
- return (t,player,state)=>{
+ return (t,player,state,still=false,heartbeat=undefined,zones=undefined)=>{
+ flow(t,state,still,heartbeat)
  const dt=previousTime===undefined ? 0 : Math.max(0,Math.min(.1,t-previousTime))
  previousTime=t
- district(t,state)
+ // Clear the approach to the passage without changing the seeded flora elsewhere.
+ lightDistrict(state)
+ cradleLight.value=state.index===0?1:0
+ for(let i=10;i<=12;i++)banks[i].visible=state.index===0&&i!==11
+ district(t,state,still,zones)
  grow(state,t,heal.value)
  for(let j=0;j<12;j++){
   let n=newPlants[j]
@@ -289,9 +303,13 @@ export function world(scene){
   let scale=1
   for(const q of state.nodes)scale=Math.min(scale,(Math.hypot(q.x-a.position.x,q.z-a.position.z)-defs[q.kind].r)/s)
   a.visible=scale>.1
-  if(a.visible)a.scale.y=scale
+  if(a.visible){
+   const near=Math.max(0,1-Math.hypot(player.x-a.position.x,player.z-a.position.z)/(1.2*s))
+   const wave=still?0:.045*Math.sin(a.position.z*.65-t*1.6)
+   a.scale.y=scale*(1+wave-.54*near*near)
+  }
  }
- for(let [i,{a,r,h}] of friends.entries()){
+ for(const {a,r,h,animate} of friends){
   // Let the smaller neighbours retreat when their perch is built over.
   a.visible=!state.nodes.some(q=>Math.hypot(q.x-a.position.x,q.z-a.position.z)<defs[q.kind].r+r*1.25)
   if(!a.visible)continue
@@ -305,9 +323,7 @@ export function world(scene){
    if(depth>0)height=Math.max(height,.27*s*Math.sqrt(depth)*bed.scale.y)
   }
   a.position.y=Math.min(h,height)
-  a.rotation.y=Math.atan2(player.x-a.position.x,player.z-a.position.z)
-  a.scale.y=1+.04*Math.sin(t*2.2+i*4)+.047*Math.sin(1.77*t+i*5)
-  a.rotation.z=Math.cos(t*1.66+i*4)*.112
+  animate(t,dt,player.x-a.position.x,player.z-a.position.z,still)
  }}
 }
 export {field,friend}

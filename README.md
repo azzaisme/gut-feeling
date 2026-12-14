@@ -19,6 +19,8 @@ If WebGL is unavailable the game uses compatibility graphics. Append `?compat` t
 
 See [the audit report](AUDIT.md) for measured results, remaining device checks and the extended test commands.
 
+See [the production review](PRODUCTION.md) for the current visual benchmark, private teaser workflow, campaign evidence and open work.
+
 ## First factory
 
 Aim at a green bud and click or press E for six biomass. Press F and select Collector then Digester. With the cursor free (L), the two labels are clickable. The starter water and sugar lines already exist. Route amino and lipid to different tissue sockets and fibre to overflow. Tab opens a paused diagram where you can select a machine, inspect buffers and choose the exact resource for a line. Watch the orange warnings for clogged outputs. The opening gathering objective is optional.
@@ -30,6 +32,14 @@ For a quick playtest choose B → Field plans → Starter overflow. Review the c
 Press Q to see the active district from above. The factory keeps running while you inspect. Pause to plan without consuming supplies. Click a bud to harvest, choose Grow to place an organism or choose Link and pick two machines. The menu lists compatible resources and their costs. Choose Inspect to trace the supply chain, suspend a machine or enter its management screen. The chart shows the last 90 simulated seconds. Link rates average up to ten seconds.
 
 Press N for ten optional requests. Accept one at a time. Only new production after acceptance counts. Dinner freezes the timer. Each first success earns 18 biomass and one adaptation point. An expired request can be retried without a penalty.
+
+Press **P → Display & sound → FPS overlay** to show the frame rate in the upper left. The setting starts off and stays saved in this browser across campaigns. The counter hides when you pause or hide the interface.
+
+To share performance results, open **P → Display & sound → FPS benchmark → Start sample**. Play for 30 seconds in one district, then reopen **FPS benchmark** and choose **Copy report**. Paste it into a message along with what you were doing. For comparisons, repeat the same route at the same simulation speed.
+
+The last 30 seconds of active surface gameplay stay in memory. Menus, hidden tabs, hidden HUD sessions and hollows are excluded. Changes to the district, simulation speed, render scale, graphics preset, field of view or viewport reset the sample. The report shows frame times in milliseconds. P99 is the time within which 99% of sampled frames finished. Lower frame times are better.
+
+Browser privacy controls can mask the GPU or limit reported logical processors and memory. Compatibility mode uses Canvas 2D and leaves the GPU unavailable. Review the report before sharing. The game never uploads it.
 
 ## Default keys
 
@@ -68,9 +78,21 @@ All biology and rates are fictional gameplay mechanics. Times are simulation tim
 
 Press **Y** for the expedition board or walk through the north gate. **M** takes you back to the core atlas. The two routes start at Amber Narrows and Dewdrop Delta. Finish the first restoration in a district and reach the indicated core chapter to open the next stop. Each of the eight districts has five hollows, its own supply conditions and a permanent biome upgrade.
 
+The board compares the two tides in Amber Narrows, Silk Reservoir and the Quiet Heart. The bars show incoming food or water per second before storage limits, assuming the host keeps supplying the same meal. Local grafts and the water relic count. Each district spends 20 simulation seconds in surge and 40 in low tide. Its clock starts on arrival and continues while you work elsewhere.
+
+Watch the countdown above the district name. Warnings and host events can take that space. Open **M → Tissue monitor** to check the local conditions at any time. In Villus Forest, the height of the canopy follows hydration. In the Basin, taller chimneys signal rising pressure. In the Barrier, the folds rise as the lining recovers.
+
 Gather buds, then grow the optional starter network in an empty district or build by hand. Store the two requested products in local vacuoles or vaults. Only stock above the reserve can be delivered. Machines earn work time while processing material. The economy continues while you explore. Dinner and host mastery still evaluate the original four districts.
 
 Walk with WASD, look with the mouse or arrows and sprint with Shift. Tab opens the map. Space traces the route to the next signal, F traces a route to the gold cache and R returns to the last attuned signal or the entrance. Press E or click on the numbered signals in order and then on the diamond. At the optional cache, E collects 16 biomass and 1 insight. Q plants it for a permanent 10% food and water bonus in the district named on the board. Each cache can only be used once. Press Y to surface and resume later. Reloading a save made underground takes you back into the hollow. Claim the restoration on the board. J replays the narrator's memories.
+
+## Tissue monitor and Night shift
+
+Open **M → Tissue monitor** to review the current incident. Keep heat, acid and toxins at or below 60. Water-fed guilds, SCFA deliveries and waste drains help respectively. A repair colony spends one biomass every five seconds to restore 15 integrity to a machine below 75%. All districts share the same ten-biomass reserve. Toggle the colony separately for each district.
+
+After winning dinner, open **Night shift** from the atlas or expedition board. Complete a first restoration in each northern district. Store eight extra units of the first requested product above reserve and connect a relay. Pair neighbouring relays to suppress bloom more strongly. Look above the north gate in the Cradle for a coloured pearl for each connected relay. A ribbon of light joins each finished pair. Finish all 40 restorations to choose one of two permanent endings. Copy the save before choosing to explore both outcomes. Free building remains available.
+
+On desktop WebGL, click or press a key to skip the first descent. Reduced motion skips it automatically. Performance graphics cap the pixel count and use smaller reflections. New written transmissions are labelled in the journal and use captions.
 
 ## Recording the narrator
 

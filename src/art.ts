@@ -1,4 +1,5 @@
 import * as T from 'three'
+export const perfusion={value:0}
 export {T}
 export const TAU=Math.PI*2, v=(x=0,y=0,z=0)=>new T.Vector3(x,y,z)
 export const rgb=c=>new T.Color(c).convertLinearToSRGB()
@@ -29,6 +30,7 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*p;
 }`
 const fragmentShader=`
+uniform float pulse;
 uniform sampler2D sky;
 uniform float time;
 uniform vec4 hint;
@@ -69,10 +71,11 @@ void main(){
  float back=pow(max(0.,dot(-eye,normalize(L+n*.44))),3.);
  float thin=pow(max(0.,1.-abs(sun)),3.);
  col+=vec3(1.,.31,.127)*flesh*(.27*back+.155*thin+.28*rim*rim)*(1.-glow);
+ col+=vec3(.065,.018,.009)*pulse*flesh;
  col=mix(col,hint.rgb,hint.w);
  gl_FragColor=vec4(col,1.);
 }`
-export const tissue=new T.ShaderMaterial({uniforms:{sky,time:clock,hint},vertexShader,fragmentShader})
+export const tissue=new T.ShaderMaterial({uniforms:{sky,time:clock,hint,pulse:perfusion},vertexShader,fragmentShader})
 export const ghostMat=new T.ShaderMaterial({uniforms:{color:{value:rgb(0x7affa4)}},vertexShader,fragmentShader:`uniform vec3 color;varying vec3 wn,wp;
 void main(){float r=1.-abs(dot(normalize(cameraPosition-wp),normalize(wn)));gl_FragColor=vec4(color*(.84+r*.6),.37+r*.55);}`,transparent:true,depthWrite:false})
 const glassMap=new Map()
@@ -125,7 +128,7 @@ export function curve(g,c,pts,r,e=0,seg=14,sides=7){
  let m=solid(g,geo,c,0,0,0,e);m.userData.path=path;return m
 }
 // Batch by material, baking the hierarchy and per-piece pigment into each vertex.
-export function bake(root){
+export function bake(root,recordRange=null){
  root.updateWorldMatrix(true,true);let inv=root.matrixWorld.clone().invert(),sets=new Map(),all=[]
  root.traverse(m=>{
   if(!m.isMesh||!m.material.isShaderMaterial||m.userData.done)return
@@ -138,8 +141,14 @@ export function bake(root){
   const temp=v(),matrix=new T.Matrix4(),norm=new T.Matrix3()
   for(let m of items){
    const {position,normal}=m.geometry.attributes,ix=m.geometry.index,a=m.userData.paint||[1,1,1,0]
+   if(recordRange)recordRange(m,p,position.count)
    matrix.multiplyMatrices(inv,m.matrixWorld);norm.getNormalMatrix(matrix)
-   for(let j=0;j<(ix?.count||position.count);j++)idx[q++]=p+(ix?ix.getX(j):j)
+   const mirrored=matrix.determinant()<0
+   for(let j=0;j<(ix?.count||position.count);j++){
+    // The GPU can no longer infer a mirrored transform after baking.
+    const k=mirrored?j+2-2*(j%3):j
+    idx[q++]=p+(ix?ix.getX(k):k)
+   }
    for(let j=0;j<position.count;j++){
     temp.fromBufferAttribute(position,j).applyMatrix4(matrix).toArray(pos,p*3);temp.fromBufferAttribute(normal,j).applyNormalMatrix(norm).toArray(nor,p*3)
     for(let k=0;k<4;k++)col[p*4+k]=Math.max(0,Math.min(255,Math.round(a[k]*255)))

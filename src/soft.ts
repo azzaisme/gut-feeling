@@ -1,3 +1,5 @@
+import {palette} from './light'
+import {tracer,bankHeight} from './districts'
 import {frontiers} from './frontier'
 import {pigment} from './specimens'
 import {sites} from './ecology'
@@ -23,7 +25,7 @@ export function paintSize(w,h,dpr){
  const backdropScale=Math.min(1,1240/Math.max(width,height),Math.sqrt(1240*698/(width*height)))
  return {width,height,bw:Math.max(1,Math.floor(width*backdropScale)),bh:Math.max(1,Math.floor(height*backdropScale))}
 }
-export async function software(canvas,cam,bg){
+export async function software(canvas,cam,bg,initial=0){
  let c=canvas.getContext('2d',{alpha:false}),images={},urls={},width,height,f,lightmap={},floorTex,backCanvas=sheet(4,4),bc=backCanvas.getContext('2d'),last=''
  await Promise.all(names.map(async key=>{let img=new Image();img.src=urls[key]='art/'+key+'.webp';await img.decode();images[key]=img}))
  let q=sheet(2048,2048),ct=q.getContext('2d');ct.drawImage(images.floor,0,0);floorTex=new Uint32Array(ct.getImageData(0,0,2048,2048).data.buffer)
@@ -37,13 +39,27 @@ export async function software(canvas,cam,bg){
   return y<0?-u:u
  }
  let panorama
- function setSky(img){
+ const particle=new T.Object3D()
+ function setSky(img,index){
+  const landmark=images['bank'+index]??=new Image()
+  if(!landmark.src)landmark.src='districts/'+index+'-sprite.webp'
   const source=sheet(2048,1024),paint=source.getContext('2d')
   paint.drawImage(img,0,0,2048,1024)
+  // Apply distant light once on travel, outside the per-pixel projection.
+  if(index){
+   const [gain,fill]=palette[index]
+   paint.globalCompositeOperation='multiply'
+   paint.globalAlpha=.54
+   paint.fillStyle='#'+gain.getHexString(T.LinearSRGBColorSpace)
+   paint.fillRect(0,0,2048,1024)
+   paint.globalCompositeOperation='screen'
+   paint.fillStyle='#'+fill.getHexString(T.LinearSRGBColorSpace)
+   paint.fillRect(0,0,2048,1024)
+  }
   panorama=new Uint32Array(paint.getImageData(0,0,2048,1024).data.buffer)
   last=''
  }
- setSky(bg)
+ setSky(bg,initial)
  let rows=[],sparks=[]
  for(let j=0;j<125;j++){let a=j*2.4,r=range(10.75,14.07);rows.push([Math.cos(a)*r,Math.sin(a)*r,range(.58,1.51),j%4])}
  for(let j=0;j<190;j++)sparks.push([range(-12,12),range(0,9),range(-12,12),range(.43,1.5)])
@@ -207,6 +223,35 @@ export async function software(canvas,cam,bg){
     }
    })
   }
+  // Project narrow strips into the depth queue so the far bank stays
+  // anchored when the player turns or approaches it from the side.
+  const img=images['bank'+s.index]
+  const tint='#'+palette[s.index][2].getHexString(T.LinearSRGBColorSpace)
+  if(img?.complete&&img.naturalWidth){
+    const pulse=Math.exp(-14*(t%.82)),sy=s.index?bankHeight(s,t,still,pulse):1
+    const edge=x=>[pos(x,14*sy,-14.5),pos(x,-2*sy,-14.5)]
+    let left=edge(-16)
+    for(let j=0;j<64;j++){
+     const [a,b]=left,[d,e]=left=edge((j+1)/2-16)
+     if(Math.min(a.d,b.d,d.d,e.d)<.15||Math.max(a.x,b.x,d.x,e.x)<0||Math.min(a.x,b.x,d.x,e.x)>width)continue
+     put((a.d+b.d+d.d+e.d)/4,()=>{
+      c.save()
+      c.transform((d.x-a.x)*1.025,(d.y-a.y)*1.025,b.x-a.x,b.y-a.y,a.x,a.y)
+      c.drawImage(img,j*16,0,16,512,0,0,1,1)
+      c.restore()
+     })
+    }
+    if(s.index)for(let j=32;j<96;j++){
+     tracer(particle,j,still?0:t,s,sy)
+     const {x,y,z}=particle.position,p=pos(x,y,z)
+     if(p.d<.25||p.x<0||p.x>width||p.y<0||p.y>height)continue
+     const r=p.k*particle.scale.x
+     put(Math.min(p.d,pos(x,y,-14.5).d-.01),()=>{
+      aura(p.x,p.y,4*r,tint,.53)
+      dot(p.x,p.y,r,tint)
+     })
+    }
+  }
   for(let [x,z,h,j] of [...rows,...plants])spr('field'+j,x,z,h)
   const hp=health(s)/100
   const skin=frontiers[s.index-4]?.skin??s.index
@@ -217,7 +262,7 @@ export async function software(canvas,cam,bg){
    let z=(j*.958+t*.35)%18-9,p=pos(bank(z)+Math.sin(j*44.271)*.245,.046,z)
    if(p.d<1.21||p.y>height||p.x<0||p.x>width)continue
    let rad=p.k*(.012+.008*Math.sin(j+t*2))
-   aura(p.x,p.y,rad*5,'#94fef5',.46);dot(p.x,p.y,rad,'#d7fff9')
+   aura(p.x,p.y,rad*5,s.index?tint:'#94fef5',.46);dot(p.x,p.y,rad,'#d7fff9')
   }
   for(let [x,z,h,j] of critters)spr('friend'+j,x,z,h,.085,1+Math.sin(t*2.7+x)*.038)
   for(let i=0;i<Math.min(12,Math.floor(s.acids*.65));i++){

@@ -242,6 +242,39 @@ export function biomass(){
  leaf(a,0xb0ff39,0,1.053,0,.311,.108,.773,-1.717)
  return bake(a)
 }
+// Independent moving parts sit inside the housing, leaving ports fixed.
+function mechanism(art,kind){
+ if(!Object.hasOwn(generators,kind))return
+ const rotor=group(art)
+ const [height,radius,count]={
+  collector:[2.59,.78,9],digester:[2.59,.79,4],colony:[1.57,.67,5],
+  fermenter:[2.13,.67,6],vent:[1.65,.61,3]
+ }[kind]
+ for(let j=0;j<count;j++){
+  const arm=group(rotor);arm.rotation.y=j*TAU/count
+  if(kind==='collector'){
+   curve(arm,porcelain,[[0,0,.19],[.12,.075,.5],[.08,.04,radius]],u=>.022+.048*Math.sin(Math.PI*u),.12,10)
+   orb(arm,gold,.08,.05,radius,.06,.08,.06,.58,9)
+  }else if(kind==='digester'){
+   curve(arm,rose,[[0,.53,0],[.19,.21,.42],[0,0,radius],[-.19,-.48,.63]],.053,.08,18)
+   orb(arm,porcelain,0,0,radius,.11,.23,.078,.27,12).rotation.z=-.45
+  }else if(kind==='colony'){
+   orb(arm,0x168783,0,0,radius,.155,.12,.185,.18,12)
+   orb(arm,0x9dfff6,0,.037,radius+.1,.11,.085,.105,.73,10)
+  }else if(kind==='fermenter'){
+   orb(arm,0xe88bff,0,0,radius,.087,.16,.12,.38,10).rotation.x=.5
+   orb(arm,porcelain,0,.14,radius+.07,.044,.05,.05,.81,8)
+  }else{
+   curve(arm,0x8feeff,[[0,-.32,.49],[.23,-.16,radius],[.31,.04,.5]],.035,.62,16)
+  }
+ }
+ bake(rotor)
+ return (work,drive)=>{
+  rotor.rotation.y=work*(kind==='collector'?-.38:.62)
+  rotor.position.y=height+drive*.12*Math.sin(work*3)
+  rotor.scale.setScalar(1+drive*.065*Math.sin(work*4))
+ }
+}
 export function organism(scene,n,template){
  const g=group(scene,n.x,0,n.z),art=template.clone(),kind=n.kind,d=defs[kind],c=palette[kind][0]
  // The template owns the baked buffers shared by all siblings and the tool.
@@ -281,6 +314,7 @@ export function organism(scene,n,template){
   }
  }
  // A sprung intake valve rides the actual rate of work.
+ const moveCore=mechanism(art,kind)
  const valve=group(g)
  if(['digester','vent','fermenter','collector'].includes(kind)){
   const radius={digester:.45,vent:.32,fermenter:.38,collector:.58}[kind]
@@ -326,7 +360,10 @@ export function organism(scene,n,template){
   }
   if(d.yield||d.defence)art.scale.y*=.82+.0021*n.pop
   art.scale.x=art.scale.z=d.yield||d.defence?.82+.0021*n.pop:1
-  const work=motionOf(n,t,n.made),drive=n.paused?0:Math.max(work.drive,working&&n.rate>0?.32:0)
+  // Collectors export directly, so their production counter stays at zero.
+  const volume=kind==='collector'?s.links.reduce((sum,l)=>l.from===n.id?sum+l.count:sum,0):n.made
+  const work=motionOf(n,t,volume),drive=n.paused?0:Math.max(work.drive,working&&n.rate>0?.32:0)
+  moveCore?.(work.value,drive)
   const beat=work.value*4.5+t*2.35+n.id*2.4
   const wave=Math.sin(beat),compression=drive*(.035*wave-.048*Math.cos(beat*2))
   const ageVisual=Math.max(0,age)
