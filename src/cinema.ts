@@ -9,7 +9,9 @@ export function tourPose(t){
 const layer=document.createElement('canvas')
 layer.id='atmosphere';document.getElementById('view').after(layer)
 const c=layer.getContext('2d')
-const particles=[]
+const particles=[],projected=v()
+const nodeColours={digester:'#ff9c2b',colony:'#4affdb',fermenter:'#f477ff',collector:'#ffbc55',vent:'#7effff'}
+for(const [key,d] of Object.entries(defs))nodeColours[key]??='#'+d.tint.toString(16).padStart(6,'0')
 export function burst(n,t,col,count=32){
  let y=defs[n.kind]?.height*.68||.64
  for(let i=0;i<count;i++){
@@ -23,7 +25,7 @@ export function atmosphere(cam,t,s,pose,src,target,strong,acc=0,port='',scan=fal
  c.clearRect(0,0,w,h)
  const f=h*.5/Math.tan(cam.fov*Math.PI/360),life=health(s)/100
  const pos=(x,y,z)=>{
-  const p=v(x,y,z).applyMatrix4(cam.matrixWorldInverse)
+  const p=projected.set(x,y,z).applyMatrix4(cam.matrixWorldInverse)
   return {x:w*.5-f*p.x/p.z,y:h*.5+f*p.y/p.z,k:-f/p.z,d:-p.z}
  }
  function light(x,y,r,col,alpha){
@@ -44,7 +46,7 @@ export function atmosphere(cam,t,s,pose,src,target,strong,acc=0,port='',scan=fal
   c.save();c.lineCap='round';c.lineWidth=preview?3:6;c.strokeStyle=col;c.shadowColor=col;c.shadowBlur=12
   if(preview){c.setLineDash([9,8]);c.lineDashOffset=-t*45}
   c.beginPath();c.moveTo(A.x,A.y)
-  for(let i=1;i<=32;i++)c.lineTo(...point(i*u/32))
+  c.quadraticCurveTo(A.x+(midX-A.x)*u,A.y+(midY-A.y)*u,...point(u))
   c.stroke();c.setLineDash([])
   const at=preview?.15+.7*((t*.76)%1):u
   const [x,y]=point(at),[x0,y0]=point(at-.02)
@@ -97,7 +99,7 @@ export function atmosphere(cam,t,s,pose,src,target,strong,acc=0,port='',scan=fal
   let p=pos(n.x,defs[n.kind].height*.47,n.z)
   if(p.d<1.7)continue
   const bright=Math.exp(-Math.max(0,s.time-n.last)*2.45)
-  let col={digester:'#ff9c2b',colony:'#4affdb',fermenter:'#f477ff',collector:'#ffbc55',vent:'#7effff'}[n.kind]||'#'+defs[n.kind].tint.toString(16).padStart(6,'0')
+  const col=nodeColours[n.kind]
   light(p.x,p.y,Math.min(h*.48,p.k*defs[n.kind].r*1.46),col,.068+.32*bright)
  }
  for(let j=0;j<52;j++){

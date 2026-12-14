@@ -15,6 +15,14 @@ const names=['bug','cell','crown0','crown1','crown2','crown3','swimmer0','swimme
 const plants=[[-3.47,3.82,1.03,2],[-2.51,4.09,.65,1],[-5.9,2.34,1.14,0],[-5.41,1.69,.71,1],[-7.49,.24,.79,3],[5.54,2.13,1.24,1],[6.1,1.676,1.28,2],[4.949,1.999,.94,0],[4.5,1.645,.53,3],[5.84,-.81,.72,0],[1.75,-5.1,1.21,1],[-3.474,-4.439,1.29,0],[.29,-6.87,.89,2],[6.54,7.25,.94,2],[-1.26,10.74,1.21,1],[-6.28,8.221,1.67,0],[8.53,-5.71,1,2]]
 const critters=[[-2.56,3.587,.83,0],[-3.27,3.174,.96,1],[-2.03,3.992,.6,2],[4.7,1.29,1.04,3],[4.096,1.344,.66,2],[4.58,1.9,.82,0],[-5.422,1.286,.75,4],[.96,-4.701,.87,0],[1.66,-5.427,.95,1],[4,9.6,1.38,4],[-4,9.24,1.3,0]]
 function sheet(w,h){let q=document.createElement('canvas');q.width=w;q.height=h;return q}
+// The painter touches each backdrop pixel in JS. Keep the existing 16:9
+// landscape budget even on portrait or split-screen views.
+export function paintSize(w,h,dpr){
+ const scale=Math.min(2.2,dpr,2280/Math.max(w,h),Math.sqrt(2280*1283/(w*h)))
+ const width=Math.max(1,Math.floor(w*scale)),height=Math.max(1,Math.floor(h*scale))
+ const backdropScale=Math.min(1,1240/Math.max(width,height),Math.sqrt(1240*698/(width*height)))
+ return {width,height,bw:Math.max(1,Math.floor(width*backdropScale)),bh:Math.max(1,Math.floor(height*backdropScale))}
+}
 export async function software(canvas,cam,bg){
  let c=canvas.getContext('2d',{alpha:false}),images={},urls={},width,height,f,lightmap={},floorTex,backCanvas=sheet(4,4),bc=backCanvas.getContext('2d'),last=''
  await Promise.all(names.map(async key=>{let img=new Image();img.src=urls[key]='art/'+key+'.webp';await img.decode();images[key]=img}))
@@ -41,11 +49,12 @@ export async function software(canvas,cam,bg){
  for(let j=0;j<190;j++)sparks.push([range(-12,12),range(0,9),range(-12,12),range(.43,1.5)])
  let data,pixels,tmp,tc
  function size(){
-  width=canvas.width=Math.min(2280,Math.round(innerWidth*Math.min(2.2,devicePixelRatio)))
-  height=canvas.height=Math.round(innerHeight*width/innerWidth)
-  f=height*.5/Math.tan(cam.fov*Math.PI/360)
+  const next=paintSize(Math.max(1,innerWidth),Math.max(1,innerHeight),devicePixelRatio)
+  f=next.height*.5/Math.tan(cam.fov*Math.PI/360)
+  if(width===next.width&&height===next.height)return
+  width=canvas.width=next.width; height=canvas.height=next.height
   backCanvas.width=width;backCanvas.height=height
-  tmp=sheet(Math.min(width,1240),Math.round(height*Math.min(width,1240)/width));tc=tmp.getContext('2d')
+  tmp=sheet(next.bw,next.bh);tc=tmp.getContext('2d')
   data=tc.createImageData(tmp.width,tmp.height);pixels=new Uint32Array(data.data.buffer);last=''
  }
  function backdrop(P){
@@ -88,8 +97,9 @@ export async function software(canvas,cam,bg){
   }
   c.globalAlpha=alpha;c.drawImage(lightmap[color],x-r,y-ry,r*2,ry*2);c.globalAlpha=1
  }
+ const projected=v(),bead={}
  function pos(x,y,z){
-  let a=v(x,y,z).applyMatrix4(cam.matrixWorldInverse),d=-a.z
+  let a=projected.set(x,y,z).applyMatrix4(cam.matrixWorldInverse),d=-a.z
   return {x:width/2+a.x*f/d,y:height/2-a.y*f/d,k:f/d,d}
  }
  function dot(x,y,r,col){
@@ -113,7 +123,7 @@ export async function software(canvas,cam,bg){
    let a=(j+.5+.21*Math.cos(j*5))*Math.PI/count,seed=j*7.14+n.id*11.371
    let x=Math.cos(a)*W*r,y=Math.sin(a)*H*.018
    let w=W*r*(.035+.056*Math.cos(seed*3.59)**4),h=H*(1-top)-y
-   let {len,age,fall,splash}=dropState(time,seed,h/H,w/H*1.23)
+   let {len,age,fall,splash}=dropState(time,seed,h/H,w/H*1.23,bead)
    let d=len*H
    c.save();c.translate(x,y)
    c.fillStyle=film(w);c.beginPath();c.moveTo(-2.1*w,-.12*w)

@@ -19,9 +19,7 @@ export function saves(storage){
   if(token===null)return {token,data:null}
   let data
   try{
-   data=JSON.parse(token)
-   const b=data.book
-   if(b.version!==7||!b.zones[b.at]?.nodes||!b.seen||!b.history||!data.player||!Number.isInteger(b.stage))throw Error()
+   data=parseSave(token)
   }catch{return {token,broken:true,data:null}}
   return {token,data}
  }
@@ -53,7 +51,7 @@ export function parseSave(raw){
  }
  const a=decode(raw),positive=x=>Number.isSafeInteger(x)&&x>0
  function validate(c){
-  check(c.version===7&&positive(c.stage)&&c.stage<=6&&(c.zones.length===Math.min(4,c.stage)||c.zones.length===12)&&accessible(c,c.at)&&Number.isInteger(c.at)&&c.zones[c.at])
+  check(Array.isArray(c.zones)&&c.version===7&&positive(c.stage)&&c.stage<=6&&(c.zones.length===Math.min(4,c.stage)||c.zones.length===12)&&accessible(c,c.at)&&Number.isInteger(c.at)&&c.zones[c.at])
   check(Number.isInteger(c.clock)&&Number.isInteger(c.seed)&&Number.isFinite(c.event.left)&&Object.hasOwn(events,c.event.id)&&['quiet','forecast','active','recovery'].includes(c.event.mode))
   check(c.trial===null||c.stage===6&&Number.isFinite(c.trial)&&c.trial>=-30&&c.trial<360)
   check(['','win','loss'].includes(c.result)&&c.seen&&typeof c.seen==='object')
@@ -109,6 +107,7 @@ export function parseSave(raw){
     check(Number.isInteger(l)&&l>=0&&l<=5&&typeof v.claimed==='boolean'&&relics.includes(i-4)===(l>0))
     check(Array.isArray(v.charted)&&v.charted.length===l+Number(v.claimed)&&v.charted.every(positive))
     check(Array.isArray(v.secrets)&&new Set(v.secrets).size===v.secrets.length&&v.secrets.every(n=>Number.isInteger(n)&&n>=0&&n<=l&&n<5))
+    if(v.grafts!=null)check(Array.isArray(v.grafts)&&new Set(v.grafts).size===v.grafts.length&&v.grafts.every(n=>v.secrets.includes(n)))
     check(Number.isFinite(v.work)&&v.work>=0&&v.work<=(p?.work??0)&&(!v.claimed||!!p))
     check(Array.isArray(v.paid)&&v.paid.length===2&&v.paid.every((x,j)=>Number.isFinite(x)&&x>=0&&x<=(p?.goals[j]??0)+1e-6))
     if(v.route!=null){
@@ -119,6 +118,9 @@ export function parseSave(raw){
      check(Array.isArray(r.lit)&&r.lit.every((n,j)=>n===m.seals[j])&&typeof r.cache==='boolean'&&r.cache===v.secrets.includes(l))
     }
    }
+   check(Array.isArray(z.nodes)&&Array.isArray(z.links)&&Array.isArray(z.buds)&&Array.isArray(z.stash))
+   check(z.buds.every(b=>[b.x,b.z,b.ready].every(Number.isFinite)))
+   if(!i&&c.stage===1)check(z.nodes[1]?.kind==='digester'&&z.nodes[2]?.kind==='colony')
    check(z.index===i&&z.stage===c.stage&&z.nodes[0].kind==='collector'&&z.patches.length<=8&&z.buds.length===10)
    for(let k of ['bio','time','recovery','hydration','nutrients','lining','bloom','pressure','next'])check(Number.isFinite(z[k]))
    check(z.bio>=0&&Array.isArray(z.samples)&&Array.isArray(z.mods)&&Array.isArray(z.patches))
@@ -151,6 +153,7 @@ export function parseSave(raw){
  for(let k of ['x','z','yaw','pitch'])check(Number.isFinite(a.player[k]))
  if(a.checkpoint){const c=decode(a.checkpoint);validate(c);check(c.stage===6&&c.trial===null&&!c.result);a.checkpoint=JSON.stringify(c)}
  else check(a.book.trial===null&&a.book.result!=='loss')
+ if(a.underground!=null)check(typeof a.underground==='boolean'&&(!a.underground||a.book.zones[a.book.at].voyage?.route))
  check(a.quality>=.5&&a.quality<=2&&a.zoom>0&&a.zoom<=5)
  return a
 }

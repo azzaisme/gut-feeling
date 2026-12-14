@@ -195,7 +195,7 @@ export function step(c,emit=()=>{},signal=()=>{}){
   for(let n of z.nodes)if(defs[n.kind].storage)n.capacity=defs[n.kind].storage*(c.mods.includes(3)?1.25:1)
   let before=z.bio,acid=z.acids
   nourish(e,z)
-  const climate=localWeather(z,w)
+  const climate=localWeather(z,w,c)
   metabolism(z,climate,z===a?emit:()=>{})
   if(z.voyage)advanceSite(z)
   cultivate(c,z,climate,signal)

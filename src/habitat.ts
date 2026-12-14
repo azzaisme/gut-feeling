@@ -76,6 +76,7 @@ export function districtArt(scene){
  const cache=[]
  function make(index,site){
   let root=group(scene),landmark=group(root),spires=[],lights=[]
+  root.name="district-skyline"
   throat(landmark,index)
   for(let side of [-1,1]){
    let arch=group(landmark,side*11.75,0,0);arch.rotation.y=-side*Math.PI/2
@@ -106,13 +107,23 @@ export function districtArt(scene){
    const x=12.6*Math.sin(a),z=12.6*Math.cos(a)
    let p=group(root,x,0,z);p.rotation.y=a
    let g=crown(p,index,j);spires.push(g)
+   // Sway and growth are local XY only. Bound the inward reach of the
+   // baked leaves on local Z, keeping the jump corridor clear as they grow.
+   let inward=0
+   g.traverse(m=>{
+    if(!m.isMesh)return
+    m.geometry.computeBoundingBox()
+    inward=Math.max(inward,-m.geometry.boundingBox.min.z)
+   })
+   const radius=Math.max(12.6,11.60+inward)
+   p.position.set(radius*Math.sin(a),0,radius*Math.cos(a))
    lights.push(glow(p,0,3.3,0,tones[index],4.8,.25))
   }
   const spheres=new T.InstancedMesh(new T.SphereGeometry(1,12,9),new T.MeshPhysicalMaterial({color:tones[index],roughness:.1,transparent:true,opacity:.38,depthWrite:false,emissive:tones[index],emissiveIntensity:.83}),96)
   spheres.frustumCulled=false;root.add(spheres)
   const stars=[]
   if(site)for(let j=0;j<5;j++){
-   const a=.42+j*.57,p=group(root,Math.cos(a)*2,Math.sin(a)*2.55+1,-10.95)
+   const a=.42+j*.57,p=group(root,Math.cos(a)*2,Math.sin(a)*2.55+1,-11.88)
    orb(p,site.color,0,0,0,.23,.33,.23,.95);glow(p,0,0,0,site.color,2.25,.55)
    stars.push(p)
   }

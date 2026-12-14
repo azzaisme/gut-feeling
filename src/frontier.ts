@@ -57,9 +57,14 @@ export function startSite(z){
  const n=z.nodes[0];n.x=i%2?6:-6.5;n.z=i%2?-4:-2.5
  z.visited=false
 }
-export function localWeather(z,w){
+// A graft follows the northern route, looping back to the first district at its end.
+export const graftTarget=i=>(i+2)%frontiers.length
+export const graftCount=(c,i)=>c?.zones[4+(i+6)%frontiers.length]?.voyage?.grafts?.length||0
+export function localWeather(z,w,c=null){
  if(!z.voyage)return w
  const i=z.index-4,peak=z.time%60<20
+ const grafts=graftCount(c,i)
+ if(grafts)w={...w,food:w.food*(1+.1*grafts),water:w.water*(1+.1*grafts)}
  switch(i){
  case 0:return {...w,food:w.food*(peak?2.2:.62)}
  case 1:return {...w,food:w.food*.68,water:w.water*2}
@@ -110,6 +115,43 @@ export function siteTask(z){
 }
 // The maze is generated from the district and depth, independent of the campaign RNG.
 export const cell=3.6
+export function passageKey(bindings,code){
+ const key=Object.keys(bindings||{}).find(k=>bindings[k]===code&&/^(Key[A-Y]|AltLeft|Space|Tab)$/.test(k))||code
+ return key.replace(/^Key/,'').replace('AltLeft','Alt')
+}
+// Hollow plan. Preserve the original 3.6 m grid, 0.35 m player clearance,
+// saved objective indices and every old walkable cell. Only remove internal walls.
+// Odd axes run through cell centres. Each cut links existing walks at both ends.
+export const passages=[
+ 'A long east–west seam through the amber',
+ 'Twin north–south channels',
+ 'Open bowls around the signals',
+ 'A cross of echoing corridors',
+ 'A ring around the reservoir',
+ 'A central trading hall',
+ 'Sheltered pockets around the cache and relic',
+ 'Diagonal chambers along the artery'
+]
+function carve(i,size,tiles,seals,cache,relic){
+ const mid=2*Math.floor(size/4)+1,last=size-2
+ function room(x,z,r){
+  for(let a=Math.max(1,x-r);a<=Math.min(last,x+r);a++)
+   for(let b=Math.max(1,z-r);b<=Math.min(last,z+r);b++)tiles[b*size+a]=1
+ }
+ function chamber(n){room(n%size,Math.floor(n/size),2)}
+ if(i===2)seals.forEach(chamber)
+ if(i===5)room(mid,mid,2+2*Math.floor(size/18))
+ if(i===6){chamber(cache);chamber(relic)}
+ for(let k=1;k<=last;k++){
+  if(i===0||i===3)tiles[mid*size+k]=1
+  if(i===3)tiles[k*size+mid]=1
+  if(i===1||i===4)for(const j of [3,last-2]){
+   tiles[k*size+j]=1
+   if(i===4)tiles[j*size+k]=1
+  }
+  if(i===7&&k%2===1)room(k,k,1)
+ }
+}
 export function maze(i,level){
  let seed=(i+1)*823+level*5077
  function random(){seed=(Math.imul(1664525,seed)+1013904223)>>>0;return seed/4294967296}
@@ -131,6 +173,7 @@ export function maze(i,level){
  const candidates=[...new Set([...ends,...ordered])].filter(n=>n!==start&&n!==relic)
  const cache=candidates.shift()
  const seals=candidates.slice(0,needed).sort((a,b)=>depth.get(a)-depth.get(b))
+ carve(i,size,tiles,seals,cache,relic)
  const point=n=>({x:(n%size)*cell,z:Math.floor(n/size)*cell})
  const at=(x,z)=>Math.round(z/cell)*size+Math.round(x/cell)
  return {size,tiles,start,cache,seals,relic,point,at,level,i}
@@ -160,12 +203,18 @@ export function objective(m,r){
  const next=m.seals.find(n=>!r.lit.includes(n))
  return next??m.relic
 }
-export function attune(c,m){
+export function attune(c,m,plantCache=false){
  const z=c.zones[c.at],v=z.voyage,r=v.route,n=explore(m,r)
  if(n===m.cache&&!r.cache){
-  r.cache=true;v.secrets.push(v.level);z.bio+=16;c.eco.insight++
+  r.cache=true;v.secrets.push(v.level)
+  if(plantCache){
+   v.grafts??=[];v.grafts.push(v.level)
+   return 'graft'
+  }
+  z.bio+=16;c.eco.insight++
   return 'cache'
  }
+ if(plantCache)return 'empty'
  if(n===m.relic&&r.lit.length===m.seals.length){
   v.claimed=true;v.charted.push(r.visited.length);v.route=null
   return 'relic'
@@ -212,4 +261,18 @@ export function nursery(z,player=null){
  const cost=1000-s.bio
  s.bio=z.bio-cost;s.undo=null
  return {cost,s}
+}
+
+// Explain the bottleneck on this district's actual network. Work can continue
+// while the player explores, but the expedition board pauses the simulation.
+export function supplyHint(z,key){
+ const boxes=z.nodes.filter(n=>defs[n.kind].storage&&n.key===key)
+ if(!boxes.length){
+  const source=Object.values(defs).find(d=>d.stage<=z.stage&&d.outputs.includes(key)&&!d.pass)
+  return (source?.name||'Supply')+' → '+key+' vacuole'
+ }
+ if(!boxes.some(n=>live(z,n)))return 'Check tank status in Production'
+ if(boxes.some(n=>live(z,n)&&n.inv[key]>0))return 'Stock held in reserve'
+ if(!boxes.some(n=>z.links.some(l=>l.to===n.id&&l.key===key)))return 'Connect the '+key+' supply'
+ return 'Waiting for '+key
 }

@@ -1,4 +1,7 @@
-import {accessible,exits,frontiers} from './frontier'
+import './accessibility'
+import {controller} from './controller'
+const padInput=controller()
+import {accessible,exits,frontiers,passageKey} from './frontier'
 import {enterHollow} from './hollow'
 import {expedition} from './expeditions'
 let passage=null
@@ -9,7 +12,7 @@ function surface(recovered=false){
 }
 function descendHollow(){
  clearInput();choose('gather',false)
- passage=enterHollow(book,canvas,render,surface,flourish,say)
+ passage=enterHollow(book,canvas,render,surface,flourish,say,preferences.bindings)
  if(passage){resumeView();save()}
 }
 import {sites,ecosystem,deposits,gateEntry,routine,routines} from './ecology'
@@ -44,7 +47,7 @@ let fly=false,flyTime=0
 import {T,bake,ghostMat,clock,heal,sky,group,glow,shade,dispose,v,orb,rand,range,rgb} from './art'
 import {machine,biomass,organism,tube} from './life'
 import {hand,renderIcons} from './equipment'
-import {world} from './world'
+import {world,walkFactory} from './world'
 import {newGame,defs,health,dist,cap,cost,valid,plant,harvest,get,linkInfo,connect,remove,status,connected} from './sim'
 import {software} from './soft'
 let soft=null,ghost=null,clean=false,pulses={},decorations=[]
@@ -55,7 +58,8 @@ const stages=['gather','collector','digester','vacuole','colony','fork','link','
 let yaw=0,resource='water',strong=false,pin=0,copySettings=null,selection=[],stampIndex=-1,pendingStamp,partners=[],pendingFile,remapping=''
 const num=x=>Number(x||0).toFixed(1)
 const fmt=x=>Math.round(x*100)/100
-const preferences=(()=>{try{return JSON.parse(localStorage.getItem('gut-options'))||{}}catch{return {}}})()
+const preferences=(()=>{try{const value=JSON.parse(localStorage.getItem('gut-options'));return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}catch{return {}}})()
+if(preferences.still===undefined)preferences.still=matchMedia('(prefers-reduced-motion: reduce)').matches
 function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
 const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Host requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
@@ -67,28 +71,60 @@ let render,scene,cam,land,tool,models={},icons={},preview,ringLight,nodes=new Ma
 let sound=true,context,master
 let book=campaign(state),checkpoint=null,speed=1,opening=true,loaded=false,quality=1,ending=0,lastActivity=0
 let slot=1,token=null,files,saveError='',listed=[]
-const snapshot=()=>({book,player,sound,zoom,checkpoint,quality})
+const snapshot=()=>({book,player,sound,zoom,checkpoint,quality,underground:!!passage})
 function install(a){
  book=a.book;state=book.zones[book.at];player={...a.player,vy:0,y:1.79}
- checkpoint=a.checkpoint||null;sound=a.sound??true;zoom=a.zoom||1;quality=a.quality??1;loaded=true
+ underground=!!a.underground&&!!state.voyage?.route;checkpoint=a.checkpoint||null;sound=a.sound??true;zoom=a.zoom||1;quality=a.quality??1;loaded=true
 }
 const voice=narrator(()=>book,()=>sound)
 const say=voice.say
 const names=Object.keys(defs)
 let skyCache={}
+let underground=false
+const keyName=code=>passageKey(preferences.bindings,code)
+function firstLink(){
+ return book.stage===1&&book.at===0&&!connected(state,state.nodes[1],'food')
+}
 const ecoUI=biomeUI({campaign:()=>book,player:()=>player,icons:()=>icons,dialog,resume:resumeView,save,tone:flourish,refresh,say,scanner:()=>choose('gather',false)})
 const lens=microscope({campaign:()=>book,player:()=>player,icons:()=>icons,dialog,action,
  commit:(changed=true)=>{if(book.trial!==null)book.interventions++;if(changed){choose('gather',false);sync()}save()},
  tone:(f=385)=>flourish(f),speed:change=>{if(change)speed=speed===1?2:speed===2?4:1;return speed}})
+async function loadSky(pic){
+ // Retry once from the original texture if the compact asset fails or stalls.
+ for(const ext of ['webp','png']){
+  const abort=new AbortController()
+  const timer=setTimeout(()=>abort.abort(),12000)
+  try{
+   const response=await fetch(pic+'.'+ext,{signal:abort.signal})
+   if(!response.ok)continue
+   const url=URL.createObjectURL(await response.blob())
+   try{return await new T.TextureLoader().loadAsync(url)}
+   finally{URL.revokeObjectURL(url)}
+  }catch(error){if(ext==='png')throw error}
+  finally{clearTimeout(timer)}
+ }
+ throw Error('Panorama unavailable')
+}
 async function backdrop(i){
  const pic=skies[i]
- if(!skyCache[pic])skyCache[pic]=new T.TextureLoader().loadAsync(pic+'.png')
- let tex=await skyCache[pic]
- if(state.index!==i)return
- tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;sky.value=tex;soft?.setSky(tex.image)
+ const pending=skyCache[pic]??=loadSky(pic)
+ try{
+  const tex=await pending
+  if(state.index!==i)return
+  tex.wrapS=tex.wrapT=T.MirroredRepeatWrapping;sky.value=tex;soft?.setSky(tex.image)
+ }catch(error){
+  if(skyCache[pic]===pending)delete skyCache[pic]
+  throw error
+ }
+}
+function downloadSave(text){
+ const a=document.createElement('a')
+ a.download='Gut-Feeling-slot-'+slot+'-recovery.json'
+ a.href=URL.createObjectURL(new Blob([text],{type:'application/json'}))
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
 }
 function save(){
- if(opening)return true
+ if(opening||halted)return true
  try{
   token=files.write(slot,snapshot(),token);saveError='';return true
  }catch(e){
@@ -101,17 +137,18 @@ function restore(){
   files=saves(localStorage);slot=files.current()
   const entry=files.read(slot)
   if(entry.data){token=entry.token;install(entry.data)}
+  else if(entry.broken)saveError='Unreadable saves · Choose a slot to replace'
  }catch{saveError='Storage unavailable. You can play but progress will be lost.'}
 }
 function manager(){
- if(!opening&&!save()){dialog('Save unavailable','<p>'+saveError+'</p>'+btn('close','Back'));return}
+ if(!opening&&!save()){dialog('Save unavailable','<p>'+saveError+'</p>'+btn('recover','Download current progress',0,true)+btn('close','Back'));return}
  try{listed=slots.map(i=>files.read(i))}
  catch{dialog('Save unavailable','<p>Allow local storage in this browser to use save files.</p>'+btn('close','Back'));return}
  let rows=listed.map(({broken,data},j)=>{
   let i=j+1,b=data?.book,here=!opening&&slot===i
   let info=b?(b.result==='win'?'Free build':b.trial!==null?'Dinner test':b.result==='loss'?'Dinner review':'Chapter '+b.stage+' of 6')+' · '+b.zones.reduce((n,z)=>n+z.nodes.length,0)+' organisms':'Start from the Cradle'
   let date=data?.savedAt?new Date(data.savedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):''
-  return '<section class="file '+(here?'current':'')+'"><div class="landscape" style="background-image:url('+skies[b?.at??0]+'.png)"></div><div class="fileinfo"><header>Slot '+i+(here?' · Playing':opening&&loaded&&slot===i?' · Last played':'')+'</header><h3>'+(broken?'Unreadable save':b?regions[b.at]:'Empty slot')+'</h3><small>'+(broken?'Cannot load this file':info)+'</small><small>'+date+'</small></div><div class="filebuttons">'+
+  return '<section class="file '+(here?'current':'')+'"><div class="landscape" style="background-image:url('+skies[b?.at??0]+'.webp)"></div><div class="fileinfo"><header>Slot '+i+(here?' · Playing':opening&&loaded&&slot===i?' · Last played':'')+'</header><h3>'+(broken?'Unreadable save':b?regions[b.at]:'Empty slot')+'</h3><small>'+(broken?'Cannot load this file':info)+'</small><small>'+date+'</small></div><div class="filebuttons">'+
   (b?btn(here?'close':'loadfile',here?'Resume':'Continue',i,true):broken?'':btn('newfile','New game',i,true))+
   (b||broken?btn('replace','Start over',i):!opening?btn('copyfile','Copy current',i):'')+btn('importfile','Import',i)+(b?btn('exportfile','Export',i):'')+'</div></section>'
  }).join('')
@@ -139,11 +176,12 @@ function enter(fresh=false,copy=false){
  if(master)master.gain.value=sound?.22:0
  opening=false;$('start').hidden=true;$('ui').hidden=false;startSound();lastActivity=t
  if(book.result==='loss'){action('report');return}
+ if(underground){underground=false;descendHollow()}
  if(!mobile){
   viewMouse.acquire()
-  message('Mouse to look · Hold RMB to scan · L for cursor · Esc to pause',4)
+  if(!firstLink()&&!passage)message('Mouse to look · Hold RMB to scan · L for cursor · Esc to pause',4)
  }
- if(!copy){if(!fresh&&loaded&&book.seen.intro)say(book.trial!==null?'backDinner':state.voyage?.route?'backHollow':book.result==='win'?'backWin':'return',true,true);else{say('intro');say('brief')}}
+ if(!copy){if(!fresh&&loaded&&book.seen.intro)say(book.trial!==null?'backDinner':passage?'backHollow':book.result==='win'?'backWin':'return',true,true);else{say('intro');say('brief')}}
  save()
 }
 function size(){
@@ -158,7 +196,7 @@ function startSound(){
  if(!context){
   context=new AudioContext();master=context.createGain();master.gain.value=.22;master.connect(context.destination)
  }
- if(context.state==='suspended')context.resume().catch(()=>{})
+ if(context.state==='suspended'||context.state==='interrupted')context.resume().catch(()=>{})
  }catch{}
 }
 function note(f=400,d=.14,g=.2,delay=0,slide=1){
@@ -170,7 +208,7 @@ function note(f=400,d=.14,g=.2,delay=0,slide=1){
 }
 let beat=0,nextPulse=0
 function score(){
- if(!context||!sound||book.quiet||context.currentTime<nextPulse)return
+ if(context?.state!=='running'||!sound||book.quiet||context.currentTime<nextPulse)return
  const danger=state.bloom>35||state.pressure>40,delay=danger?.43:book.phase==='sleep'?.94:.73
  const root=[130.81,146.83,110,164.81][book.at%4],i=beat%16
  const notes=[1,1.5,2,2.25,2.5,3,3.75]
@@ -247,7 +285,7 @@ function choose(kind,beep=true){
  for(let b of $('slots').children)b.classList.toggle('selected',b.dataset.slot===kind)
  if(beep){note(390,.142,.25,0,1.42);recoil=.36}
 }
-function soundIcon(){$('wave').setAttribute('d',sound?'M16.5 8.5q3 3.5 0 7 M19 5.5q6 6.5 0 13':'M16 9l6 6m0-6-6 6')}
+function soundIcon(){$('sound').setAttribute('aria-pressed',String(sound));$('wave').setAttribute('d',sound?'M16.5 8.5q3 3.5 0 7 M19 5.5q6 6.5 0 13':'M16 9l6 6m0-6-6 6')}
 function message(str,d=2.6){$('announce').hidden=false;$('announce').textContent=str;msgTime=t+d}
 function place2d(q){
  let a=v(q.x,q.y,q.z).project(cam)
@@ -273,7 +311,7 @@ function marker(i,q,y,label){
   if(sites.includes(q)&&!ecosystem(book).found.includes(q.id))action(dist(q,player)<=2.7?'collect':'track',q.id)
   else if(q.gate!==undefined)arrive(q.gate)
   else if(state.patches.includes(q))targets()
-  else if(state.nodes.includes(q)&&mode==='link'){startSound();linkClick(q)}
+  else if(state.nodes.includes(q)&&(mode==='link'||firstLink())){startSound();if(mode!=='link')choose('link',false);linkClick(q)}
   else if(mode==='gather'&&state.buds.includes(q)&&harvest(state,state.buds.indexOf(q))){
    startSound();burst(q,t,'#beff4f');float(q,'+6 biomass');flourish(445);save()
   }
@@ -324,6 +362,15 @@ function hud(){
  if(pinned)setText('pinned',indexName(pinned)+' · '+status(pinned)+' · '+num(pinned.rate)+'/s')
  $('adapt').classList.toggle('ready',!!book.points)
  let [name,desc,which,sub]=task(book)
+ const guideLink=firstLink(),firstBud=guideLink&&!state.harvests&&mode==='gather'&&state.time<30
+ $('ui').classList.toggle('firstLink',guideLink&&state.time<60&&!mobile&&!book.job)
+ if(firstBud){
+  name='Gather a green bud'
+  desc=mobile?'Tap a glowing bud for 6 biomass.':'Aim at a glowing bud. Click or press '+keyName('KeyE')+' for 6 biomass.'
+ }else if(guideLink){
+  desc=mode!=='link'?(mobile?'Tap Link':('Press '+keyName('KeyF')))+' to connect the Collector to the Digester.':
+   src===state.nodes[0]?'Select the Digester to deliver food.':src===state.nodes[1]?'Select the Collector to supply food.':src?'Select a partner or deselect the source.':'Select the Collector, then the Digester.'
+ }
  if(name!==oldGoal){
   if(oldGoal&&state.harvests)note(488,.222,.13,0,1.45)
   oldGoal=name
@@ -331,7 +378,7 @@ function hud(){
  setText('speaker',name+(sub&&sub.includes('/')?' · '+sub:''))
  let direct=defs[which]||['gather','link'].includes(which)
  $('next').hidden=!!direct&&mode===which
- setText('next',direct?'Select '+title(which):which==='frontier'?'Expeditions · Y':which==='map'||which==='free'?'Open atlas   ↗':which==='evolve'?'Evolve   ↗':'Check production   ↗')
+ setText('next',firstBud?'Skip to linking':direct?'Select '+title(which):which==='frontier'?'Expeditions · Y':which==='map'||which==='free'?'Open atlas   ↗':which==='evolve'?'Evolve   ↗':'Check production   ↗')
  setText('intro',desc)
  let ht=$('toolhint'),kind=curHover||mode
  ht.hidden=!(curHover||mode!=='gather')
@@ -350,10 +397,13 @@ function hud(){
   if(d<=2.7||a.id===ecology.track||focusing)marker(i++,a,2.35,a.name+(d<=2.7?' · E Sample':' · '+d.toFixed(1)+' m'))
  }
  if(which==='gather'&&mode!=='gather')$('intro').textContent='Select the scanner in slot 1 and tap a glowing green bud to gather.'
- if(which==='gather'&&mode==='gather'){
+ if(guideLink&&!firstBud&&mode==='gather'&&!focusing){
+  for(const n of state.nodes.slice(0,2))marker(i++,n,defs[n.kind].height+.18,title(n.kind))
+ }
+ if(firstBud||which==='gather'&&mode==='gather'){
   let opts=state.buds.filter(b=>b.ready<=state.time).sort((a,b)=>dist(a,player)-dist(b,player))
   let visible=opts.find(q=>{let p=place2d({...q,y:1.46});return !p.behind&&p.x>65&&p.x<innerWidth-65&&p.y>100&&p.y<innerHeight-116})
-  if(visible)marker(i++,visible,1.42,'Biomass')
+  if(visible)marker(i++,visible,1.42,mobile?'Tap bud':'Biomass')
   else if(opts.length)$('intro').textContent=lookLocked?'Look for a glowing bud. Centre the reticle on it and click.':'Drag to look around, then select a glowing bud.'
   else $('intro').textContent='The buds are regrowing. Your colonies also produce biomass when fed.'
  }
@@ -362,7 +412,7 @@ function hud(){
   if(book.zones[gate])marker(i++,{x:side*10.75,z:0,gate},2.5,'Gate · '+regions[gate])
  }
  const north=exits(book)[2]
- if(mode==='gather'&&north>=0)marker(i++,{x:0,z:-10.6,gate:north},3.1,'North · '+regions[north]+' · Y')
+ if(mode==='gather'&&north>=0&&(!guideLink||state.time>=60))marker(i++,{x:0,z:-10.6,gate:north},3.1,'North · '+regions[north]+' · Y')
  if(mode==='gather'&&book.stage>=4&&state.bloom>0)for(let p of state.patches)marker(i++,p,1.85,p.kind+' · '+Math.ceil(p.strength))
  if(defs[mode]?.pad)for(let [x,z] of pads[defs[mode].pad])marker(i++,{x,z},.45,defs[mode].pad+' pad')
  if(keys.AltLeft||keys.AltRight)for(let l of state.links){
@@ -374,6 +424,7 @@ function hud(){
    if(n===src)continue
    let q=src&&linkInfo(state,src,n,n===portNode?port:'',strong)
    if(q?.error)continue
+   if(!src&&guideLink&&!state.nodes.slice(0,2).includes(n))continue
    if(!src&&which==='link'&&![...inputs(n),...outputs(n)].includes(sub))continue
    marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid:''))
   }
@@ -387,12 +438,47 @@ function camera(pose){
  if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
  cam.position.set(pose.x,pose.y,pose.z);cam.updateMatrixWorld()
 }
+let halted=false
+function padPress(code){
+ if(panel.open||opening){
+  if(code==='back'){if(panel.open)resumeView();return}
+  const root=panel.open?panel:$('start')
+  const items=Array.from(root.querySelectorAll('button:enabled,a[href],select:enabled,input:enabled')).filter(el=>el.getClientRects().length)
+  if(!items.length)return
+  const i=items.indexOf(document.activeElement)
+  if(code==='accept'){(items[i]||items[0]).click();return}
+  const next=i<0?0:(i+(code==='next'?1:-1)+items.length)%items.length
+  items[next].focus({focusVisible:true})
+  return
+ }
+ lastActivity=t
+ if(fly||clean){cleanView(false);return}
+ if(passage){passage.key(code);return}
+ if(code==='cancel'){choose('gather');return}
+ if(code==='KeyE'){useAtCentre();return}
+ if(code==='KeyF'){choose(mode==='link'?'gather':'link');return}
+ if(code==='KeyR'){yaw=(yaw+Math.PI/4)%(2*Math.PI);return}
+ if(code==='Space'){gait.queue=.14;return}
+ const cmd={KeyP:'pause',KeyQ:'scope',KeyB:'build',KeyM:'atlas',Tab:'flow',KeyJ:'journal',KeyY:'frontier',KeyC:'ecohub'}[code]
+ if(cmd)action(cmd)
+}
+let padAvailable=!!navigator.getGamepads
+function pollPad(dt){
+ if(!padAvailable||document.hidden||!document.hasFocus())return
+ let pad
+ try{pad=Array.from(navigator.getGamepads()).find(p=>p?.mapping==='standard')}
+ catch{padAvailable=false;return}
+ padInput.poll(pad,opening||panel.open,!!passage,dt,look,padPress)
+}
+
 function frame(now){
+ if(halted)return
  let elapsed=Math.min(.35,(now-lastTime)/1000),dt=Math.min(.125,elapsed);lastTime=now
+ pollPad(dt)
  if(passage&&!document.hidden&&!panel.open){
   t+=dt;acc+=elapsed*speed
   while(acc>=.25){simulate(book,event,signal);acc-=.25}
-  passage.draw(dt,t,keys,preferences.still);score()
+  passage.draw(dt,t,keys,preferences.still,padInput.move.x||padInput.move.y?padInput.move:stick);score()
   if(t-lastSave>2){save();lastSave=t}
  }else if(lens.inside()&&!document.hidden){
   if(lens.running()){
@@ -407,7 +493,7 @@ function frame(now){
    if(t>=ending){cleanView(false);say('encore',true);requestAnimationFrame(frame);return}
    reel(Math.min(3,Math.floor((t-flyTime)/7.5)))
   }
-  t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:{...player,y:player.y+motion*.033+gait.dip};camera(pose);if(!opening&&!ending)acc+=elapsed*speed
+  t+=dt;clock.value=t;if(!fly&&!opening)move(dt);let pose=fly?tourPose(t-flyTime):opening?preferences.still?{x:0,z:7.65,y:1.64,yaw:.158,pitch:-.021}:{x:.36*Math.sin(t*.19),z:7.65,y:1.64+.13*Math.sin(t*.31),yaw:.158+.04*Math.cos(t*.18),pitch:-.021}:{...player,y:player.y+motion*.033+gait.dip};camera(pose);if(!opening&&!ending)acc+=elapsed*speed
   while(acc>=.25&&!ending){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
@@ -436,7 +522,7 @@ function frame(now){
 }
 async function boot(){
  restore()
- const gl=canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})
+ const gl=!new URLSearchParams(location.search).has('compat')&&canvas.getContext('webgl2',{antialias:true,alpha:true,powerPreference:'high-performance'})
  if(gl)render=new T.WebGLRenderer({canvas,context:gl,antialias:true,alpha:true})
  scene=new T.Scene();cam=new T.PerspectiveCamera(65,1,.044,100)
  await backdrop(book.at)
@@ -448,14 +534,45 @@ async function boot(){
  land=world(scene);samples=specimens(scene);tool=hand(models);swim=school(scene);guards=patrol(scene);finish=optics(render);makeBuds();sync()}
  initUI();bind();scaleUI()
  window.addEventListener('resize',size)
+ if(gl)canvas.addEventListener('webglcontextlost',e=>{
+  e.preventDefault()
+  const ok=save()
+  halted=true
+  clearInput();voice.stop();viewMouse.release()
+  if(panel.open)panel.close()
+  showRecovery('Graphics interrupted',opening?'The graphics device disconnected.':ok?'Progress saved in slot '+slot+'. Reload to continue.':'Saving failed. Download your progress before reloading.',!ok)
+ },{once:true})
+ window.dispatchEvent(new Event('biome-ready'))
  $('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
- $('play').onclick=()=>enter()
+ $('play').onclick=()=>{if(saveError&&files&&!loaded)manager();else enter()}
  $('files').onclick=manager
  $('files').textContent='Save files  ·  Slot '+slot
  if(saveError)$('files').textContent=saveError
  requestAnimationFrame(frame)
 }
-boot().catch(e=>{$('load').innerHTML='<h2>Couldn’t grow the biome</h2><p>'+e.message+'</p><button onclick="location.reload()">Try again</button>';console.error(e)})
+function showRecovery(title,detail,offerBackup=false){
+ const screen=$('load')
+ screen.hidden=false;screen.style.zIndex='1000'
+ const heading=document.createElement('h2'),p=document.createElement('p')
+ heading.textContent=title;p.textContent=detail
+ screen.replaceChildren(heading,p)
+ function button(text,click){
+  const b=document.createElement('button')
+  b.className='btn primary';b.textContent=text;b.onclick=click;screen.append(b)
+ }
+ if(offerBackup)button('Download current progress',()=>downloadSave(JSON.stringify(snapshot())))
+ button('Try again',()=>location.reload())
+ const url=new URL(location.href)
+ if(!url.searchParams.has('compat')){
+  url.searchParams.set('compat','1')
+  button('Use compatibility graphics',()=>location.assign(url))
+ }
+ screen.querySelector('button').focus()
+}
+boot().catch(e=>{
+ showRecovery('Couldn’t grow the biome','Check your connection or try compatibility graphics.')
+ console.error(e)
+})
 function event(kind,n){
  if(kind==='host')say(n)
  if(kind==='bio'){float(n,'+1');note(523,.16,.056,0,1.26)}
@@ -463,31 +580,24 @@ function event(kind,n){
  if(kind==='point'){flourish(390);message('Adaptation ready · Evolve with the star',4)}
  if(kind==='puff'&&book.stage===1)say('release')
 }
-function walk(dx,dz){
- let p={x:player.x+dx,z:player.z+dz}
- for(let n of state.nodes){
-  let r=defs[n.kind].r+.29,d=dist(p,n)
-  if(d<r&&d>.0001){p.x=n.x+(p.x-n.x)*r/d;p.z=n.z+(p.z-n.z)*r/d}
- }
- let k=Math.min(1,11.34/(Math.hypot(p.x,p.z)||1));player.x=p.x*k;player.z=p.z*k
-}
+function walk(dx,dz){walkFactory(player,state.nodes,dx,dz)}
 function move(dt){
  function held(code){
   if(keys[code]){delete pulses[code];return 1}
   if(pulses[code]){delete pulses[code];return .055/Math.max(.004,dt)}
   return 0
  }
- player.reach=preferences.reach?20:12;let x=(held('KeyD')-held('KeyA'))+stick.x,z=(held('KeyW')-held('KeyS'))-stick.y
+ player.reach=preferences.reach?20:12;let x=(held('KeyD')-held('KeyA'))+stick.x+padInput.move.x,z=(held('KeyW')-held('KeyS'))-stick.y-padInput.move.y
 
  player.yaw+=dt*1.8*(held("ArrowLeft")-held("ArrowRight"))
  player.pitch=T.MathUtils.clamp(player.pitch+dt*1.32*(held("ArrowUp")-held("ArrowDown")),-1.48,1.48)
- stride(gait,player,dt,x,z,keys.ShiftLeft||keys.ShiftRight,focusing,preferences.still,walk,footfall)
+ stride(gait,player,dt,x,z,keys.ShiftLeft||keys.ShiftRight||padInput.move.run,focusing,preferences.still,walk,footfall)
  motion=gait.bob
  if(Math.abs(player.x)>10.42&&Math.abs(player.z)<1.65&&exits(book)[player.x<0?0:1]>=0){clearInput();arrive(exits(book)[player.x<0?0:1],true);return}
  if(player.z< -10.42&&Math.abs(player.x)<1.65&&exits(book)[2]>=0){clearInput();arrive(exits(book)[2]);return}
 }
 function footfall(kind,force){
- if(kind==='jump'){say('jump');return}
+ if(kind==='jump'){note(112,.12,.12,0,1.85);say('jump');return}
  const land=kind==='land',pitch=land?93:126+Math.random()*22
  note(pitch,.155,land?.24:.11*force,0,.42)
  note(pitch*1.72,.092,land?.105:.054*force,.032,1.64)
@@ -547,12 +657,13 @@ function aim(){
    if(!choices.includes(port))port=''
    let q=src&&linkInfo(state,src,node,port,strong)
    info=!src?'Select '+title(node.kind):src===node?'Select another organism':q.error||((q.same?'Remove ':'Connect ')+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
+   if(firstLink()&&!src&&!state.nodes.slice(0,2).includes(node))info=''
    if(choices.length>1)info+='<br>Wheel · '+choices.join(' / ')
   }else if(focusing)info=scan(state,node,indexName)
   else info='<strong>'+title(node.kind)+'</strong> · '+status(node)+'<br>Click to inspect'+(lookLocked?' · Hold RMB to scan':'')
- }else if(bud!==-1)info=state.buds[bud].ready>state.time?'Regrowing · '+Math.ceil(state.buds[bud].ready-state.time)+'s':'<strong>Gather</strong> · +6 biomass'
+ }else if(bud!==-1)info=state.buds[bud].ready>state.time?'Regrowing · '+Math.ceil(state.buds[bud].ready-state.time)+'s':'<strong>Click to gather</strong> · +6 biomass'
  else if(focusing)info='Aim at an organism to scan'
- el.hidden=!info||curHover!==''||mobile||(!pos.x&&!pos.y&&!lookLocked&&mode==='gather')
+ el.hidden=!info||(!lookLocked&&mode==='link'&&(!pos.x&&!pos.y||!canvas.matches(':hover')))||curHover!==''||mobile||(!pos.x&&!pos.y&&!lookLocked&&mode==='gather')
  if(!el.hidden){
   if(el.innerHTML!==info)el.innerHTML=info
   if(focusing&&node){
@@ -563,6 +674,11 @@ function aim(){
   el.style.left=Math.min(innerWidth-134,Math.max(134,x))+'px'
   el.style.top=(y>innerHeight-242?y-84:y+27)+'px'
  }
+}
+function useAtCentre(){
+ const sample=mode==='gather'&&stampIndex<0&&sites.find(a=>a.region===book.at&&!ecosystem(book).found.includes(a.id)&&dist(a,player)<=2.7)
+ if(sample)action('collect',sample.id)
+ else interact({x:0,y:0})
 }
 function interact(pt){
  if(passage){passage.use();return}
@@ -621,7 +737,7 @@ function setView(z){
  nodes.clear();lines.clear();state=z
  backdrop(z.index).catch(()=>message('Panorama unavailable'))
  sync()
- canvas.animate([{opacity:.1,filter:'blur(9px)'},{opacity:1,filter:'blur(0)'}],780)
+ if(!preferences.still)canvas.animate([{opacity:.1,filter:'blur(9px)'},{opacity:1,filter:'blur(0)'}],780)
 }
 function reel(i){
  if(shot===i)return
@@ -667,7 +783,7 @@ const viewMouse=mouseLook(document,canvas,{
   document.body.classList.toggle('windowLook',kind==='window')
   document.body.classList.toggle('fps',lookLocked)
   $('cursorMode').textContent=lookLocked?'L · Free cursor':'L · Mouse look'
-  if(kind==='window')message('Mouse look limited to this window · L for cursor',3)
+  if(kind==='window'&&!firstLink())message('Mouse look limited to this window · L for cursor',3)
  }
 })
 function look(dx,dy){
@@ -692,8 +808,8 @@ function bind(){
  $('restore').onclick=()=>cleanView(false)
  const coords=e=>({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight})
  window.addEventListener('pagehide',save)
- window.addEventListener('blur',clearInput)
- document.addEventListener('visibilitychange',()=>{if(document.hidden){clearInput();save()}})
+ window.addEventListener('blur',()=>{clearInput();Object.assign(padInput.move,{x:0,y:0,run:false})})
+ document.addEventListener('visibilitychange',()=>{lastTime=performance.now();if(document.hidden){clearInput();save()}})
  panel.addEventListener('cancel',e=>{e.preventDefault();resumeView()})
  $('cursorMode').hidden=mobile
  if(mobile)$('entryControls').textContent='Drag to look · Tap to interact'
@@ -752,7 +868,7 @@ function bind(){
  }
  pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);joystick(e)}
  pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))joystick(e)}
- pad.onpointerup=pad.onpointercancel=()=>{stick={x:0,y:0};pad.firstElementChild.style.transform=''}
+ pad.onpointerup=pad.onlostpointercapture=pad.onpointercancel=()=>{stick={x:0,y:0};pad.firstElementChild.style.transform=''}
  window.addEventListener('keydown',e=>{
   if(remapping){
    e.preventDefault()
@@ -765,6 +881,7 @@ function bind(){
    remapping='';action('bindings');return
   }
   const code=mapped(e.code)
+  if(halted)return
   if(opening){if(!panel.open&&code==='Enter'&&!document.activeElement.closest('button,a')){e.preventDefault();$('play').click()}return}
   lastActivity=t
   if(panel.open){
@@ -773,8 +890,9 @@ function bind(){
    if(code==='KeyC'&&!e.repeat&&panel.dataset.menu==='ecology'){resumeView();return}
    if(code==='KeyG'&&!e.repeat&&lens.inside()){action('reflex');return}
    if(code==='KeyQ'&&!e.repeat&&lens.inside()){resumeView();return}
-   let page={Tab:'flow',KeyB:'build',KeyM:'atlas',KeyJ:'journal'}[code]
-   if(page&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&(code!=='Tab'||panel.dataset.menu==='flow')){e.preventDefault();if(panel.dataset.menu===page)resumeView();else action(page)}
+   if(e.code==='Tab')return
+   let page={KeyB:'build',KeyM:'atlas',KeyJ:'journal'}[code]
+   if(page&&!e.repeat&&!e.ctrlKey&&!e.metaKey){e.preventDefault();if(panel.dataset.menu===page)resumeView();else action(page)}
    return
   }
   if(ending){if(['Escape','KeyV','Space','Enter'].includes(code)){e.preventDefault();cleanView(false)}return}
@@ -801,15 +919,10 @@ function bind(){
    case 'KeyJ':action('journal');break
    case 'KeyT':action('speed');break
    case 'KeyH':cleanView(!clean);break
-   case 'KeyE':{
-    const a=mode==='gather'&&stampIndex<0&&sites.find(a=>a.region===book.at&&!ecosystem(book).found.includes(a.id)&&dist(a,player)<=2.7)
-    if(a)action('collect',a.id)
-    else interact({x:0,y:0})
-    break
-   }
+   case 'KeyE':useAtCentre();break
    case 'KeyF':{
     const n=hit({x:0,y:0}).node
-    if(mode==='gather'&&n&&lookLocked){choose('link');linkClick(n)}
+    if(mode==='gather'&&n&&lookLocked&&(!firstLink()||state.nodes.slice(0,2).includes(n))){choose('link');linkClick(n)}
     else if(mode==='link'&&n&&lookLocked)linkClick(n,n===portNode?port:'')
     else choose(mode==='link'?'gather':'link')
     break
@@ -852,8 +965,8 @@ function row(n,cmd='inspect',meta=''){
  return '<button class="row" data-cmd="'+cmd+'" data-id="'+n.id+'"><img alt="" src="'+icons[n.kind]+'"><span><b>'+indexName(n)+'</b><small>'+buffers(n)+'</small></span><em>'+(meta||status(n))+'</em></button>'
 }
 function action(key,id){
- if(passage){if(key==='pause')surface();return}
- if(expedition(key,id,{book,player,btn,dialog,arrive,enter:descendHollow,replaceZone,save,flourish,say}))return
+ if(passage){if(key==='pause')surface();else if(key==='skipvoice')voice.stop();return}
+ if(expedition(key,id,{book,player,btn,dialog,arrive,enter:descendHollow,replaceZone,save,flourish,say,bindings:preferences.bindings}))return
  let n=get(state,id),[name,desc]=task(book)
  if(book.trial!==null&&['toggle','disconnect','reclaim','fix','attack','setrule','limit','manual'].includes(key))book.interventions++
  if(ecoUI(key==='ecohub'?(book.stage===1?'survey':'host'):key,id)||manage(key,id,n)||extra(key,id,n))return
@@ -880,6 +993,7 @@ function action(key,id){
  case 'take':if(accept(book,id)){resumeView();say('order');flourish(424);save()}else board();return
  case 'dropjob':book.job=null;save();board();return
  case 'skipvoice':voice.stop();return
+ case 'recover':downloadSave(JSON.stringify(snapshot()));return
  case 'files':manager();return
  case 'loadfile':case 'newfile':case 'copyfile':openFile(id,key);return
  case 'replace':dialog('Replace slot '+id+'?','<p>This permanently replaces the campaign and its dinner checkpoint in slot '+id+'. Your other saves will stay intact.</p>'+btn('files','Keep this save',0,true)+btn('newfile','Replace slot '+id+' and start over',id));return
@@ -887,7 +1001,7 @@ function action(key,id){
  case 'lock':
   resumeView()
   freeCursor=!freeCursor
-  if(freeCursor){viewMouse.release();message('Free cursor · L to return to mouse look')}
+  if(freeCursor)viewMouse.release()
   else viewMouse.acquire()
   return
  case 'close':resumeView();return
@@ -960,7 +1074,7 @@ function arrive(i,walking=false){
  if(entry){Object.assign(player,entry,{y:1.79,vy:0});resumeView()}
  else action('home')
  save();if(i>=4)say('front'+i,true);else say(skies[i]);flourish(345)
- canvas.animate([{opacity:.15,filter:'blur(12px)'},{opacity:1,filter:'blur(0)'}],620)
+ if(!preferences.still)canvas.animate([{opacity:.15,filter:'blur(12px)'},{opacity:1,filter:'blur(0)'}],620)
 }
 function extra(k,id,n){
  const c=book,stage=c.stage
@@ -978,9 +1092,9 @@ function extra(k,id,n){
   const keys=Object.keys(voice.lines)
   dialog('Internal monologue','<p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
   [...c.history].reverse().map(x=>btn('playline','▷  '+voice.lines[x],keys.indexOf(x))).join('')+btn('close','Back'),'journal');break}
- case 'narration':voice.stop();c.silent=!c.silent;if(!c.silent&&!sound)action('sound');action('journal');break
- case 'captions':c.captions=c.captions===false;voice.stop();action('journal');break
- case 'volume':c.volume=(c.volume??.89)>=.99?.25:Math.min(1,(c.volume??.89)+.25);action('journal');break
+ case 'narration':voice.stop();c.silent=!c.silent;if(!c.silent&&!sound)action('sound');save();action('journal');break
+ case 'captions':c.captions=c.captions===false;voice.refresh();save();action('journal');break
+ case 'volume':c.volume=(c.volume??.89)>=.99?.25:Math.min(1,(c.volume??.89)+.25);voice.refresh();save();action('journal');break
  case 'playline':resumeView();if(!sound)action('sound');c.silent=false;say(Object.keys(voice.lines)[id],true,true);break
  case 'toggle':n.paused=!n.paused;inspect(n);break
  case 'filter':case 'build':{
@@ -996,7 +1110,7 @@ function extra(k,id,n){
    (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
    '<div class="districts">'+regions.slice(0,4).map((name,i)=>{
     let z=i<c.stage?c.zones[i]:null,beacon=z?.nodes.find(n=>n.kind==='beacon')
-    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),url('+skies[i]+'.png)" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL  ↗'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
+    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),url('+skies[i]+'.webp)" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL  ↗'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
     (z?'<span>'+health(z)+'% recovery · '+r(z.nodes.filter(n=>defs[n.kind].yield).reduce((x,n)=>Math.max(x,n.vitality),0))+' peak vitality<br>'+r(z.hydration)+' water · '+r(z.pressure)+' pressure'+(i>=2?'<br>'+r(z.lining)+' lining · '+r(z.bloom)+' bloom':'')+'</span>':'')+'</button>'+
      ''+'</section>'
    }).join('')+'</div>'+
@@ -1100,13 +1214,13 @@ function field(){
 function manage(k,id,n){
  const c=book,z=state
  switch(k){
- case 'main':if(save())location.reload();else dialog('Unsaved progress','<p>'+saveError+'</p>'+btn('close','Resume'));break
- case 'credits':dialog('Gut Feeling','<p>Design by Aaron Annuscheit · Tiny Worlds · Three.js · Flite SLT voice · Procedural organic models and generated panoramas.</p><p>A stylised fictional digestive ecosystem.</p>'+btn('close','Back'));break
+ case 'main':if(save())location.reload();else dialog('Unsaved progress','<p>'+saveError+'</p>'+btn('recover','Download current progress',0,true)+btn('close','Resume'));break
+ case 'credits':dialog('Gut Feeling','<p>Design by Aaron Annuscheit · Tiny Worlds · Three.js · Tom · ElevenLabs · Procedural organic models and generated panoramas.</p><p>A stylised fictional digestive ecosystem.</p>'+btn('close','Back'));break
  case 'bindings':remapping='';dialog('Keyboard bindings','<p>Select an action and press a key. Shared keys swap. HUD hints use defaults.</p>'+Object.keys(actions).map((a,i)=>btn('bind',actions[a]+' · '+(Object.keys(preferences.bindings||{}).find(k=>mapped(k)===a)||a),i)).join('')+btn('defaults','Restore defaults')+btn('controls','Back'));break
  case 'bind':remapping=Object.keys(actions)[id];dialog('Press a key','<p>'+actions[remapping]+' · A–Y, Space, Tab or left Alt.</p>'+btn('bindings','Cancel'));break
  case 'defaults':preferences.bindings={};persist();action('bindings');break
  case 'uiscale':preferences.scale=({1:1.15,1.15:1.3,1.3:.85})[preferences.scale||1]||1;persist();scaleUI();action('controls');break
- case 'controls':dialog('Controls & accessibility',btn('bindings','Remap keyboard')+btn('uiscale','UI size · '+Math.round((preferences.scale||1)*100)+'%')+btn('invert','Invert Y · '+!!preferences.invert)+btn('still','Disable bob · '+!!preferences.still)+btn('reach','Extended reach · '+!!preferences.reach)+btn('sensitivity','Sensitivity · '+(preferences.sensitivity||1))+btn('full','Toggle fullscreen')+btn('settings','Back'));break
+ case 'controls':dialog('Controls & accessibility','<p>Controller · Sticks move and look. A uses, B cancels, X links, Y builds. Start pauses. Use the D-pad and A in menus.</p>'+btn('bindings','Remap keyboard')+btn('uiscale','UI size · '+Math.round((preferences.scale||1)*100)+'%')+btn('invert','Invert Y · '+!!preferences.invert)+btn('still','Disable bob · '+!!preferences.still)+btn('reach','Extended reach · '+!!preferences.reach)+btn('sensitivity','Sensitivity · '+(preferences.sensitivity||1))+btn('full','Toggle fullscreen')+btn('settings','Back'));break
  case 'full':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>message('Fullscreen unavailable'));break
  case 'sensitivity':preferences.sensitivity=(preferences.sensitivity||1)>=2?.5:(preferences.sensitivity||1)+.25;persist();action('controls');break
  case 'invert':case 'still':case 'reach':preferences[k]=!preferences[k];persist();action('controls');break
@@ -1158,10 +1272,10 @@ function manage(k,id,n){
  case 'importfile':{
   let f=document.createElement('input');f.type='file';f.accept='.json'
   f.onchange=async()=>{try{
-   if(f.files[0].size>=2097152)throw Error()
+   if(f.files[0].size>=8388608)throw Error()
    pendingFile=parseSave(await f.files[0].text())
    dialog('Import slot '+id+'?','<p>Chapter '+pendingFile.book.stage+' · This replaces any progress in this slot.</p>'+btn('files','Cancel',0,true)+btn('confirmimport','Import campaign',id))
-  }catch{dialog('Cannot import','<p>Choose an intact version 7 save under 2 MB. Your saves are unchanged.</p>'+btn('files','Back'))}}
+  }catch{dialog('Cannot import','<p>Choose an intact version 7 save under 8 MB. Your saves are unchanged.</p>'+btn('files','Back'))}}
   f.click();break}
  case 'confirmimport':if(pendingFile){listed[id-1].data=pendingFile;pendingFile=null;openFile(id,'loadfile')}break
  case 'exportfile':{

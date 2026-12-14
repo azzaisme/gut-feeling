@@ -71,7 +71,11 @@ void main(){
  float rnd=fract(sin(dot(key,vec3(127.1,311.7,73.9)))*43758.5453);
  vec3 local=fract(cell)-.5;
  float d=length(local)-.22*rnd;
- color+=vec3(.91,1.,.81)*(1.-smoothstep(.0,.05,abs(d)))*step(.73,rnd)*(.14+.49*max(local.y*4.,0.));
+ // Fade subpixel bubbles as a cell falls below a few pixels. Measuring
+ // continuous coordinates avoids derivative spikes at cell boundaries.
+ float footprint=max(length(dFdx(cell)),length(dFdy(cell)));
+ float bubble=(1.-smoothstep(.0,.05,abs(d)))*step(.73,rnd)*(1.-smoothstep(.08,.32,footprint));
+ color+=vec3(.91,1.,.81)*bubble*(.14+.49*max(local.y*4.,0.));
  float glints=pow(max(0.,dot(R,L)),80.)+pow(max(0.,dot(R,normalize(vec3(-.68,.65,.48)))),145.);
  float window=pow(max(0.,1.-abs(R.y-.53)),43.)*smoothstep(.05,.5,abs(R.x));
  color+=vec3(1.,.985,.83)*(1.09*glints+.52*window+.36*pow(reflected.g,6.));

@@ -1,54 +1,94 @@
 import recorded from './recorded.json' with {type:'json'}
 import lines from './lines.json' with {type:'json'}
 export function narrator(book,enabled){
- let audio=new Audio(),queue=[],timer,playing='',serial=0
- const speech=window.speechSynthesis
- let utterance=null
- function cancelSpeech(){
-  if(utterance){utterance=null;speech.cancel()}
- }
+ const audio=new Audio(),speech=window.speechSynthesis
  const caption=document.getElementById('caption')
+ let queue=[],timer,playing='',serial=0,utterance=null,active=false,textOnly=false
+ function refresh(){
+  if(!active)return
+  const c=book()
+  const volume=Number.isFinite(c.volume)?Math.max(0,Math.min(1,c.volume)):.89
+  audio.volume=volume
+  if(utterance)utterance.volume=volume
+  caption.hidden=!textOnly&&c.captions===false
+ }
+ function finish(){
+  serial++;active=false;clearTimeout(timer)
+  audio.onerror=audio.onended=audio.onplaying=null
+  audio.pause()
+  if(utterance){utterance=null;speech.cancel()}
+  caption.hidden=true
+ }
  function stop(){
-  serial++;cancelSpeech();audio.pause();clearTimeout(timer);playing='';queue=[];caption.hidden=true
+  finish();playing='';queue=[]
  }
  function next(){
   if(playing||!queue.length)return
-  let k=playing=queue.shift(),id=++serial
+  const k=playing=queue.shift(),id=++serial
   const c=book()
   if(!c.history.includes(k))c.history.push(k)
   c.seen[k]=true
-  caption.textContent=lines[k];caption.hidden=!c.captions&&c.captions!==undefined
+  active=true;textOnly=false
+  caption.textContent=lines[k];refresh()
   function done(){
    if(id!==serial)return
-   serial++;cancelSpeech();clearTimeout(timer);caption.hidden=true
+   finish()
    const pause=k.startsWith('find')||k==='win'?3400:k==='intro'?480:1450
    timer=setTimeout(()=>{playing='';next()},pause)
   }
-  timer=setTimeout(done,Math.max(5000,lines[k].length*68))
-  if(!enabled()||c.silent)return
-  // An old MP3 with the same filename may have entirely different words.
-  if(recorded[k]!==lines[k]){
-   const voices=speech?.getVoices().filter(v=>v.localService&&/^en(-|_|$)/i.test(v.lang))||[]
-   const voice=voices.find(v=>/^en[-_]AU$/i.test(v.lang))||voices[0]
-   if(!voice||!window.SpeechSynthesisUtterance)return
-   const u=utterance=new SpeechSynthesisUtterance(lines[k])
-   u.voice=voice;u.lang=voice.lang;u.volume=c.volume??.89;u.rate=.97
-   u.onstart=()=>{if(id===serial){clearTimeout(timer);timer=setTimeout(done,Math.max(18000,lines[k].length*125))}}
-   u.onend=()=>{if(id===serial){utterance=null;done()}}
-   u.onerror=()=>{if(id===serial)utterance=null}
-   try{speech.speak(u)}catch{utterance=null}
-   return
+  function timeout(ms){
+   clearTimeout(timer);timer=setTimeout(done,ms)
   }
-  audio.src='voice/'+k+'.mp3';audio.volume=c.volume??.89
+  const reading=Math.max(5000,lines[k].length*68)
+  timeout(reading)
+  if(!enabled()||c.silent)return
+  // A media error and rejected play promise can describe the same failure.
+  let recovered=false
+  function fallback(){
+   if(id!==serial||recovered)return
+   recovered=true
+   audio.onerror=audio.onended=audio.onplaying=null
+   audio.pause()
+   timeout(reading)
+   function showText(){
+    if(id!==serial)return
+    utterance=null;textOnly=true;refresh();timeout(reading)
+   }
+   try{
+    const voices=speech?.getVoices().filter(v=>v.localService&&/^en(-|_|$)/i.test(v.lang))||[]
+    const voice=voices.find(v=>/^en[-_]AU$/i.test(v.lang))||voices[0]
+    if(!voice||!window.SpeechSynthesisUtterance)return showText()
+    const u=utterance=new window.SpeechSynthesisUtterance(lines[k])
+    u.voice=voice;u.lang=voice.lang;u.volume=audio.volume;u.rate=.97
+    u.onstart=()=>{if(id===serial&&utterance===u)timeout(Math.max(18000,lines[k].length*125))}
+    u.onend=()=>{if(id===serial&&utterance===u){utterance=null;done()}}
+    u.onerror=showText
+    speech.speak(u)
+   }catch{showText()}
+  }
+  // An old MP3 with the same filename may have entirely different words.
+  if(recorded[k]!==lines[k])return fallback()
+  // A missing response may leave play() pending forever. Cancel the late clip
+  // before speaking locally, and never restart a partially played line.
+  clearTimeout(timer)
+  timer=setTimeout(fallback,4000)
   audio.onended=done
-  audio.onplaying=()=>{if(id===serial){clearTimeout(timer);timer=setTimeout(done,Math.max(24000,lines[k].length*130))}}
-  audio.play().catch(()=>{})
+  audio.onerror=fallback
+  audio.onplaying=()=>{
+   if(id!==serial||recovered)return
+   audio.onerror=()=>{if(id===serial){audio.pause();textOnly=true;refresh();timeout(reading)}}
+   timeout(Math.max(24000,lines[k].length*130))
+  }
+  try{
+   audio.src='voice/'+k+'.mp3'
+   audio.play()?.catch(fallback)
+  }catch{fallback()}
  }
  function say(k,priority=false,repeat=false){
-  if(!lines[k]||(!repeat&&(book().seen[k]||queue.includes(k))))return
+  if(!Object.hasOwn(lines,k)||(!repeat&&(book().seen[k]||queue.includes(k))))return
   if(priority)stop()
   if(queue.length<2||k.startsWith('stage')){queue.push(k);next()}
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
- return {say,stop,lines}
+ return {say,stop,refresh,lines}
 }

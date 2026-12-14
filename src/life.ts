@@ -102,8 +102,9 @@ function vent(g){
  root(g,'vent',.86)
  for(let i=0;i<3;i++){
   let q=group(g);q.rotation.y=i*TAU/3
-  let a=group(q,0,.42,.115);a.rotation.x=.25
-  a.scale.setScalar(i===1?1:.78)
+  // Keep the trumpet rims inside the walk clearance even at jump height.
+  let a=group(q,0,.42,.115);a.rotation.x=.105
+  a.scale.setScalar(i===1?1:.78);a.scale.x*=.88;a.scale.z*=.88
   lathe(a,i===1?0xffdfbb:petal,0,0,0,[[.28,0],[.19,.76],[.212,1.45],[.264,1.83],[.504,2.17],[.59,2.25],[.53,2.33],[.427,2.26],[.01,1.82]],0,48,.068)
   ring(a,0x7aedff,0,2.27,0,.56,.065,.67)
   orb(a,0x5687ab,0,2.18,0,.447,.07,.447,.47)
@@ -243,6 +244,8 @@ export function biomass(){
 }
 export function organism(scene,n,template){
  const g=group(scene,n.x,0,n.z),art=template.clone(),kind=n.kind,d=defs[kind],c=palette[kind][0]
+ // The template owns the baked buffers shared by all siblings and the tool.
+ art.traverse(o=>{if(o.isMesh)o.userData.sharedGeometry=true})
  art.rotation.y=n.yaw||0;if(d.pass||d.fixed)art.scale.setScalar(1);g.add(art)
  shade(g,0,0,d.r*3.5,d.r*3.2,.97);shade(g,-d.r*.6,d.r*.68,d.r*4,d.r*3,.41)
  let lamp=glow(g,0,.78,d.r*.81,c,d.r*3.2,.32)

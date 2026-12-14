@@ -1,7 +1,57 @@
+import {defs} from './sim'
 import {film,filmSize} from './optics'
 import {districtArt,habitat} from './habitat'
 import {garden} from './garden'
 import {T,group,curve,orb,ring,lathe,solid,bake,leaf,glow,glass,range,pick,rand,shade,mesh,texture,face,TAU,v,sky,clock,heal,rgb} from './art'
+const walkLimit=11.34
+const clearance=n=>defs[n.kind].r+.29
+const inside=(x,z,n,r)=> (x-n.x)**2+(z-n.z)**2 < r*r-1e-9
+
+// Stride normally steps <7 cm. Keep the same guarantee for buffered inputs.
+// Check the final position against *all* neighbours, including the outer bank.
+export function walkFactory(player,nodes,dx,dz){
+ const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.08))
+ for(let j=0;j<steps;j++){
+  const tx=player.x+dx/steps,tz=player.z+dz/steps
+  let x=tx,z=tz
+  function clear(x,z){
+   return x*x+z*z<=walkLimit**2+1e-9&&!nodes.some(n=>inside(x,z,n,clearance(n)))
+  }
+  if(clear(x,z)){player.x=x;player.z=z;continue}
+  for(const n of nodes){
+   const r=clearance(n)
+   if(!inside(x,z,n,r))continue
+   const d=Math.hypot(x-n.x,z-n.z)
+   x=n.x+r*(d?(x-n.x)/d:1)
+   z=n.z+r*(d?(z-n.z)/d:0)
+  }
+  const k=Math.min(1,walkLimit/(Math.hypot(x,z)||1))
+  x*=k;z*=k
+  if(clear(x,z)){player.x=x;player.z=z;continue}
+
+  // Overlapping clearances at a narrow gap. Move to the nearest exposed
+  // circle intersection instead of oscillating between two colliders.
+  const safe=clear(player.x,player.z)
+  let best=safe?(player.x-tx)**2+(player.z-tz)**2:Infinity
+  const near=nodes.filter(n=>inside(tx,tz,n,clearance(n)+(safe ? .16 : 4)))
+  const bank={x:0,z:0}
+  near.push(bank)
+  for(let i=0;i<near.length-1;i++){
+   const a=near[i],r=clearance(a)
+   for(let j=i+1;j<near.length;j++){
+    const b=near[j],s=b===bank?walkLimit:clearance(b)
+    const ux=b.x-a.x,uz=b.z-a.z,d=Math.hypot(ux,uz)
+    if(!d||d>r+s||d<Math.abs(r-s))continue
+    const u=(r*r-s*s+d*d)/(2*d*d),h=Math.sqrt(Math.max(0,r*r/(d*d)-u*u))
+    for(const sign of [-1,1]){
+     x=a.x+u*ux+sign*h*uz;z=a.z+u*uz-sign*h*ux
+     const distance=(x-tx)**2+(z-tz)**2
+     if(distance<best&&clear(x,z)){player.x=x;player.z=z;best=distance}
+    }
+   }
+  }
+ }
+}
 function terrain(scene){
  const tex=texture(512,(ctx,s)=>{
   let data=ctx.createImageData(s,s),d=data.data
@@ -183,15 +233,17 @@ export function world(scene){
   for(let j=0;j<5;j++)field(q,range(-1.8,1.8),.017,range(11.3,12.88),range(.408,1.04),j%4,j===2)
   bake(g)
  }
+ const beds=[]
  let clusters=[[-3.47,3.82,1.03,2],[-2.51,4.09,.65,1],[-5.9,2.34,1.14,0],[-5.41,1.69,.71,1],[-7.49,.244,.79,3],[5.54,2.13,1.24,1],[6.1,1.676,1.28,2],[4.949,1.999,.94,0],[4.5,1.645,.53,3],[5.84,-.81,.72,0],[1.75,-5.1,1.211,1],[-3.474,-4.439,1.29,0],[.29,-6.87,.89,2],[6.54,7.25,.94,2],[-1.26,10.74,1.21,1],[-6.28,8.221,1.67,0],[8.53,-5.71,1,2]]
  for(let [x,z,s,t] of clusters){
   let a=group(scene,x,0,z)
   shade(a,0,0,s*2.9,s*2,.82);field(a,0,0,0,s,t,true)
-  bake(a)
+  bake(a);beds.push({a,s})
  }
  let friends=[]
  for(let [x,z,h,r,c,i] of [[-2.56,3.587,.23,.298,0x58f4d4,0],[-3.27,3.174,.25,.349,0x74ddf1,1],[-2.03,3.992,.11,.199,0xffcd50,2],[4.7,1.29,.19,.362,0xd983ff,3],[4.096,1.344,.126,.243,0xf9bd48,4],[4.58,1.9,.201,.288,0x71eddd,5],[-5.422,1.286,.16,.26,0xff8877,6],[.96,-4.701,.06,.325,0x82dad9,7],[1.66,-5.427,.15,.368,0x98fa69,8],[4,9.6,0,.53,0xec89cd,9],[-4,9.24,0,.46,0x58f5cb,10]]){
-  let a=group(scene,x,h,z);friend(a,0,0,0,r,c,i,0);bake(a);friends.push(a)
+  let a=group(scene,x,h,z)
+  friend(a,0,0,0,r,c,i,0);bake(a);a.name='flora-friend';friends.push({a,r,h})
  }
  let grit=group(scene)
  for(let i=0;i<390;i++){
@@ -217,18 +269,42 @@ export function world(scene){
   field(n,.36,0,-.32,.79,i%4,true);friend(n,0,.14,0,.31,candy[i%candy.length],i,0);bake(n)
   glow(n,0,.4,0,0x71ff9a,2,.21);newPlants.push(n)
  }
+ let previousTime
  return (t,player,state)=>{
+ const dt=previousTime===undefined ? 0 : Math.max(0,Math.min(.1,t-previousTime))
+ previousTime=t
  district(t,state)
  grow(state,t,heal.value)
  for(let j=0;j<12;j++){
   let n=newPlants[j]
-  n.visible=(state.recovery-48)*.26>j&&!state.nodes.some(q=>Math.hypot(q.x-n.position.x,q.z-n.position.z)<1.65)
+  n.visible=(state.recovery-48)*.26>j&&!state.nodes.some(q=>Math.hypot(q.x-n.position.x,q.z-n.position.z)<defs[q.kind].r+1.14)
   if(n.visible){
    n.rotation.y=Math.atan2(player.x-n.position.x,player.z-n.position.z)
-   n.scale.setScalar(Math.min(1,n.userData.size=(n.userData.size||0)+.027)+.026*Math.sin(t*3+j))
+   n.userData.size=Math.min(1,(n.userData.size||.01)+dt*1.62)
+   n.scale.setScalar(n.userData.size*(1+.026*Math.sin(t*3+j)))
   }else n.userData.size=0
  }
- for(let [i,a] of friends.entries()){
+ for(const {a,s} of beds){
+  // Flatten the moss under new foundations while preserving the surrounding bed.
+  let scale=1
+  for(const q of state.nodes)scale=Math.min(scale,(Math.hypot(q.x-a.position.x,q.z-a.position.z)-defs[q.kind].r)/s)
+  a.visible=scale>.1
+  if(a.visible)a.scale.y=scale
+ }
+ for(let [i,{a,r,h}] of friends.entries()){
+  // Let the smaller neighbours retreat when their perch is built over.
+  a.visible=!state.nodes.some(q=>Math.hypot(q.x-a.position.x,q.z-a.position.z)<defs[q.kind].r+r*1.25)
+  if(!a.visible)continue
+  // Keep feet on the supporting bed as it retracts. Never lift a neighbour
+  // above its authored perch, even with several overlapping beds.
+  let height=0
+  for(const {a:bed,s} of beds){
+   if(!bed.visible)continue
+   const u=(a.position.x-bed.position.x)/(.92*s),w=(a.position.z-bed.position.z)/(.742*s)
+   const depth=1-u*u-w*w
+   if(depth>0)height=Math.max(height,.27*s*Math.sqrt(depth)*bed.scale.y)
+  }
+  a.position.y=Math.min(h,height)
   a.rotation.y=Math.atan2(player.x-a.position.x,player.z-a.position.z)
   a.scale.y=1+.04*Math.sin(t*2.2+i*4)+.047*Math.sin(1.77*t+i*5)
   a.rotation.z=Math.cos(t*1.66+i*4)*.112

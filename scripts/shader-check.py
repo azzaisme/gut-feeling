@@ -4,7 +4,11 @@ import os,re
 from pathlib import Path
 os.environ.setdefault('EGL_PLATFORM','surfaceless')
 egl=C.CDLL('libEGL.so.1')
-gl=C.CDLL('libGLESv2.so.2')
+try:
+ gl=C.CDLL('libGLESv2.so.2')
+except OSError:
+ # GLVND also dispatches to the active EGL ES context via libGL.
+ gl=C.CDLL('libGL.so.1')
 P=C.c_void_p
 I=C.c_int
 A=lambda *a:(I*len(a))(*a)

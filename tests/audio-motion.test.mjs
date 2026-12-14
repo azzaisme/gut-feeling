@@ -1,0 +1,114 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {narrator} from '../src/voice.ts'
+import {stance,stride} from '../src/stride.ts'
+import {mouseLook} from '../src/mouselook.ts'
+
+function rig(t){
+ t.mock.timers.enable({apis:['setTimeout']})
+ const caption={},book={seen:{},history:[],captions:false},spoken=[]
+ let audio
+ globalThis.Audio=class{
+  constructor(){audio=this}
+  play(){this.paused=false;return Promise.resolve()}
+  pause(){this.paused=true}
+ }
+ const local={localService:true,lang:'en-AU'}
+ globalThis.document=Object.assign(new EventTarget(),{getElementById:()=>caption})
+ globalThis.window={
+  SpeechSynthesisUtterance:class{constructor(text){this.text=text}},
+  speechSynthesis:{getVoices:()=>[{lang:'en-AU',localService:false},local],speak:u=>spoken.push(u),cancel(){}}
+ }
+ const voice=narrator(()=>book,()=>true)
+ t.after(()=>{voice.stop();for(const key of ['Audio','window','document'])delete globalThis[key]})
+ return {audio,book,voice,caption,spoken,local}
+}
+test('failed MP3 recovers once with local speech and advances the queue',async t=>{
+ const {voice,audio,spoken,local}=rig(t)
+ audio.play=()=>Promise.reject(Error('decode failure'))
+ voice.say('intro');voice.say('brief')
+ audio.onerror?.()
+ await Promise.resolve()
+ assert.equal(spoken.length,1)
+ assert.equal(spoken[0].voice,local)
+ assert.equal(spoken[0].text,voice.lines.intro)
+ spoken[0].onend()
+ t.mock.timers.tick(480)
+ assert.equal(audio.src,'voice/brief.mp3')
+})
+test('a rejected play after priority replacement cannot speak stale text',async t=>{
+ const {voice,audio,spoken}=rig(t)
+ let reject
+ audio.play=()=>new Promise((_,fail)=>{reject=fail})
+ voice.say('intro')
+ const fail=reject
+ voice.say('brief',true)
+ fail(Error('superseded'));await Promise.resolve()
+ assert.deepEqual(spoken,[])
+})
+test('failed fallback shows text, then deliberate mute respects hidden captions',t=>{
+ const {voice,audio,caption,book,spoken}=rig(t)
+ voice.say('intro')
+ audio.onerror()
+ spoken[0].onerror()
+ assert.equal(caption.hidden,false)
+ book.silent=true
+ voice.say('brief',true)
+ assert.equal(caption.hidden,true)
+ assert.equal(spoken.length,1)
+})
+test('volume and captions update during playback and timeout stops late audio',t=>{
+ const {voice,book,audio,caption}=rig(t)
+ book.volume=10
+ voice.say('intro')
+ assert.equal(audio.volume,1)
+ book.volume=.35;book.captions=true
+ voice.refresh()
+ assert.equal(audio.volume,.35)
+ assert.equal(caption.hidden,false)
+ audio.onplaying()
+ t.mock.timers.tick(24000)
+ assert.equal(audio.paused,true)
+ voice.refresh()
+ assert.equal(caption.hidden,true)
+})
+test('reduced motion clears offsets on the next frame without suppressing movement',()=>{
+ const m=stance(),p={x:0,y:1.79,z:0,yaw:0,vy:0}
+ const frame=still=>stride(m,p,1/60,1,0,true,false,still,(x,z)=>{p.x+=x;p.z+=z},()=>{})
+ frame(false)
+ assert.ok(m.run>0)
+ const old=p.x
+ frame(true)
+ assert.ok(p.x>old)
+ for(const key of ['run','roll','bob','sway','dip'])assert.equal(m[key],0)
+})
+test('unanswered lock request restores window look, late grants respect release',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const canvas={requestPointerLock(){}},doc=new EventTarget(),log=[]
+ doc.exitPointerLock=()=>{doc.pointerLockElement=null}
+ const look=mouseLook(doc,canvas,{mode:m=>log.push(m),available:()=>true,pause(){},turn(){}})
+ look.acquire()
+ t.mock.timers.tick(2000)
+ assert.deepEqual(log,['window'])
+ look.release()
+ doc.pointerLockElement=canvas;doc.dispatchEvent(new Event('pointerlockchange'))
+ assert.equal(doc.pointerLockElement,null)
+ assert.ok(!log.includes('locked'))
+})
+test('a stalled request recovers, but a broken partial line does not repeat',t=>{
+ const {voice,audio,spoken,caption}=rig(t)
+ audio.play=()=>{audio.paused=false;return new Promise(()=>{})}
+ voice.say('intro')
+ t.mock.timers.tick(4000)
+ assert.equal(audio.paused,true)
+ assert.equal(spoken.length,1)
+ voice.say('pressure',true)
+ audio.onplaying()
+ t.mock.timers.tick(4100)
+ assert.equal(audio.paused,false)
+ audio.onerror()
+ assert.equal(audio.paused,true)
+ assert.equal(spoken.length,1)
+ assert.equal(caption.hidden,false)
+ assert.equal(caption.textContent,voice.lines.pressure)
+})

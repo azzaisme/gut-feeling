@@ -29,13 +29,13 @@ export function stride(m,p,dt,x,z,sprint,focus,still,walk,sound){
   }
   m.impact-=h*(320*m.dip+26*m.impact);m.dip+=m.impact*h
   m.zoom=damp(m.zoom,focus?1:0,17,h)
-  m.run=damp(m.run,!still&&sprint&&!focus?Math.min(1,speed/8):0,8,h)
+  m.run=damp(m.run,!still&&sprint&&!focus?Math.min(1,speed/8):0,sprint&&!focus?8:13,h)
   const weight=still||!ground?0:Math.min(speed/7,1)
   m.bob=damp(m.bob,-Math.cos(2*m.phase)*weight,22,h)
   m.sway=damp(m.sway,Math.sin(m.phase)*weight,18,h)
   m.roll=damp(m.roll,still?0:Math.max(-1,Math.min(1,((p.x-a)*c-(p.z-b)*s)/h/8)),9,h)
   m.turn=damp(m.turn,0,11,h);m.lift=damp(m.lift,0,11,h)
   m.swap=Math.max(0,m.swap-h*4.5)
-  if(still)m.dip=m.impact=m.swap=m.lift=m.turn=0
+  if(still)m.bob=m.sway=m.run=m.roll=m.dip=m.impact=m.swap=m.lift=m.turn=0
  }
 }

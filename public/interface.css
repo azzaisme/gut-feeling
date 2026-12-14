@@ -298,3 +298,131 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 .supplies b{text-transform:capitalize}
 @media(max-width:690px){.zoneGrid{grid-template-columns:repeat(2,1fr)}.supplies{grid-template-columns:1fr}}
 .memory{font-style:italic;color:#ffdebd}.inHollow #caption{z-index:101;top:135px;max-width:42vw}
+
+/* Keyboard and touch affordances, including the enlarged UI settings. */
+:root{--ui-scale:1}
+#start{overflow-y:auto;touch-action:pan-y pinch-zoom;align-items:safe center}
+#start>div{z-index:1}
+#start .front{flex-wrap:wrap;gap:6px 12px}
+#start .front :is(a,button){display:grid;align-items:center;min-height:40px}
+#start .front a:focus-visible,#ui button:focus-visible,#panel :is(button,select,input):focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+#panel{overscroll-behavior:contain;touch-action:pan-y pinch-zoom;overflow-wrap:anywhere}
+#panel.glass[open]{max-height:calc(94dvh / var(--ui-scale));max-width:calc(96vw / var(--ui-scale));min-width:min(390px,90vw / var(--ui-scale))}
+#panel>h2,#panel[data-menu=scope]>h2{margin-right:44px}
+#panel>h2:focus{outline:none}
+#panel .close{top:14px;right:14px;width:42px;height:42px}
+#panel :is(.totals,.foot){flex-wrap:wrap}
+#panel :is(.totals span,.portrait div,.fileinfo){min-width:min(110px,100%)}
+#panel .mapnode:focus-visible{z-index:2}
+#panel .micro main{max-width:100%}
+#panel #dish{min-width:min(300px,100%)}
+#guideToggle{position:absolute;right:-7px;top:-8px;width:54px;height:54px;border-radius:50%}
+#guideToggle #brain{inset:0;width:100%;transform:rotate(9deg);translate:none;pointer-events:none}
+#guide.tucked #guideToggle{inset:-2px}
+#guide #speaker{padding-right:24px}
+#guide.tucked>div{display:none}
+#ui.firstLink :is(#request,#reflex,#ecoButton,#frontButton,#forecast){display:none}
+#actionsToggle{display:none}
+#vitals,#controls,#panel{font-variant-numeric:tabular-nums}
+#caption{max-width:min(710px,calc((100vw - 715px) / var(--ui-scale)));background:#28182bef}
+#forecast,#pinned{max-width:calc(100vw - 715px);white-space:normal}
+#pinned{top:118px}
+#announce{bottom:auto;max-width:min(460px,calc(100vw - 700px));top:max(19%,140px)}
+#ui[hidden]~#caption{display:none}
+#slots .slot small{font-size:clamp(10px,.8vw,15px);white-space:nowrap}
+@media(pointer:fine){#stick{display:none}}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important;transition:none!important}
+ button:hover,button:active{transform:none}
+ #caption:hover,#forecast:hover{transform:translateX(-50%)}
+}
+@media(max-height:470px){
+ #start{padding:12px max(6vw,env(safe-area-inset-left))}
+ #start h1{font-size:clamp(48px,15vh,68px);margin:9px 0 15px}
+ #start p{font-size:16px;margin-bottom:12px}
+ #start .front{margin:8px 0 0}
+ #play,#files{display:inline-block;font-size:16px;padding:12px 15px;margin:0 6px 0 0}
+ #mascot{bottom:10vh;top:auto}
+}
+@media(pointer:coarse){
+ .glass,#panel,#panel::backdrop,.marker span{backdrop-filter:none}
+ #controls .round,#controls [data-act=speed]{min-height:42px;min-width:42px}
+ #panel .btn,.quick,.microFoot button,.ecoBtn{min-height:42px}
+ .inHollow #ui:not([hidden]){display:block!important}
+ .inHollow #ui>*:not(#stick){display:none!important}
+ .inHollow #stick{z-index:102;bottom:max(12px,env(safe-area-inset-bottom));left:max(12px,env(safe-area-inset-left))}
+}
+.compact #vitals .health{width:163px;padding:8px 10px}
+.compact #location{font-size:17px;margin:2px 0 4px}
+.compact #weather{font-size:10px;letter-spacing:.8px}
+.compact #controls{gap:4px}
+.compact #cursorMode{padding:0 8px}
+.compact #controls [data-act=tour]{display:none}
+.compact #controls [data-act=speed]{display:flex;width:auto}
+.compact #guide{width:198px;top:62px;padding:12px;max-height:calc(100dvh / var(--ui-scale) - 204px);overflow:auto;touch-action:pan-y}
+.compact #guideToggle{top:0;right:0}
+.compact #guide.tucked{width:44px;height:44px;padding:0;overflow:visible}
+.compact #guideToggle{width:43px;height:43px}
+.compact #guide #intro{font-size:13px}
+.compact #guide #speaker{font-size:16px}
+.compact .counters .stat{padding:3px;min-width:76px;font-size:16px}
+.compact #caption{top:10px;bottom:auto;max-width:calc(100vw / var(--ui-scale) - 500px);left:46%;font-size:14px;padding:9px 13px}
+.compact #announce,.compact #forecast,.compact #pinned{max-width:calc(100vw - 475px * var(--ui-scale));left:47%;top:150px;font-size:13px;padding:6px 10px}
+.compact #forecast{top:60px}
+.compact #ui:has(#announce:not([hidden])) #pinned{visibility:hidden}
+.compact #actionsToggle{display:block;min-height:42px;font-size:14px;padding:8px 14px;margin-top:7px;color:var(--mint)}
+.compact .quickActions{display:none}
+.compact #actionsToggle[aria-expanded=true]+.quickActions{display:flex;position:absolute;z-index:8;align-items:stretch;flex-direction:column;flex-wrap:nowrap;width:max-content;max-width:80vw;max-height:max(90px,95dvh / var(--ui-scale) - 202px);overflow:auto;pointer-events:auto;touch-action:pan-y;background:#2c172bf7;border-radius:16px;padding:8px}
+.compact .quickActions #request:not([hidden]){display:block}
+.compact #dock{bottom:calc(var(--s) + 43px);gap:5px}
+.compact #dock kbd{display:none}
+.compact #dock .quick{font-size:13px;padding:7px}
+.compact #panel .micro{display:flex;flex-direction:column}
+.compact #panel .micro aside{max-height:none}
+.compact #panel .micro #bioleft{order:3}
+.compact #panel .micro #readings{max-width:none}
+.compact #panel .network{grid-template-columns:1fr}
+.compact .plot{width:min(100%,340px);margin:auto}
+.compact .zoneGrid,.compact .cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+.narrow .cards,.narrow .districts,.narrow .jobs,.narrow .supplies{grid-template-columns:1fr}
+.narrow #panel{padding:16px}
+.narrow #panel h2{font-size:25px}
+.narrow #panel .file{flex-wrap:wrap}
+.narrow .filebuttons{flex:auto}
+.narrow .landscape{display:none}
+@media(pointer:coarse),(max-height:530px){
+ .compact #cursorMode{display:none}
+ .compact #caption{left:47%;max-width:max(190px,100vw / var(--ui-scale) - 415px);font-size:13px}
+ .compact #dock{justify-content:flex-end;bottom:calc(var(--s) + 34px)}
+ .compact #dock .quick:first-child{margin:0}
+ .compact #stick{bottom:max(12px,env(safe-area-inset-bottom));left:12px}
+ .compact #toolbar{bottom:max(8px,env(safe-area-inset-bottom));left:auto;right:10px;transform:none}
+ .compact{--s:clamp(35px,calc((100vw / var(--ui-scale) - 164px) / 9),55px)}
+ .compact #toolbar .slot small{display:none}
+ .compact #toolbar .slot img{bottom:4%;height:90%}
+}
+@media(orientation:portrait){
+ .narrow #controls{display:flex;gap:3px}
+ .narrow #guide{width:44vw;top:62px}
+ .narrow #guide.tucked{width:44px}
+ .narrow #caption{top:auto;bottom:calc(var(--s) + 170px);left:50%;width:92vw;max-width:calc(92vw / var(--ui-scale))}
+ .narrow #announce,.narrow #forecast,.narrow #pinned{left:50%;max-width:88vw;top:36%}
+ .narrow #stick{bottom:calc(var(--s) + 34px)}
+ .narrow{--s:clamp(30px,calc((100vw / var(--ui-scale) - 56px) / 9),54px)}
+ .narrow #toolbar{left:50%;right:auto;transform:translateX(-50%)}
+ .narrow #dock{bottom:calc(var(--s) + 34px)}
+ .narrow #dock .quick{gap:3px;padding:5px}
+ .narrow #dock .quick .glyph{display:none}
+}
+
+/* Keep cold-start errors actionable without waiting for the JS bundle. */
+#load{padding:20px;overflow:auto;touch-action:pan-y}
+#load button{border-radius:20px;background:var(--lime);color:var(--ink);padding:10px 20px;margin-top:10px}
+#load p,#load span{max-width:36ch;overflow-wrap:anywhere}
+@media(min-width:761px) and (max-width:850px){.compact #toolbar .slot small{display:none}.compact #toolbar .slot img{height:90%;bottom:4%}}
+@media(max-width:760px) and (orientation:landscape){
+ .compact #cursorMode{display:none}
+ .compact #caption{max-width:max(180px,100vw / var(--ui-scale) - 415px)}
+}
+@media(orientation:portrait){.narrow #cursorMode{display:none}}
+.inHollow #caption{top:130px;bottom:auto;left:50%;max-width:min(500px,90vw / var(--ui-scale))}

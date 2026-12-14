@@ -15,9 +15,13 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory dist
 
 Open http://127.0.0.1:8080/ in a recent desktop browser. The standalone web ZIP already contains the built files. To use that ZIP, extract it and run the server command from its root without the final two arguments.
 
+If WebGL is unavailable the game uses compatibility graphics. Append `?compat` to the game URL to choose this renderer manually. If another tab has changed your slot, use Save files → Download current progress to keep a separate copy before reloading.
+
+See [the audit report](AUDIT.md) for measured results, remaining device checks and the extended test commands.
+
 ## First factory
 
-Press F and click Collector then Digester. The starter water and sugar lines already exist. Route amino and lipid to different tissue sockets and fibre to overflow. Tab opens a paused diagram where you can select a machine, inspect buffers and choose the exact resource for a line. Watch the orange warnings for clogged outputs. Click green buds with the scanner to earn six biomass each.
+Aim at a green bud and click or press E for six biomass. Press F and select Collector then Digester. With the cursor free (L), the two labels are clickable. The starter water and sugar lines already exist. Route amino and lipid to different tissue sockets and fibre to overflow. Tab opens a paused diagram where you can select a machine, inspect buffers and choose the exact resource for a line. Watch the orange warnings for clogged outputs. The opening gathering objective is optional.
 
 For a quick playtest choose B → Field plans → Starter overflow. Review the cost and grow it. Follow with Forest nursery, Basin fermenter, Basin lining, Distal restoration and Dinner reserves in their listed districts as chapters unlock. Charge a beacon, then select a patch from M → Immune targets in the same district. Plans fit the starting layout and need free ports. You can also design the whole network yourself. Each district starts on its first visit and continues to run when you leave.
 
@@ -36,6 +40,10 @@ Press N for ten optional requests. Accept one at a time. Only new production aft
 - Tab opens production, Alt labels flows, M opens the atlas, J opens the voice log, U spends adaptation points. T cycles 1×, 2× and 4×. V tours and H hides the interface.
 - Inspect a regulator to set a sensor, threshold and valve. Rules run once per second. The five-unit hysteresis and three-second delay prevent chatter. Manual override takes precedence.
 - Dinner starts from the atlas after chapter five. Failure allows either a checkpoint retry or continued repairs. Success keeps the factory playable.
+
+### Standard gamepad
+
+Use the sticks to move and look, the D-pad and A to navigate menus, B to back out and Start to pause. In the factory, A interacts, X selects Link, Y opens Build, the left bumper opens the atlas and the right bumper jumps. In hollows, A attunes or harvests, Y plants, X locates the cache, D-pad up triggers sonar, the bumpers open the map and recall you respectively, and B surfaces. Desktop keyboard and mouse remain the primary controls.
 
 ## Reflexes and routing
 
@@ -62,7 +70,7 @@ Press **Y** for the expedition board or walk through the north gate. **M** takes
 
 Gather buds, then grow the optional starter network in an empty district or build by hand. Store the two requested products in local vacuoles or vaults. Only stock above the reserve can be delivered. Machines earn work time while processing material. The economy continues while you explore. Dinner and host mastery still evaluate the original four districts.
 
-Walk with WASD, look with the mouse or arrows, sprint with Shift, use Tab for the map and Space for a sonar pulse. Stand on each numbered signal in order and press E or click, then do the same at the diamond. Detour to the gold star before picking up the relic if you want the optional cache. Press Y to surface and resume later. Claim the restoration on the board. J replays the narrator's memories.
+Walk with WASD, look with the mouse or arrows and sprint with Shift. Tab opens the map. Space traces the route to the next signal, F traces a route to the gold cache and R returns to the last attuned signal or the entrance. Press E or click on the numbered signals in order and then on the diamond. At the optional cache, E collects 16 biomass and 1 insight. Q plants it for a permanent 10% food and water bonus in the district named on the board. Each cache can only be used once. Press Y to surface and resume later. Reloading a save made underground takes you back into the hollow. Claim the restoration on the board. J replays the narrator's memories.
 
 ## Recording the narrator
 

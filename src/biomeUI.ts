@@ -1,5 +1,5 @@
 import {defs,dist,get} from './sim.ts'
-import {regions,guilds} from './campaign.ts'
+import {regions,guilds,skies} from './campaign.ts'
 import {sites,deposits,ecosystem,genes,paths,routine,routines,hazards,contract,research,graft,breed,upgradeLine,route,launch,discover} from './ecology.ts'
 const tabs=['Host','Fieldwork','Strains','Research','Freight','Mastery']
 const tab=['host','survey','lab','science','cargo','mastery']
@@ -80,7 +80,7 @@ export function biomeUI({campaign,player,icons,dialog,resume,save,tone,refresh,s
   const phase=routine(e),current=routines[phase]
   if(page==='host'){
    const awake=c.stage>=2&&c.trial===null
-   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),url('+['cavern','forest','basin','barrier'][c.at%4]+'.png)"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start the host’s daily routine.')+'</div>'+
+   body='<div class="ecoHero" style="background-image:linear-gradient(90deg,#190f28 10%,#26143388),url('+skies[c.at]+'.webp)"><small>DAY '+(1+Math.floor(e.age/720))+'　 /　 '+(awake?Math.ceil(90-e.age%90)+'s LEFT':'ROUTINE PAUSED')+'</small><h3>'+(awake?current[0]:c.trial!==null?'Dinner service':'First recovery')+'</h3>'+(awake?current[1]+' Next up, '+routines[(phase+1)%8][0]+'.':c.trial!==null?'Dinner overrides the normal routine.':'Restore the Cradle to start the host’s daily routine.')+'</div>'+
    '<p>Recovery across visited core districts drives host health. Above 80%, blooms grow more slowly. Below 45%, they accelerate.</p>'+
    grid(c.zones.map((q,i)=>!q.visited&&(i>=4||i>=c.stage)?'':card(regions[i],q.visited?round(q.recovery)+'% recovery · '+round(q.wild?.size||0)+'% wild growth'+meter(q.recovery)+meter(q.wild?.size||0,'#ff9891'):'Awaiting first visit',i===c.at?'<small>CURRENT DISTRICT</small>':action('visit','Travel',i))))+
    '<p>Two thriving colonies of one guild can seed a wild strain. It consumes water, damages lining and migrates at 70%. Feed a second local guild to restore diversity.</p>'+

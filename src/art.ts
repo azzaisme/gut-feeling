@@ -170,7 +170,7 @@ export function shade(g,x,z,w,d=w,a=.76){
  o.rotation.x=-Math.PI/2;o.scale.set(w,d,1);o.renderOrder=-3;return o
 }
 export function dispose(g){
- g.traverse(o=>{if(o.isMesh&&o.userData.done)o.geometry.dispose();if(o.isSprite||o.material?.isMeshBasicMaterial)o.material.dispose()})
+ g.traverse(o=>{if(o.isMesh&&o.userData.done&&!o.userData.sharedGeometry)o.geometry.dispose();if(o.isSprite||o.material?.isMeshBasicMaterial)o.material.dispose()})
  g.removeFromParent()
 }
 export function face(g,x,y,z,r,blink=false){
