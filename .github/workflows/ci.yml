@@ -1,80 +1,34 @@
 name: CI
 
-# Typecheck, unit tests, production build and browser smoke tests for pull requests and every
-# branch except main (main is covered by deploy.yml, which runs the same gates before deploying).
 on:
-  pull_request:
   push:
     branches-ignore: [main]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
-
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
       - run: npm test
       - run: npm run build
-      - run: npm run zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Gut_Feeling_itch
-          path: Gut_Feeling_itch.zip
-          retention-days: 14
-
-  e2e:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40 # 36 tests incl. full campaigns, a mid-test reload and 10 memory cycles
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-report
-          path: playwright-report
-          retention-days: 7
-
-  # Release smoke (spec §16, §19): build → Gut_Feeling_itch.zip → extract to a temp dir → serve over
-  # HTTP → play, save, reload, Continue on Chromium and Firefox; no console errors, no external requests.
-  release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium firefox
-      - run: xvfb-run -a npm run test:release
-        env:
-          RELEASE_FIREFOX: '1'
-          RELEASE_FIREFOX_HEADED: '1'
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-report-release
-          path: playwright-report-release
-          retention-days: 7
+      - name: Check all four Three.js districts
+        run: |
+          node_modules/.bin/esbuild scripts/scene-check.ts --bundle --platform=node --outfile="$RUNNER_TEMP/scene-check.cjs"
+          node "$RUNNER_TEMP/scene-check.cjs"

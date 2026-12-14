@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Gut Feeling · Tiny Worlds</title>
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="interface.css"></head>
+<body>
+<canvas id="view" aria-label="Gut Feeling, a first person biome restoration game"></canvas>
+<div id="vignette"></div>
+<div id="ui" hidden>
+ <div id="vitals">
+  <button class="glass health" data-act="atlas" title="District atlas (R)">
+    <div id="region"><span id="weather"></span><strong id="location"></strong></div>
+    <div class="line"><i data-icon="pulse"></i>Recovery <strong id="pct"></strong></div><div id="meter"><div></div></div>
+  </button>
+  <div class="counters">
+   <button class="glass stat" id="biobtn" data-act="flow" title="Biomass · build material"><img id="bioicon" alt=""><span id="bio"></span></button>
+   <button class="glass stat" id="adapt" data-act="evolve" title="Adaptation points (U)"><svg viewBox="0 0 32 32" width="24" height="24"><path d="M16 1Q18 12 30 15Q18 17 16 30Q13 18 2 15Q13 13 16 1Z" stroke="#fff3bd" stroke-width="2" fill="#ffbf4d"/><path fill="#fff5bf" d="m25 0 2 4 4 2-4 1-2 4-1-4-4-1 4-2z"/></svg><span id="pts"></span></button>
+  </div>
+ </div>
+ <div id="controls"><button class="glass round" data-act="speed" title="Simulation speed (T)"><i data-icon="speed"></i><span id="rate"></span></button>
+  <button class="glass round" data-act="tour" title="Cinematic tour (V)" aria-label="Cinematic tour"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="13" height="12" rx="3"/><path d="m15 10 7-4v12l-7-4z"/></svg></button>
+  <button class="glass round" data-act="flow" title="Production network (Tab)" aria-label="Production network"><svg viewBox="0 0 24 24"><path d="m6 17 5-10 7 9M6 17l12-1"/><circle cx="5" cy="17" r="3"/><circle cx="12" cy="6" r="3"/><circle cx="19" cy="16" r="3"/></svg></button>
+  <button class="glass round" data-act="sound" id="sound" title="Toggle audio (M)" aria-label="Toggle audio"><svg viewBox="0 0 24 24"><path d="M3 10v5h4l6 5V4l-6 6z" fill="currentColor"/><path id="wave" d="M16.5 8.5q3 3.5 0 7 M19 5.5q6 6.5 0 13"/></svg></button>
+  <button class="glass round" data-act="pause" title="Pause (Esc)" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 6V18M16 6V18" stroke-width="4.6"/></svg></button>
+ </div>
+ <div id="dock">
+ <button class="glass quick" data-act="flow"><i data-icon="flow"></i><span>Production<small id="alerts"></small></span><kbd>Tab</kbd></button>
+ <button class="glass quick" data-act="atlas"><i data-icon="atlas"></i>Atlas <kbd>R</kbd></button>
+ <button class="glass quick" data-act="journal"><i data-icon="journal"></i>Log <kbd>J</kbd></button>
+ </div>
+ <div id="signals"></div>
+ <div id="aim"><i></i></div>
+ <div id="tip" class="glass" hidden></div>
+ <div id="announce" class="glass" hidden role="status"></div>
+ <div id="guide" class="glass" role="status"><img id="brain" alt=""><div><header><i data-icon="goal"></i><span id="chapter"></span></header><h3 id="speaker">Autonomic System</h3><p id="intro"></p><button id="next"></button></div></div>
+ <div id="toolbar">
+  <div class="glass" id="toolhint" hidden></div>
+  <div id="belt" class="glass"><div id="slots"></div><button id="grow" data-act="build"><i data-icon="build"></i>Grow <kbd>B</kbd></button></div>
+  <div id="keys"><kbd>WASD</kbd> Move <b></b> Drag to look <b></b> Click to interact</div>
+ </div>
+ <div id="stick"><i></i></div>
+</div>
+<div id="start" hidden><div><div class="eyebrow">T I N Y  &nbsp; W O R L D S &nbsp; / &nbsp; 0 1</div><h1>Gut<br><i>Feeling</i></h1><p>A factory inside a human.<br>Try to keep lunch down.</p><button id="play"></button><a href="index.html" style="color:white">New campaign edition</a><button id="files">Save files</button><small>WASD to move &nbsp; · &nbsp; Drag to look &nbsp; · &nbsp; Click to interact</small></div><img id="mascot" alt=""></div>
+<div id="caption" class="glass" hidden role="status"></div>
+<dialog id="panel" class="glass"></dialog>
+<button class="glass" id="restore" aria-label="Show interface" hidden>Show interface</button>
+<div id="load"><img src="icon.svg" width="82" alt=""><h1>Gut Feeling</h1><span>Growing your tiny world…</span></div>
+<script type="module" src="classic.js"></script>
+</body></html>

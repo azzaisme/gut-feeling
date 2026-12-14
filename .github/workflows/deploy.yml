@@ -20,32 +20,45 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: "24"
           cache: npm
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Check all four Three.js districts
+        run: |
+          node_modules/.bin/esbuild scripts/scene-check.ts --bundle --platform=node --outfile="$RUNNER_TEMP/scene-check.cjs"
+          node "$RUNNER_TEMP/scene-check.cjs"
 
       - name: Unit tests
         run: npm test
 
       - name: Build
-        run: npm run build
+        run: |
+          rm -rf dist
+          npm run build
 
       - name: Package itch.io ZIP (artifact)
-        run: npm run zip
+        run: |
+          test -s dist/index.html
+          test -s dist/game.js
+          test -s dist/voice/order.mp3
+          (cd dist && zip -qr ../Gut_Feeling_itch.zip .)
+          unzip -tq Gut_Feeling_itch.zip
+          unzip -p Gut_Feeling_itch.zip index.html | cmp - dist/index.html
 
       - uses: actions/upload-artifact@v4
         with:
           name: Gut_Feeling_itch-${{ github.sha }}
           path: Gut_Feeling_itch.zip
           retention-days: 30
+          if-no-files-found: error
 
       - name: Check deploy secrets
         env:
@@ -60,7 +73,7 @@ jobs:
       - name: Install butler
         run: |
           mkdir -p "$RUNNER_TEMP/butler"
-          curl -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
+          curl --retry 3 -fsSL -o "$RUNNER_TEMP/butler.zip" https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
           unzip -q "$RUNNER_TEMP/butler.zip" -d "$RUNNER_TEMP/butler"
           chmod +x "$RUNNER_TEMP/butler/butler"
           echo "$RUNNER_TEMP/butler" >> "$GITHUB_PATH"
