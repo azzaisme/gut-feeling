@@ -120,7 +120,15 @@
    for(let j=0;j<3;j++){
     const a=t*.76+j*tau/3
     ring(0,0,96,'#ffeaadad',2,a,a+.47)
-    oval(96*cos(a),96*sin(a),3,3,'#fff4c7')
+    // The travelling cell divides before the two daughters drift together.
+    const split=ease(sin(t*2+j),-.2,.7)
+    c.save();c.translate(96*cos(a),96*sin(a));c.rotate(a+Math.PI/2)
+    for(const side of [-1,1]){
+     const x=side*split*6
+     oval(x,0,5-split,5-split,'#74f5d2')
+     oval(x-1,-2,1.6,1,'#fff0d5')
+    }
+    c.restore()
    }
   }
   const scan=-1+2*ease(t,.4,2.15)-ease(t,2.35,3.35)

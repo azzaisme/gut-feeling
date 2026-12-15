@@ -198,12 +198,17 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
   notice={graft:partner+' gains 10% food and water',cache:'Secret found   +16 biomass   +1 insight',seal:'Signal attuned',locked:'Follow the numbered signals in order',empty:'Stand on a signal to attune it'}[result]
   left=2.4;sound(result==='seal'?560:result==='cache'||result==='graft'?715:148)
  }
+ function membrane(x,y,w,h){
+  g.beginPath();g.roundRect(x,y,w,h,24)
+  g.fillStyle='#280d25f5';g.fill()
+  g.strokeStyle='#ffaad797';g.lineWidth=1.5;g.stroke()
+ }
  function map(w,h,next){
   const dim=big?Math.max(72,Math.min(w-42,h-(touch?130:180))):Math.min(w*.28,h*.33,262)
   const unit=dim/(big?m.size:13),x=big?(w-dim)/2:w-dim-24,y=big?(h-dim-(touch?108:0))/2:24
   const X=a=>x+unit*(big?a% m.size+.5:6.5+a%m.size-r.x/cell)
   const Y=a=>y+unit*(big?Math.floor(a/m.size)+.5:6.5+Math.floor(a/m.size)-r.z/cell)
-  g.save();g.beginPath();g.roundRect(x,y,dim,dim,18);g.clip();g.fillStyle='#170e20dd';g.fillRect(x,y,dim,dim)
+  g.save();membrane(x,y,dim,dim);g.clip()
   for(let j=known.size;j<r.visited.length;j++)known.add(r.visited[j])
   for(const a of known){
    g.fillStyle='#6a4765';g.fillRect(X(a)-unit*.51,Y(a)-unit*.51,unit*1.02,unit*1.02)
@@ -241,10 +246,10 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
   if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h}
   g.clearRect(0,0,w,h)
   g.font='900 16px Nunito,sans-serif';g.textAlign='left';g.fillStyle='#190d22df'
-  g.beginPath();g.roundRect(20,24,Math.min(410,w*.6),96,18);g.fill()
+  membrane(20,24,Math.min(410,w*.6),96)
   g.fillStyle=f.hex;g.fillText(f.name+'    /    '+name,38,52,w*.55)
-  g.fillStyle='white';g.fillText(f.plural+'   '+r.lit.length+' / '+m.seals.length+'     '+(r.cache?'✦ Cache found':'✦ Hidden cache'),38,79,w*.55)
-  g.fillText((seekCache?'Hidden cache':next===m.relic?'Recover the relic':'Attune signal '+(r.lit.length+1))+'   ·   '+walkingDistance(m,r,path)+' m via tunnels',38,104,w*.55)
+  g.fillStyle='#fff0d5';g.fillText(f.plural+'   '+r.lit.length+' / '+m.seals.length+'     '+(r.cache?'✦ Cache found':'✦ Hidden cache'),38,79,w*.55)
+  g.fillStyle='#74f5d2';g.fillText((seekCache?'Hidden cache':next===m.relic?'Recover the relic':'Attune signal '+(r.lit.length+1))+'   ·   '+walkingDistance(m,r,path)+' m via tunnels',38,104,w*.55)
   map(w,h,next)
   if(touch){
    const action=onCache()?'Plant':'Cache'
@@ -253,10 +258,10 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
    if(big)return
   }
   const bottom=touch?113:20
-  g.textAlign='center';g.fillStyle='#1b0d22e8';g.beginPath();g.roundRect(w/2-340,h-bottom-66,680,66,20);g.fill()
+  g.textAlign='center';membrane(Math.max(6,w/2-340),h-bottom-66,Math.min(w-12,680),66)
   const interact=touch?'Use':label('KeyE'),plant=touch?'Plant':label('KeyQ')
   const prompt=n===next?interact+(next===m.relic?'   Recover relic':'   Attune signal'):onCache()?interact+'  Take 16 biomass and 1 insight':'Follow numbered signals, then the diamond ◆'
-  g.fillStyle=f.hex;g.fillText(left>0&&!onCache()?notice:prompt,w/2,h-bottom-40,w-24)
+  g.fillStyle='#d4ff38';g.fillText(left>0&&!onCache()?notice:prompt,w/2,h-bottom-40,w-24)
   const help=touch?'Drag to look  ·  Push stick fully to run  ·  Recall to last signal':
    ['KeyW','KeyA','KeyS','KeyD'].map(label).join('')+' Move   Shift Run   '+label('Tab')+' Map   '+label('Space')+' Sonar   '+(!r.cache?label('KeyF')+' Cache   ':'')+label('KeyR')+' Recall   '+label('KeyY')+' Surface'
   g.fillStyle='white';g.font='700 14px Nunito,sans-serif';g.fillText(onCache()?plant+'  Plant for +10% food and water in '+partner:help,w/2,h-bottom-16,w-24)

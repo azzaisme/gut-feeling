@@ -46,8 +46,10 @@ export function network(s,icons,label){
  const legend=[...new Set(s.links.map(l=>l.key))].map(k=>'<span><i style="background:#'+colours[k].toString(16).padStart(6,'0')+'"></i>'+k+'</span>').join('')
  const rows=sorted.map(n=>{
   let warning=issue(s,n),d=defs[n.kind]
+  const kind=n.paused?'pause':n.integrity<20?'damage':warning?.endsWith(' full')?'full':'need'
+  const detail=kind==='damage'?'Damaged · Repair':warning||status(n)
   let chips=[...new Set([...inputs(n),...outputs(n)])].map(k=>'<small>'+k+' '+n.inv[k].toFixed(1)+'/'+cap(k,n)+'</small>').join(' ')
-  return '<button class="row" data-cmd="inspect" data-id="'+n.id+'"><img src="'+icons[n.kind]+'" alt=""><span><b>'+label(n)+'</b><aside>'+chips+'</aside></span><em class="'+(warning?'warn':'ok')+'">'+(warning||status(n))+'</em></button>'
+  return '<button class="row" data-cmd="inspect" data-id="'+n.id+'"><img src="'+icons[n.kind]+'" alt=""><span><b>'+label(n)+'</b><aside>'+chips+'</aside></span><em class="'+(warning?'warn '+kind:'ok')+'">'+detail+'</em></button>'
  }).join('')
  return '<div class="network"><div><div class="plot" style="--node:'+Math.min(18,scale*2.25)+'%" ><svg viewBox="0 0 100 100">'+edges+signals+'</svg>'+buttons+'</div><div class="legend">'+legend+'</div></div><div><div class="totals"><span><b>' +Math.floor(s.fed)+'</b>Meals</span><span><b>' +Math.floor(s.acids)+'</b>Acids</span><span><b>' +Math.floor(s.relief)+'</b>Vented</span></div><div class="lines">'+rows+'</div></div></div>'
 }
@@ -60,7 +62,7 @@ export function catalogue(s,icons,stage,suggested,filter){
   if(d.fixed)return "";let locked=d.stage>stage
   if(locked!==(filter===7)||(!locked&&filter&&category(k)!==filter))return ''
   let recipe=d.select?'Choose resource':d.controls?'Neural control':d.sink?'Host uptake':d.yield?'Biomass':(d.inputs.join(' + ')||'Host')+' → '+(d.outputs.join(' + ')||'Support')
-  return '<button class="speciesCard '+(suggested===k?'picked':'')+'" data-cmd="select" data-id="'+i+'" '+(locked?'disabled':'')+'><div><img src="'+icons[k]+'" alt=""><span><b>'+d.name+'</b><small>'+recipe+'</small></span></div><p>'+d.recipe+'</p><footer>'+(locked?'Chapter '+d.stage:'<img src="'+icons.bud+'" alt="">'+d.cost+' biomass')+'<strong>'+(locked?'Locked':s.bio<d.cost?'Need '+Math.ceil(d.cost-s.bio)+' more':suggested===k?'Next task':'Grow')+'</strong></footer></button>'
+  return '<button class="speciesCard '+(suggested===k?'picked':'')+'" data-cmd="'+(locked?'lockedSpecies':'select')+'" data-id="'+i+'" '+(locked?'aria-label="Locked. '+d.name+'. Chapter '+d.stage+'" data-locked=""':'')+'><div><img src="'+icons[k]+'" alt=""><span><b>'+d.name+'</b><small>'+recipe+'</small></span></div><p>'+d.recipe+'</p><footer>'+(locked?'Chapter '+d.stage:'<img src="'+icons.bud+'" alt="">'+d.cost+' biomass')+'<strong>'+(locked?'🔒 Locked':s.bio<d.cost?'Need '+Math.ceil(d.cost-s.bio)+' more':suggested===k?'Next task':'Grow')+'</strong></footer></button>'
  }).join('')
  return '<nav class="filters">'+tabs+'</nav><div class="cards">'+(cards||'<p>All species unlocked.</p>')+'</div>'
 }

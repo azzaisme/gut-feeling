@@ -24,10 +24,10 @@ export function optics(renderer){
  const base=new T.WebGLRenderTarget(2,2,{depthTexture:new T.DepthTexture(2,2,T.UnsignedIntType)})
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const stage=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={canopy,fillLight,nursery:cradleLight,aperture:{value:new T.Vector3()},clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
+ const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={titleLight:{value:0},canopy,fillLight,nursery:cradleLight,aperture:{value:new T.Vector3()},clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
  const pass=(body)=>new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform float nursery; uniform vec3 aperture,canopy,fillLight; uniform vec2 delta,clipRange;\n'+body})
+  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform float nursery,titleLight; uniform vec3 aperture,canopy,fillLight; uniform vec2 delta,clipRange;\n'+body})
  const light=pass(`
  void main(){
  vec3 sum=vec3(0.);
@@ -121,13 +121,19 @@ export function optics(renderer){
  a=mix(a,fogged,depthBlend*(.74-.32*dusk));
  vec2 v=coord-.5;
  a*=1.-.17*smoothstep(.08,.55,dot(v,v));
+ // Grade the title here to avoid compositing a CSS filter over the canvas.
+ if(titleLight>0.){
+  a=mix(vec3(dot(a,vec3(.213,.715,.072))),a,1.32);
+  a=((a-.5)*1.12+.5)*titleLight;
+ }
  gl_FragColor=vec4(a,1.);
  }`)
  const plane=new T.Mesh(new T.PlaneGeometry(2,2),light)
  plane.frustumCulled=false;stage.add(plane)
  const dims=new T.Vector2()
  let previousMode
- return (scene,cam,fluid,economy=false)=>{
+ return (scene,cam,fluid,economy=false,titleLight=0)=>{
+  uniforms.titleLight.value=titleLight
   const sun=uniforms.aperture.value.set(3,13,-23)
   cam.updateMatrixWorld()
   sun.project(cam)

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Gut Feeling · Tiny Worlds</title>
-<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="interface.css"></head>
+<link rel="icon" href="icon.svg"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="interface.css"><link rel="stylesheet" href="jelly.css"></head>
 <body>
 <canvas id="view" aria-label="Gut Feeling, a first person biome restoration game"></canvas>
 <span id="fps" hidden></span>
@@ -41,7 +41,21 @@
  </div>
  <div id="stick" aria-label="Drag to move" role="group"><i></i></div>
 </div>
-<div id="start" hidden><div><div class="eyebrow">T I N Y  &nbsp; W O R L D S &nbsp; / &nbsp; 0 1</div><h1>Gut<br><i>Feeling</i></h1><p>You’re on gut duty.<br>Keep Gary’s lunch down.</p><button id="play"></button><button id="files">Save files</button><div class="front"><a href="classic.html">Classic saves</a> <button data-act="settings">Settings</button> <button data-act="credits">Credits</button></div><small id="entryControls">WASD to move &nbsp; · &nbsp; Mouse to look &nbsp; · &nbsp; L for cursor</small></div><img id="mascot" alt=""></div>
+<div id="start" hidden>
+ <div class="menuStack">
+  <div class="eyebrow">• Tiny Worlds •</div>
+  <h1><img src="art/wordmark.webp" alt="Gut Feeling" fetchpriority="high"><img class="buddy" src="art/hitchhiker.svg" alt=""><i id="drip" aria-hidden="true"></i></h1>
+  <p>Keep Gary’s lunch down.</p>
+  <button id="play"><span class="sweet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4Q4 1 7 2.5L21 11Q22 12 21 13L7 21.5Q4 23 4 20Z"/></svg><span id="playLabel">Start game</span><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" d="M3 12H21M15 6l6 6-6 6"/></svg></span></button>
+  <button id="files"><span class="sweet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 6Q1 5 2 4.6L11 1Q12 .6 13 1L22 4.6Q23 5 22 6L13 10Q12 10.5 11 10ZM1 10L3 9L12 13L21 9L23 10V12L12 17L1 12ZM1 16L3 15L12 19L21 15L23 16V18L12 23L1 18Z"/></svg>Save files<span id="slotInfo"></span></span></button>
+  <div class="utilities">
+   <button data-act="settings"><span class="sweet"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10 1h4l1 3 2 1 3-.5 2 3.5-2 2.5v3L22 16l-2 3.5-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5L2 16l2-2.5v-3L2 8l2-3.5L7 5l2-1ZM8 12a4 4 0 108 0 4 4 0 10-8 0"/></svg>Settings</span></button>
+   <button data-act="credits"><span class="sweet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22C-9 10 5-4 12 6C19-4 33 10 12 22Z"/></svg>Credits</span></button>
+  </div>
+  <div id="saveWarning" role="alert"></div>
+ </div>
+</div>
+<div id="mascot" hidden aria-hidden="true"><div><img alt="" src="art/host.webp"><i></i><span id="eyes"></span><span class="lids"><b></b><b></b></span></div></div>
 <button id="caption" data-act="skipvoice" title="Skip narration" class="glass" hidden aria-live="polite"></button>
 <dialog id="panel" class="glass" aria-labelledby="panel-title"></dialog>
 <canvas id="nursery" aria-hidden="true"></canvas>

@@ -35,7 +35,7 @@ export function expedition(key,id,context){
    save()
   }
   if(key==='restoreSite'&&complete(c)){
-   flourish(620)
+   context.chirp()
    if(total(c)===20)say('halfway')
    if(total(c)===40)say('allSites')
    save()
@@ -47,7 +47,7 @@ export function expedition(key,id,context){
  const cards=frontiers.map(x=>{
   const u=progress(c,x.i),can=accessible(c,x.index)
   const status=can?(c.at===x.index?'HERE':c.zones[x.index]?.visited?'VISITED':'OPEN'):'CH. '+x.chapter
-  return '<button class="zoneCard" aria-pressed="'+(i===x.i)+'" style="--tone:'+x.hex+';--art:'+landscape(x.index)+'" data-cmd="frontier" data-id="'+x.index+'"><small>'+status+'　'+u+'/5</small><b>'+x.name+'</b><span>'+('◆'.repeat(u)+'◇'.repeat(5-u))+'</span></button>'
+  return '<button class="zoneCard" aria-pressed="'+(i===x.i)+'" style="--tone:'+x.hex+';--art:'+landscape(x.index)+'" data-cmd="frontier" data-id="'+x.index+'"><small>'+status+'　'+u+'/5</small><b>'+x.name+'</b><span>'+('<i class="grown"></i>'.repeat(u)+'<i></i>'.repeat(5-u))+'</span></button>'
  }).join('')
  let content=''
  if(!open)content='<p>Reach chapter '+f.chapter+(i>=2?' and finish the first project in '+frontiers[i-2].name:'')+'.</p>'

@@ -1,3 +1,4 @@
+import {titleEffects,menuFeedback} from './jelly'
 import {benchmark,deviceInfo,report} from './benchmark'
 import {rhythm,tideLabel} from './rhythm'
 import {shotPose} from './shots'
@@ -69,7 +70,14 @@ const preferences=(()=>{try{const value=JSON.parse(localStorage.getItem('gut-opt
 preferences.fps=preferences.fps===true
 if(typeof preferences.economy!=='boolean')preferences.economy=mobile
 if(preferences.still===undefined)preferences.still=matchMedia('(prefers-reduced-motion: reduce)').matches
-function persist(){try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
+function applyMotion(){
+ document.documentElement.classList.toggle('still',!!preferences.still)
+ if(preferences.still&&opening){
+  for(const el of document.querySelectorAll('#eyes,#drip'))for(const a of el.getAnimations())a.cancel()
+  $('eyes').style.transform=''
+ }
+}
+function persist(){applyMotion();updateKeys();try{localStorage.setItem('gut-options',JSON.stringify(preferences))}catch{}}
 const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Gary’s requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
 function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','caption'])$(id).style.zoom=preferences.scale||1}
@@ -149,19 +157,20 @@ function restore(){
   else if(entry.broken)saveError='Unreadable saves · Choose a slot to replace'
  }catch{saveError='Storage unavailable. You can play but progress will be lost.'}
 }
+const slotPlace=i=>listed[i-1]?.data?regions[listed[i-1].data.book.at]:listed[i-1]?.broken?'Unreadable save':'Empty slot'
 function manager(){
  if(!opening&&!save()){dialog('Save unavailable','<p>'+saveError+'</p>'+btn('recover','Download current progress',0,true)+btn('close','Back'));return}
  try{listed=slots.map(i=>files.read(i))}
- catch{dialog('Save unavailable','<p>Allow local storage in this browser to use save files.</p>'+btn('close','Back'));return}
+ catch{dialog('Save unavailable','<p>Allow local storage in this browser to use save files.</p><a class="btn" href="classic.html">Classic saves</a>'+btn('close','Back'));return}
  let rows=listed.map(({broken,data},j)=>{
   let i=j+1,b=data?.book,here=!opening&&slot===i
-  let info=b?(b.result==='win'?'Free build':b.trial!==null?'Dinner test':b.result==='loss'?'Dinner review':'Chapter '+b.stage+' of 8')+' · '+b.zones.reduce((n,z)=>n+z.nodes.length,0)+' organisms':'Start from the Cradle'
+  let info=b?(b.result==='win'?'Free build':b.trial!==null?'Dinner test':b.result==='loss'?'Dinner review':'Chapter '+b.stage+' of 8')+' · '+Math.round(b.zones[b.at].recovery)+'% recovery':'Start from the Cradle'
   let date=data?.savedAt?new Date(data.savedAt).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):''
   return '<section class="file '+(here?'current':'')+'"><div class="landscape" style="background-image:'+landscape(b?.at??0)+'"></div><div class="fileinfo"><header>Slot '+i+(here?' · Playing':opening&&loaded&&slot===i?' · Last played':'')+'</header><h3>'+(broken?'Unreadable save':b?regions[b.at]:'Empty slot')+'</h3><small>'+(broken?'Cannot load this file':info)+'</small><small>'+date+'</small></div><div class="filebuttons">'+
-  (b?btn(here?'close':'loadfile',here?'Resume':'Continue',i,true):broken?'':btn('newfile','New game',i,true))+
-  (b||broken?btn('replace','Start over',i):!opening?btn('copyfile','Copy current',i):'')+btn('importfile','Import',i)+(b?btn('exportfile','Export',i):'')+'</div></section>'
+  (b?btn(here?'close':'loadfile',here?'Resume':'Continue',i,i===slot):broken?'':btn('newfile','New game',i,i===slot))+
+  (b||broken?btn('replace','Start over',i):!opening?btn('copyfile','Copy current',i):'')+btn('importfile','Import',i)+(b||broken?btn('exportfile','Export',i):'')+'</div></section>'
  }).join('')
- dialog('Save files','<p>Each campaign autosaves in this browser. '+(opening?'Choose a slot to play.':'Copying switches you to the new copy.')+'</p>'+rows+btn('close',opening?'Back to title':'Back to game'),'files')
+ dialog('Save files','<p>Each campaign autosaves in this browser. '+(opening?'Choose a slot to play.':'Copying switches you to the new copy.')+ '</p>'+rows+'<a class="btn" href="classic.html">Classic saves</a>'+btn('close',opening?'Back to title':'Back to game'),'files')
 }
 function openFile(i,mode){
  const entry=listed[i-1]
@@ -213,7 +222,9 @@ function skipDescent(completed=false){
  document.body.classList.remove('descending')
  $('landing').hidden=true
 }
+let leaveTitle
 function enter(fresh=false,copy=false){
+ if(opening)leaveTitle?.()
  skipDescent()
  if(master)master.gain.value=sound?.22:0
  opening=false;$('start').hidden=true;$('ui').hidden=false;startSound();lastActivity=t
@@ -307,6 +318,10 @@ function makeBuds(){
   })
  }
 }
+function updateKeys(){
+ const link=$('slots').querySelector('[data-slot="link"] span')
+ if(link)link.textContent=keyName('KeyF')
+}
 function initUI(){
  document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
  $('next').onclick=e=>{
@@ -315,15 +330,17 @@ function initUI(){
   if(defs[k]||['link','gather'].includes(k))choose(k)
   else action(k==='legacy'?'legacy':k==='frontier'?'frontier':k==='map'||k==='free'?'atlas':k==='evolve'?'evolve':'flow')
  }
- $('brain').src=icons.brain;$('bioicon').src=icons.bud
+ $('brain').src='art/host.webp';$('bioicon').src=icons.bud
  $('slots').innerHTML=stages.map((kind,i)=>'<button class="slot" data-slot="'+kind+'" aria-label="'+title(kind)+'"><span>'+(i===6?'F':i+1)+'</span><img draggable="false" src="'+icons[kind]+'" alt=""><small>'+title(kind)+'</small></button>').join('')
  $('slots').querySelectorAll('button').forEach(b=>{
   b.onclick=()=>defs[b.dataset.slot]?pick(b.dataset.slot):choose(b.dataset.slot)
   b.onpointerenter=e=>{if(e.pointerType==='mouse')curHover=b.dataset.slot}
   b.onpointerleave=()=>curHover=''
+  b.onfocus=()=>curHover=b.dataset.slot
+  b.onblur=()=>curHover=''
  })
  document.querySelectorAll('[data-act]').forEach(a=>a.onclick=()=>action(a.dataset.act))
- choose('gather',false);soundIcon()
+ updateKeys();choose('gather',false);soundIcon()
 }
 function choose(kind,beep=true){
  stampIndex=-1;copySettings=null
@@ -339,16 +356,36 @@ function choose(kind,beep=true){
  if(beep){note(390,.142,.25,0,1.42);recoil=.36}
 }
 function soundIcon(){$('sound').setAttribute('aria-pressed',String(sound));$('wave').setAttribute('d',sound?'M16.5 8.5q3 3.5 0 7 M19 5.5q6 6.5 0 13':'M16 9l6 6m0-6-6 6')}
-function message(str,d=2.6){$('announce').hidden=false;$('announce').textContent=str;msgTime=t+d}
+function message(str,d=2.6){
+ const toast=$('announce')
+ toast.hidden=false
+ if(!preferences.still&&/^(Need|Too far|No matching)|occupied/.test(str))toast.animate([{scale:'1'},{scale:'1.02 .9'},{scale:'1'}],175)
+ $('announce').textContent=str;msgTime=t+d}
 function place2d(q){
  let a=v(q.x,q.y,q.z).project(cam)
  return {x:(.5+.5*a.x)*innerWidth,y:(.5-.5*a.y)*innerHeight,behind:a.z>1||a.z<0}
 }
+const gains=new Map()
 function float(q,label,col='#d9ff99'){
+ const now=performance.now(),prev=gains.get(label)
+ if(prev?.el.isConnected&&now-prev.at<650){
+  prev.el.textContent=label.replace(/\d+/,v=>String(Number(v)*++prev.count))
+  return
+ }
  let p=place2d({x:q.x,y:defs[q.kind]?.height||1.24,z:q.z})
  if(p.behind)return
  let el=document.createElement('div');el.className='float';el.style.cssText='left:'+p.x+'px;top:'+p.y+'px;color:'+col;el.textContent=label
+ gains.set(label,{el,count:1,at:now})
  $('signals').appendChild(el);setTimeout(()=>el.remove(),1700)
+ if(!preferences.still&&label==='+6 biomass'){
+  const box=$('biobtn').getBoundingClientRect()
+  for(let i=-1;i<=1;i++){
+   const cell=document.createElement('i')
+   cell.className='rewardCell';$('signals').append(cell)
+   const move=(x,y)=>({transform:'translate('+x+'px,'+y+'px)'})
+   cell.animate([move(p.x,p.y),move(p.x+38*i,p.y-44),move(box.x+14,box.y+14)],{duration:410+i*36,easing:'ease-in'}).onfinish=()=>cell.remove()
+  }
+ }
 }
 function marker(i,q,y,label){
  let el=markers[i]
@@ -441,6 +478,7 @@ function hud(){
  ht.hidden=!(curHover||mode!=='gather')
  if(!ht.hidden){
   let help=defs[kind]?'<strong>'+title(kind)+' · '+cost(kind)+' biomass</strong><br>'+defs[kind].recipe:kind==='gather'?'Gather buds or inspect an organism':(src?'Link from <strong>'+title(src.kind)+'</strong> · Select the other end':'<strong>Link</strong> · Select two organisms to connect or unlink')
+  if(defs[kind])help+='<br>Click to grow · '+keyName('KeyR')+' to rotate'
   if(ht.innerHTML!==help)ht.innerHTML=help
  }
  let i=0
@@ -483,7 +521,7 @@ function hud(){
    if(q?.error)continue
    if(!src&&guideLink&&!state.nodes.slice(0,2).includes(n))continue
    if(!src&&which==='link'&&![...inputs(n),...outputs(n)].includes(sub))continue
-   marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid:''))
+   marker(i++,n,defs[n.kind].height+.18,indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid+' biomass':''))
   }
  }
  for(;i<markers.length;i++)markers[i].hidden=true
@@ -629,12 +667,13 @@ function frame(now){
    score()
   }
   lens.update()
- }else if(!panel.open&&!document.hidden){
+ }else if((!panel.open||opening)&&!document.hidden){
   if(ending){
    if(t>=ending){cleanView(false);say('encore',true);requestAnimationFrame(frame);return}
    reel(Math.min(3,Math.floor((t-flyTime)/7.5)))
   }
-  t+=dt;clock.value=t
+  if(!opening||!preferences.still)t+=dt
+  clock.value=t
   const landing=descent!==null
   if(!fly&&!opening&&!landing)move(dt)
   let pose
@@ -651,11 +690,11 @@ function frame(now){
   else pose={...player,y:player.y+motion*.033+gait.dip}
   camera(pose)
   if(!opening&&!ending&&!landing)acc+=elapsed*speed
-  while(acc>=.25&&!ending&&!landing){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
+  while(!opening&&acc>=.25&&!ending&&!landing){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
   for(let b of buds)b(t,state)
-  if(land)land(t,pose,state,preferences.still,sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones)
+  if(land)land(t,pose,state,preferences.still,!opening&&sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones)
   if(!opening&&!ending&&!landing){
    hud();aim();score()
    if(book.stage===1&&state.harvests)say('bud')
@@ -668,7 +707,7 @@ function frame(now){
   if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening||landing,acc,gait,mode,preferences.still,ecosystem(book))
   else {
   samples(t,state,ecosystem(book))
-  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root,preferences.economy);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
+  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root,preferences.economy,opening?1.015+heal.value*.1:0);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
   atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean)
   recoil=Math.max(0,recoil-dt*3.65)
@@ -678,7 +717,7 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 async function loading(label,progress){
- setText('loadStatus',label)
+ setText('loadStatus',label+' · '+progress+'%')
  $('growth').style.width=progress+'%'
  // Give the browser a paint between synchronous model-building stages.
  if(!document.hidden)await new Promise(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
@@ -711,11 +750,15 @@ async function boot(){
   showRecovery('Graphics interrupted',opening?'The graphics device disconnected.':ok?'Progress saved in slot '+slot+'. Reload to continue.':'Saving failed. Download your progress before reloading.',!ok)
  },{once:true})
  window.dispatchEvent(new Event('biome-ready'))
- window.releaseNursery?.();$('nursery').hidden=true;$('load').hidden=true;$('start').hidden=false;$('play').textContent=loaded?'Continue   ·   '+regions[book.at]:'Enter the biome';$('mascot').src=icons.brain;
+ window.releaseNursery?.();$('nursery').hidden=true;$('load').hidden=true;$('start').hidden=false;
+ $('playLabel').textContent=loaded?'Continue':saveError&&files?'Check saves':'Start game'
+ $('slotInfo').textContent=loaded?String(slot).padStart(2,'0')+' · '+regions[book.at]:'Choose a slot'
+ $('saveWarning').textContent=saveError||''
+ heal.value=health(state)/100
+
+ leaveTitle=titleEffects(()=>preferences.still)
  $('play').onclick=()=>{if(saveError&&files&&!loaded)manager();else enter()}
  $('files').onclick=manager
- $('files').textContent='Save files  ·  Slot '+slot
- if(saveError)$('files').textContent=saveError
  requestAnimationFrame(frame)
 }
 function showRecovery(title,detail,offerBackup=false){
@@ -894,7 +937,7 @@ function linkClick(node,want=''){
  if(q.error){note(206,.23,.38,0,.85);message(q.error);return}
  if(q.same){action('unlink',q.same.id);return}
  const l=connect(state,src,node,q.key,strong)
- if(!l.id){message(l.error||'Already connected');return}
+ if(!l.id){message(state.bio<q.paid?'Need '+Math.ceil(q.paid-state.bio)+' more biomass.':l.error||'Already connected');return}
  if(book.trial!==null)book.interventions++
  burst(src,t,'#52fff9');burst(node,t,'#ffcf69');sync();choose('gather',false);save();flourish(348)
  say('link');message('Connected · '+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
@@ -992,7 +1035,8 @@ function bind(){
  })
  panel.addEventListener('cancel',e=>{e.preventDefault();resumeView()})
  $('cursorMode').hidden=mobile
- if(mobile)$('entryControls').textContent='Drag to look · Tap to interact'
+ applyMotion()
+ menuFeedback((...args)=>{if(navigator.userActivation?.isActive&&!context)startSound();note(...args)})
  window.addEventListener('pointerdown',startSound)
  $('landing').onclick=()=>skipDescent()
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
@@ -1133,11 +1177,12 @@ function dialog(head,body,key=''){
  panel.dataset.menu=key
  panel.innerHTML='<button class="close" aria-label="Close" data-cmd="close">×</button><h2>'+head+'</h2>'+body
  if(!panel.open)panel.showModal()
+ if(key==='overwrite')panel.querySelector('[data-cmd="files"]').focus()
  if(key==='flow'){
   for(let el of panel.querySelectorAll('[data-cmd="inspect"]')){
    const match=panel.querySelectorAll('[data-id="'+el.dataset.id+'"][data-cmd="inspect"]')
-   el.onmouseenter=()=>match.forEach(q=>q.classList.add('lit'))
-   el.onmouseleave=()=>match.forEach(q=>q.classList.remove('lit'))
+   el.onfocus=el.onmouseenter=()=>match.forEach(q=>q.classList.add('lit'))
+   el.onblur=el.onmouseleave=()=>match.forEach(q=>q.classList.remove('lit'))
   }
  }
  panel.scrollTop=0
@@ -1149,7 +1194,7 @@ function row(n,cmd='inspect',meta=''){
 }
 function action(key,id){
  if(passage){if(key==='pause')surface();else if(key==='skipvoice')voice.stop();return}
- if(expedition(key,id,{book,player,btn,dialog,arrive,enter:descendHollow,replaceZone,save,flourish,say,bindings:preferences.bindings}))return
+ if(expedition(key,id,{book,player,btn,dialog,arrive,enter:descendHollow,replaceZone,save,flourish,chirp:()=>{note(528,.21,.3);note(792,.33,.3,.11)},say,bindings:preferences.bindings}))return
  let n=get(state,id),[name,desc]=task(book)
  if(book.trial!==null&&['toggle','disconnect','reclaim','fix','attack','setrule','limit','manual'].includes(key))book.interventions++
  if(ecoUI(key==='ecohub'?(book.stage===1?'survey':'host'):key,id)||manage(key,id,n)||extra(key,id,n))return
@@ -1179,7 +1224,7 @@ function action(key,id){
  case 'recover':downloadSave(JSON.stringify(snapshot()));return
  case 'files':manager();return
  case 'loadfile':case 'newfile':case 'copyfile':openFile(id,key);return
- case 'replace':dialog('Replace slot '+id+'?','<p>This permanently replaces the campaign and its dinner checkpoint in slot '+id+'. Your other saves will stay intact.</p>'+btn('files','Keep this save',0,true)+btn('newfile','Replace slot '+id+' and start over',id));return
+ case 'replace':dialog('Replace slot '+id+' · '+slotPlace(id)+'?','<p>This permanently replaces the campaign and its dinner checkpoint in slot '+id+'. Your other saves will stay intact.</p>'+btn('files','Cancel',0,true)+btn('newfile','Replace slot '+id+' and start over',id),'overwrite');return
  case 'sound':sound=!sound;if(master)master.gain.value=sound?.22:0;if(!sound)voice.stop();soundIcon();if(sound){startSound();note(484,.19,.29)}save();return
  case 'lock':
   resumeView()
@@ -1299,7 +1344,7 @@ function extra(k,id,n){
  case 'speed':speed=speed===1?2:speed===2?4:1;message('Simulation · '+speed+'×');break
  case 'settings':
   dialog('Display & sound','<header>'+(soft?'Compatibility renderer':'WebGL 2 · Refraction, scattering, bloom & occlusion')+'</header><p>Desktop controls · T changes simulation speed. Mouse look starts automatically. L toggles the cursor. Esc pauses.</p>'+
-  (soft?'':btn('economy',preferences.economy?'Graphics · Performance':'Graphics · High')+btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fps','FPS overlay · '+(preferences.fps?'On':'Off'))+btn('benchmark','FPS benchmark')+btn('fov','Field of view · '+r(preferences.fov||75)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close','Resume',0,true));break
+  (soft?'':btn('economy',preferences.economy?'Graphics · Performance':'Graphics · High')+btn('resolution','Render scale · '+Math.round(quality*100)+'%'))+btn('fps','FPS overlay · '+(preferences.fps?'On':'Off'))+btn('benchmark','FPS benchmark')+btn('fov','Field of view · '+r(preferences.fov||75)+'°')+btn('music',c.quiet?'Ambience off':'Ambience on')+btn('controls','Controls & accessibility')+btn('mix',sound?'Sound on':'Sound off')+btn('journal','Narrator & captions')+btn('close',opening?'Back to title':'Resume',0,true));break
  case 'benchmark':{
   const stats=samplesFps.stats()
   dialog('FPS benchmark','<p>Records the last 30 seconds of surface play with the FPS overlay on. Pauses and hollows are excluded. Changing district, speed or display settings starts a new sample.</p>'+
@@ -1342,6 +1387,7 @@ function extra(k,id,n){
  case 'toggle':n.paused=!n.paused;inspect(n);break
  case 'filter':case 'build':{
   dialog('Grow organisms','<header>'+Math.floor(state.bio)+' biomass available · '+c.points+' spare adaptations</header>'+btn('plans','Field plans & blueprints')+btn('strength',strong?'Reinforced links · switch to basic':'Standard links · 1 biomass per 5 m')+catalogue(state,icons,stage,task(c)[2],k==='filter'?id:0),'build');break}
+ case 'lockedSpecies':dialog(defs[names[id]].name,'<p>Reach chapter '+defs[names[id]].stage+' to grow this organism.</p>'+btn('filter','Back to locked organisms',7,true));break
  case 'select':pick(names[id]);break
  case 'visit':arrive(id);break
  case 'attack':
@@ -1463,7 +1509,7 @@ function manage(k,id,n){
  case 'bind':remapping=Object.keys(actions)[id];dialog('Press a key','<p>'+actions[remapping]+' · A–Y, Space, Tab or left Alt.</p>'+btn('bindings','Cancel'));break
  case 'defaults':preferences.bindings={};persist();action('bindings');break
  case 'uiscale':preferences.scale=({1:1.15,1.15:1.3,1.3:.85})[preferences.scale||1]||1;persist();scaleUI();action('controls');break
- case 'controls':dialog('Controls & accessibility','<p>Controller · Sticks move and look. A uses, B cancels, X links, Y builds. Start pauses. Use the D-pad and A in menus.</p>'+btn('bindings','Remap keyboard')+btn('uiscale','UI size · '+Math.round((preferences.scale||1)*100)+'%')+btn('invert','Invert Y · '+!!preferences.invert)+btn('still','Disable bob · '+!!preferences.still)+btn('reach','Extended reach · '+!!preferences.reach)+btn('sensitivity','Sensitivity · '+(preferences.sensitivity||1))+btn('full','Toggle fullscreen')+btn('settings','Back'));break
+ case 'controls':dialog('Controls & accessibility','<p>Move with '+['KeyW','KeyA','KeyS','KeyD'].map(keyName).join(' ')+' · Mouse to look · '+keyName('KeyE')+' to interact · '+keyName('KeyL')+' for cursor · Esc to pause.<br>Controller · Sticks move and look. A uses, B cancels, X links, Y builds. Start pauses. Use the D-pad and A in menus.</p>'+btn('bindings','Remap keyboard')+btn('uiscale','UI size · '+Math.round((preferences.scale||1)*100)+'%')+btn('invert','Invert Y · '+!!preferences.invert)+btn('still','Disable bob · '+!!preferences.still)+btn('reach','Extended reach · '+!!preferences.reach)+btn('sensitivity','Sensitivity · '+(preferences.sensitivity||1))+btn('full','Toggle fullscreen')+btn('settings','Back'));break
  case 'full':if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>message('Fullscreen unavailable'));break
  case 'sensitivity':preferences.sensitivity=(preferences.sensitivity||1)>=2?.5:(preferences.sensitivity||1)+.25;persist();action('controls');break
  case 'invert':case 'still':case 'reach':preferences[k]=!preferences[k];persist();action('controls');break
@@ -1498,7 +1544,12 @@ function manage(k,id,n){
   else dialog('Invalid rule','<p>Check the limit, threshold and whether a different regulator owns this valve.</p>'+btn('rules','Back',id))
   break}
  case 'evolve':
-  dialog('Neural adaptations',btn('science','Specialist research · '+ecosystem(c).insight+' insight',0,true)+'<header>'+c.points+' AP available</header>'+upgrades.map(([name,p,stage],i)=>'<button class="row" data-cmd="askbuy" data-id="'+i+'" '+(c.mods.includes(i)||stage>c.stage||p>c.points?'disabled':'')+'><span><b>'+name+'</b></span><em>'+(c.mods.includes(i)?'Active':stage>c.stage?'Chapter '+stage:p+' AP')+'</em></button>').join('')+(c.stage===6&&!c.respec?btn('refund','Refund all AP once'):'')+btn('close','Resume'));break
+  dialog('Neural adaptations',btn('science','Specialist research · '+ecosystem(c).insight+' insight')+
+   '<header>'+c.points+' AP available</header><div class="buds">'+upgrades.map(([name,p,stage],i)=>{
+    const type=c.mods.includes(i)?'owned':stage>c.stage?'locked':p>c.points?'short':'available'
+    const label={owned:'✓ Active',locked:'Chapter '+stage,short:'Need '+(p-c.points)+' more AP',available:p+' AP'}[type]
+    return '<button class="row '+type+'" data-cmd="askbuy" data-id="'+i+'" '+(type==='available'?'':'disabled')+'><span><b>'+name+'</b></span><em>'+label+'</em></button>'
+   }).join('')+'</div>'+(c.stage===6&&!c.respec?btn('refund','Refund all AP once'):'')+btn('close','Resume'));break
  case 'askbuy':dialog(upgrades[id][0],btn('buy','Spend '+upgrades[id][1]+' AP',id,true)+btn('evolve','Back'));break
  case 'buy':if(buy(c,id))flourish();action('evolve');break
  case 'refund':if(respec(c))action('evolve');else dialog('Cannot refund','<p>Shorten long lines, reduce extra storage and finish any active trial.</p>'+btn('evolve','Back'));break
@@ -1517,7 +1568,7 @@ function manage(k,id,n){
   f.onchange=async()=>{try{
    if(f.files[0].size>=8388608)throw Error()
    pendingFile=parseSave(await f.files[0].text())
-   dialog('Import slot '+id+'?','<p>Chapter '+pendingFile.book.stage+' · This replaces any progress in this slot.</p>'+btn('files','Cancel',0,true)+btn('confirmimport','Import campaign',id))
+   dialog('Import over slot '+id+' · '+slotPlace(id)+'?','<p>Chapter '+pendingFile.book.stage+' · This replaces any progress in this slot.</p>'+btn('files','Cancel',0,true)+btn('confirmimport','Import campaign',id),'overwrite')
   }catch{dialog('Cannot import','<p>Choose an intact version 7 save under 8 MB. Your saves are unchanged.</p>'+btn('files','Back'))}}
   f.click();break}
  case 'confirmimport':if(pendingFile){listed[id-1].data=pendingFile;pendingFile=null;openFile(id,'loadfile')}break

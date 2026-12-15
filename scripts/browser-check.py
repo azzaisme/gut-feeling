@@ -27,6 +27,61 @@ with sync_playwright() as pw:
   return p.evaluate('k=>JSON.parse(localStorage.getItem(k))','gut-feeling:v7'+('' if i==1 else ':slot-'+str(i)))
  press=p.keyboard.press
  try:
+  if '--jelly' in sys.argv:
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   def ready():
+    p.wait_for_selector('#play:visible')
+    p.evaluate('document.fonts.ready')
+   def activate(selector):
+    p.locator(selector).first.focus()
+    press('Enter')
+   ready()
+   assert p.inner_text('#play')=='Start game'
+   assert p.locator('#start').evaluate('s=>!s.getAnimations({subtree:true}).length')
+   activate('#files')
+   assert p.locator('a[href="classic.html"]').count()==1
+   activate('[data-cmd=newfile][data-id="2"]')
+   p.wait_for_selector('#start',state='hidden')
+   assert saved(2)
+   p.reload()
+   ready()
+   assert '02 · The Cradle' in p.inner_text('#files')
+   original=saved(2)
+   activate('#files')
+   activate('[data-cmd=replace]')
+   assert p.evaluate('document.activeElement.textContent')=='Cancel'
+   press('Enter')
+   press('Escape')
+   assert p.evaluate('document.activeElement.id')=='files'
+   activate('[data-act=settings]')
+   activate('[data-cmd=controls]')
+   activate('[data-cmd=invert]')
+   press('Escape')
+   activate('[data-act=credits]')
+   press('Escape')
+   p.eval_on_selector('#slotInfo',"(e)=>e.textContent='02 · The Lantern Choir'")
+   for w,h in [(1920,1080),(1366,768),(1280,720),(2560,1440),(3440,1440),(1818,865),(960,540),(375,667),(812,375)]:
+    p.set_viewport_size(dict(width=w,height=h))
+    assert p.locator('#start').evaluate('''s=>s.scrollHeight<=innerHeight&&
+      Array.from(s.querySelectorAll('button')).every(b=>b.offsetHeight>=44&&b.scrollWidth<=b.offsetWidth)'''),(w,h)
+   assert saved(2)==original
+   p.set_viewport_size(dict(width=1280,height=720))
+   p.reload()
+   ready()
+   activate('#play')
+   p.wait_for_selector('#start',state='hidden')
+   assert p.evaluate("localStorage.getItem('gut-feeling:v7:last-slot')")=='2'
+   p.evaluate("localStorage.setItem('gut-feeling:v7:slot-3','broken')")
+   p.reload()
+   ready()
+   click('#files')
+   with p.expect_download() as download:
+    click('[data-cmd=exportfile][data-id="3"]')
+   assert download.value.path().read_text()=='broken'
+   assert not errors,errors
+   print('Title sizing, keyboard navigation, slot 2, cancel and recovery passed')
+   sys.exit()
   if '--fps' in sys.argv:
    p.context.grant_permissions(['clipboard-read','clipboard-write'],origin=url.rstrip('/'))
    p.set_viewport_size({'width':800,'height':540})
