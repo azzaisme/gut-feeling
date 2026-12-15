@@ -53,6 +53,10 @@ export function parseSave(raw){
  const a=decode(raw),positive=x=>Number.isSafeInteger(x)&&x>0
  function validate(c){
   check(Array.isArray(c.zones)&&c.version===7&&positive(c.stage)&&c.stage<=6&&(c.zones.length===Math.min(4,c.stage)||c.zones.length===12)&&accessible(c,c.at)&&Number.isInteger(c.at)&&c.zones[c.at])
+  if(c.shift!=null){
+   const {walk,turn,checked}=c.shift
+   check(Number.isFinite(walk)&&walk>=0&&walk<=1&&Number.isFinite(turn)&&turn>=0&&turn<=.24&&typeof checked==='boolean')
+  }
   check(Number.isInteger(c.clock)&&Number.isInteger(c.seed)&&Number.isFinite(c.event.left)&&Object.hasOwn(events,c.event.id)&&['quiet','forecast','active','recovery'].includes(c.event.mode))
   check(c.trial===null||c.stage===6&&Number.isFinite(c.trial)&&c.trial>=-30&&c.trial<360)
   check(['','win','loss'].includes(c.result)&&c.seen&&typeof c.seen==='object')
@@ -139,16 +143,26 @@ export function parseSave(raw){
    }
    const ids=new Set()
    for(let n of [...z.nodes,...z.links]){check(positive(n.id)&&n.id<z.next&&!ids.has(n.id));ids.add(n.id)}
+   const byId=new Map(z.nodes.map(n=>[n.id,n]))
    for(let n of z.nodes){
     machine(n);inventory(n)
+    check(n.paid>=0&&n.paid<=defs[n.kind].cost)
     if(n.traits!=null)check(defs[n.kind].yield&&Array.isArray(n.traits)&&n.traits.length<=2&&new Set(n.traits).size===n.traits.length&&n.traits.every(i=>c.eco?.genes.includes(i))&&!(n.kind==='protein'&&n.traits.includes(6)))
     if(n.culture!=null)check(Number.isFinite(n.culture)&&n.culture>=0&&n.culture<120)
     if(n.generation!=null)check(positive(n.generation))
     for(let k of ['integrity','ready','made','vitality','pop','feed','charge','cool','reserve','ratio','limit','paid'])check(Number.isFinite(n[k]))
-    for(let r of n.rules)check(get(z,r.valve)?.kind==='valve'&&get(z,r.sensor)&&resources.includes(r.key))
+    for(let r of n.rules)check(byId.get(r.valve)?.kind==='valve'&&byId.has(r.sensor)&&resources.includes(r.key))
    }
    for(let n of z.stash)inventory(n,true)
-   for(let l of z.links)check(outputs(get(z,l.from)).includes(l.key)&&inputs(get(z,l.to)).includes(l.key)&&Number.isFinite(l.paid))
+   const lines=new Set()
+   for(const l of z.links){
+    const a=byId.get(l.from),b=byId.get(l.to)
+    check(a&&b&&a!==b&&outputs(a).includes(l.key)&&inputs(b).includes(l.key))
+    const signature=[l.from,l.to,l.key].join('/')
+    check(!lines.has(signature));lines.add(signature)
+    const price=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/5)*(l.reinforced?2:1)
+    check(Number.isSafeInteger(l.paid)&&l.paid>=0&&l.paid<=price+(l.raised?3:0))
+   }
    for(let p of z.patches)check(positive(p.id)&&Number.isFinite(p.strength)&&Number.isFinite(p.x)&&Number.isFinite(p.z))
    if(z.order)check(z.patches.some(p=>p.id===z.order.id))
    z.undo=null

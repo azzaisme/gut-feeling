@@ -113,9 +113,17 @@ export function remove(s,n){
  const links=s.links.filter(l=>l.from===n.id||l.to===n.id)
  for(const l of links)unlink(s,l.id)
  s.nodes=s.nodes.filter(q=>q!==n)
- s.bio+=n.paid;s.stash.push({id:n.id,inv:n.inv,food:n.food})
- for(let q of s.nodes)q.rules=q.rules.filter(r=>r.valve!==n.id&&r.sensor!==n.id)
- s.undo={type:'remove',n,links,time:s.time};return true
+ s.bio+=n.paid
+ const stored=resources.some(k=>n.inv[k]>eps)
+ if(stored)s.stash.push({id:n.id,inv:n.inv,food:n.food})
+ const affected=[]
+ for(const q of s.nodes){
+  if(!q.rules.some(r=>r.valve===n.id||r.sensor===n.id))continue
+  const before=q.rules
+  q.rules=q.rules.filter(r=>r.valve!==n.id&&r.sensor!==n.id)
+  affected.push({id:q.id,before,after:q.rules.slice()})
+ }
+ s.undo={type:'remove',n,links,affected,stored,time:s.time};return true
 }
 export function undo(s){
  let a=s.undo;if(!a||s.time-a.time>10)return false
@@ -125,8 +133,19 @@ export function undo(s){
   let ls=a.links||[a.l],price=(a.n?.paid||0)+ls.reduce((v,l)=>v+l.paid,0)
   if(s.bio<price)return false
   if(a.n){
-   let box=s.stash.find(x=>x.id===a.n.id);if(!box)return false
-   s.stash=s.stash.filter(x=>x!==box);s.nodes.push({...a.n,inv:box.inv,food:box.food})
+   const box=a.stored?s.stash.find(x=>x.id===a.n.id):a.n
+   if(!box)return false
+   // A sensor or regulator may have freed a valve that now has a new owner.
+   const restored=new Set(a.n.rules.map(r=>r.valve))
+   for(const {id,before,after} of a.affected){
+    const current=get(s,id)?.rules
+    if(current?.length!==after.length||after.some((r,i)=>r!==current[i]))return false
+    for(const r of before)if(!after.includes(r))restored.add(r.valve)
+   }
+   if(s.nodes.some(q=>q.rules.some(r=>restored.has(r.valve))))return false
+   if(a.stored)s.stash=s.stash.filter(x=>x!==box)
+   s.nodes.push({...a.n,inv:box.inv,food:box.food})
+   for(const rule of a.affected)get(s,rule.id).rules=rule.before
   }
   s.bio-=price;s.links.push(...ls)
  }else return false

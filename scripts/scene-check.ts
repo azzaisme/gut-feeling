@@ -1,3 +1,4 @@
+import {auditFactories} from "./factory-audit"
 import {greeting} from '../src/resident'
 import {specimens} from '../src/specimens'
 // Exercise the actual Three.js hierarchy without requiring a display or GPU.
@@ -14,6 +15,7 @@ globalThis.document={createElement:()=>({getContext:()=>ctx})}
 const scene=new T.Scene(),land=world(scene),guard=patrol(scene),pose={x:0,y:1.79,z:6.66,yaw:0,pitch:0}
 const fieldwork=specimens(scene)
 const models=Object.fromEntries(Object.keys(defs).map(k=>[k,machine(k)]))
+auditFactories(models)
 // Probe baked vertices after world transforms, independently of design bounds.
 function envelope(root){
  root.updateWorldMatrix(true,true)

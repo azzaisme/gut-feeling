@@ -23,6 +23,10 @@ See [the production review](PRODUCTION.md) for the current visual benchmark, pri
 
 ## First factory
 
+**First shift** starts after worker selection in a new campaign. It takes about five minutes at a relaxed pace. Follow the progress bar to practise movement, turn the camera, trace the Digester’s outputs and grow a lipid tank. You can use **Link by list** to reach a partner outside the camera view. The tank buffers lipid on its way to a tissue socket. The game also recognises a direct route if you built one early.
+
+Choose **Skip tutorial** to keep your factory and return to chapter objectives. Pause with **P** and choose **Replay first shift** for a separate practice run. The campaign stays paused and practice never writes to a save slot. Choose **End practice** or finish the final inspection to return. Campaign lessons resume after reload, while practice runs are temporary.
+
 Aim at a green bud and click or press E for six biomass. Press F and select Collector then Digester. With the cursor free (L), the two labels are clickable. The starter water and sugar lines already exist. Route amino and lipid to different tissue sockets and fibre to overflow. Tab opens a paused diagram where you can select a machine, inspect buffers and choose the exact resource for a line. Watch the orange warnings for clogged outputs. The opening gathering objective is optional.
 
 For a quick playtest choose B → Field plans → Starter overflow. Review the cost and grow it. Follow with Forest nursery, Basin fermenter, Basin lining, Distal restoration and Dinner reserves in their listed districts as chapters unlock. Charge a beacon, then select a patch from M → Immune targets in the same district. Plans fit the starting layout and need free ports. You can also design the whole network yourself. Each district starts on its first visit and continues to run when you leave.
@@ -100,7 +104,7 @@ Press **J → Replay worker selection** to watch it again from an existing campa
 
 Record in advance with the Node SDK. Neither gameplay nor CI contacts ElevenLabs. Until matching MP3s are installed, the game uses local English speech synthesis with a preference for Australian voices, or captions if no local voice is available. The older recordings are ignored for rewritten lines. Running scripts/voice.py locally generates Flite placeholders and overwrites installed tracks.
 
-The current campaign uses John (042yRDN3sgsopkNVGQrM), an American English voice on ElevenLabs Multilingual v2. Keep the tired night-shift delivery. Read the opening like someone genuinely surprised to have company, keep the stairs joke matter-of-fact, and let the last line land quietly. The audition covers all three beats.
+The current campaign uses John (042yRDN3sgsopkNVGQrM), an American English voice on ElevenLabs Multilingual v2. Keep the tired night-shift delivery. Read the opening like someone genuinely surprised to have company, keep the lift warning matter-of-fact, and let the last line land quietly. The audition covers all three beats.
 
 1. Use Node 24 and run `npm ci`. Run `node scripts/record.mjs plan` for the scripts and character counts. This command works without a key.
 2. Run `npx -y @elevenlabs/cli@latest onboard init` locally and follow the secure approval steps. Keep ELEVENLABS_API_KEY in the local environment or the ignored root .env file. Verify with `npx -y @elevenlabs/cli@latest onboard check`. Never place it in public, dist, chat or a git commit.

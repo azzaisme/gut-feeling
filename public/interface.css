@@ -464,3 +464,41 @@ body.descending #caption,body.descending #caption:hover{z-index:15;left:50%;tran
  font-variant-numeric:tabular-nums;min-width:5em;text-align:center
 }
 #benchText{width:100%;padding:12px;resize:vertical;border:1px solid #ffffff36;border-radius:12px;user-select:text;touch-action:pan-y;background:#170e21;color:var(--mint);font:14px/1.45 monospace}
+
+#panel .job{min-width:0;overflow-wrap:anywhere}
+#panel .job .aside{color:#ffd4db;font-style:italic}
+#panel .job small{display:block}
+#panel .job .btn{max-width:100%;white-space:normal;min-height:44px}
+@media(max-width:480px){
+ #panel .job{padding:12px}
+ #panel .job img{width:42px;height:42px}
+ #panel .job .btn{width:100%;margin:8px 0 0}
+}
+
+#guide #shiftMeter{width:calc(100% - 19px);height:6px;appearance:none;border:0;background:#16091b91;border-radius:9px;overflow:hidden;margin:2px 0 9px;vertical-align:top}
+#shiftMeter::-webkit-progress-bar{background:transparent}
+#shiftMeter::-webkit-progress-value{background:linear-gradient(90deg,#68f2cc,#d7ff39);border-radius:9px}
+#shiftMeter::-moz-progress-bar{background:#aafb81;border-radius:9px}
+#guide #skipShift{font:800 12px Nunito;background:transparent;color:#ffd7e4;padding:8px 5px;margin-top:4px;text-decoration:underline;text-underline-offset:3px}
+#panel .shiftTarget{outline:3px solid var(--lime);outline-offset:-3px;background-color:#426043}
+#panel .shiftNote{border:1px solid #9fffd16b;background:#73ffc810;border-radius:17px;padding:15px;margin:10px 0 15px}
+#panel .shiftNote b{color:#a4ffde}
+@media(pointer:coarse){#guide #skipShift,#guide #next{min-height:44px}}
+#guide:has(#shiftMeter:not([hidden])) header{padding-right:22px;letter-spacing:.8px}
+#panel .shiftNote>div{padding:3px 0;font-size:15px}
+#guideActions{display:contents}
+.compact #guide:has(#shiftMeter:not([hidden])):not(.tucked){
+ padding:8px 9px;max-height:none;overflow:visible
+}
+.compact #guide:has(#shiftMeter:not([hidden])) header{margin:0 0 4px;padding-right:31px}
+.compact #guide:has(#shiftMeter:not([hidden])) header svg{display:none}
+.compact #guide #shiftMeter{width:calc(100% - 32px);margin:0 0 6px;height:4px}
+.compact #guide:has(#shiftMeter:not([hidden])) #intro{line-height:1.22;overflow:auto;touch-action:pan-y;max-height:clamp(48px,calc(100dvh / var(--ui-scale) - 319px),90px)}
+.compact #guide:has(#shiftMeter:not([hidden])) #speaker{margin-bottom:4px;padding-right:12px}
+.compact #guideActions:has(#skipShift:not([hidden])){display:flex;gap:4px;margin-top:5px;align-items:center}
+.compact #guideActions:has(#skipShift:not([hidden])) button{margin:0;min-width:44px;min-height:44px;padding:3px 6px;font-size:13px;line-height:1.12}
+.compact #guideActions:has(#skipShift:not([hidden])) #next{flex:1}
+@media(max-width:480px) and (max-height:680px){
+ .narrow body:not(.descending) #ui:has(#shiftMeter:not([hidden])) ~ #caption{font-size:12px;padding:6px 10px;bottom:calc(var(--s) + 139px)}
+ .narrow #guide:has(#shiftMeter:not([hidden])) #intro{max-height:64px}
+}

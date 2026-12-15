@@ -25,8 +25,248 @@ with sync_playwright() as pw:
   p.wait_for_selector('#start',state='hidden')
  def saved(i=1):
   return p.evaluate('k=>JSON.parse(localStorage.getItem(k))','gut-feeling:v7'+('' if i==1 else ':slot-'+str(i)))
+ def emulate_pad():
+  p.evaluate('''() => {
+   const buttons=Array.from({length:17},()=>({pressed:false}))
+   navigator.getGamepads=()=>[{mapping:'standard',axes:[0,0,0,0],buttons}]
+   window.tapPad=i=>new Promise(resolve=>{
+    buttons[i].pressed=true
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{buttons[i].pressed=false;requestAnimationFrame(resolve)}))
+   })
+  }''')
  press=p.keyboard.press
  try:
+  if '--front' in sys.argv:
+   p.add_init_script("""window.progress=[]
+   document.addEventListener('readystatechange',()=>{
+    const bar=document.querySelector('#growth')
+    if(!bar||window.observed)return
+    window.observed=true
+    new MutationObserver(()=>progress.push(parseInt(bar.style.width))).observe(bar,{attributes:true})
+   })""")
+   p.goto(url+'?compat')
+   p.wait_for_selector('#play:visible')
+   progress=p.evaluate('progress')
+   assert progress and progress[-1]==100 and progress==sorted(progress),progress
+   click('#start [data-act=settings]')
+   p.wait_for_selector('#panel:visible')
+   assert p.evaluate("""async()=>{
+    const el=document.querySelector('#panel .close'),r=el.getBoundingClientRect()
+    for(let i=0;i<12;i++){
+     await new Promise(requestAnimationFrame)
+     const next=el.getBoundingClientRect()
+     if(next.x!==r.x||next.y!==r.y)return false
+    }
+    return true
+   }""")
+   for name in ['fps','fov','music','mix']:
+    p.locator('[data-cmd="'+name+'"]').focus()
+    press('Enter')
+    assert p.evaluate("document.activeElement.dataset.cmd")==name,name
+   p.reload()
+   p.wait_for_selector('#play:visible')
+   click('#start [data-act=settings]')
+   for name,value in [('fps','On'),('fov','80°'),('music','off'),('mix','off')]:
+    assert value in p.inner_text('[data-cmd="'+name+'"]'),name
+   assert not p.is_visible('#fps')
+   cmd('close')
+   boot()
+   p.wait_for_selector('#landing:visible')
+   click('#landing')
+   p.wait_for_selector('#skipShift:visible')
+   p.wait_for_selector('#fps:visible')
+   press('p')
+   p.wait_for_selector('#fps',state='hidden')
+   assert not errors,errors
+   print('Loading progress, stable controls, focus, reload, intro and FPS visibility passed')
+   sys.exit()
+  if '--shift-input' in sys.argv:
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   boot()
+   p.wait_for_selector('#skipShift:visible')
+   press('l')
+   p.wait_for_function("!document.pointerLockElement")
+   p.evaluate("""()=>{
+    window.writes=0
+    new MutationObserver(l=>writes+=l.length).observe(document.querySelector('#shiftMeter'),{attributes:true})
+   }""")
+   p.wait_for_timeout(750)
+   assert p.evaluate('writes')==0
+   press('e');press('f')
+   click('.marker:visible:has-text("Collector")')
+   click('.marker:visible:has-text("Digester")')
+   p.wait_for_function("document.querySelector('#shiftMeter').value===3")
+   def xpos():
+    press('p');cmd('files')
+    x=saved()['player']['x']
+    cmd('close')
+    return x
+   start=xpos()
+   for i in range(12):
+    press('a' if i%2 else 'd')
+    p.wait_for_timeout(350)
+    end=xpos()
+    assert (end-start)*(-1 if i%2 else 1)>0,(i,start,end)
+    start=end
+   print('Idle meter, quick link and 12 immediate post-dialog taps passed')
+   p.close()
+   p=b.new_page(viewport={'width':320,'height':568},is_mobile=True,has_touch=True)
+   p.on('pageerror',lambda e:errors.append(str(e)))
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   boot()
+   p.tap('.marker:visible:has-text("Tap bud")')
+   p.wait_for_function("document.querySelector('#shiftMeter').value===2")
+   for w,h in [(320,568),(375,667),(390,844),(844,390)]:
+    p.set_viewport_size(dict(width=w,height=h))
+    p.wait_for_timeout(350)
+    assert p.evaluate("""()=>{
+     const guide=document.querySelector('#guide')
+     const buttons=[document.querySelector('#next'),document.querySelector('#skipShift')]
+     const markers=[...document.querySelectorAll('.marker:not([hidden])')]
+     return guide.scrollHeight<=guide.clientHeight+1&&markers.length>0&&buttons.concat(markers).every(el=>{
+      const r=el.getBoundingClientRect()
+      return r.height>=44&&r.bottom<=innerHeight&&el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+     })
+    }"""),(w,h)
+   p.tap('#next')
+   p.wait_for_selector('.shiftTarget')
+   assert not errors,errors
+   print('Touch targets and link list passed at four sizes')
+   p.close()
+   p=b.new_page(viewport={'width':1280,'height':720})
+   p.on('pageerror',lambda e:errors.append(str(e)))
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   p.wait_for_selector('#play')
+   emulate_pad()
+   p.evaluate('tapPad(0)')
+   p.wait_for_selector('#skipShift:visible')
+   assert 'Press A' in p.inner_text('#intro')
+   p.evaluate('tapPad(0)')
+   p.wait_for_function("document.querySelector('#shiftMeter').value===2")
+   assert 'X for Link' in p.inner_text('#intro')
+   p.evaluate('tapPad(2)')
+   assert p.inner_text('.slot.selected span')=='X'
+   p.keyboard.press('f')
+   p.wait_for_function("document.querySelector('[data-slot=link] span').textContent==='F'")
+   assert not errors,errors
+   print('Controller hints and return to keyboard passed')
+   sys.exit()
+  if '--shift' in sys.argv:
+    p.set_default_timeout(45000)
+    p.emulate_media(reduced_motion='reduce')
+    def step(n):
+     p.wait_for_function('n=>document.querySelector("#shiftMeter").value===n&&!document.querySelector("#shiftMeter").hidden',arg=n,timeout=15000)
+     print(n,p.inner_text('#speaker'),p.inner_text('#intro'))
+    def wire():
+     click('#next');click('.shiftTarget')
+    p.goto(url+'?compat')
+    boot()
+    step(1)
+    press('l')
+    p.wait_for_function("!document.pointerLockElement")
+    press('e')
+    step(2)
+    press('f')
+    click('.marker:visible:has-text("Collector")')
+    click('.marker:visible:has-text("Digester")')
+    step(3)
+    p.keyboard.down('d');step(4);p.keyboard.up('d')
+    p.keyboard.down('ArrowRight');step(5);p.keyboard.up('ArrowRight')
+    press('Tab');click('.shiftTarget')
+    click('[data-cmd=diagnose][data-id="0"]')
+    assert 'goes to' in p.inner_text('#shiftTip')
+    click('[data-cmd=diagnose][data-id="1"]')
+    step(6)
+    press('p');cmd('files');cmd('close')
+    p.reload();boot();step(6);press('l')
+    p.wait_for_function("!document.pointerLockElement")
+    wire()
+    step(7)
+    click('#next');click('.shiftTarget')
+    p.mouse.click(625,540)
+    step(8)
+    wire()
+    step(9)
+    wire()
+    step(10)
+    wire()
+    step(11)
+    press('Tab');click('.shiftTarget');click('.shiftNote button')
+    p.wait_for_selector('#skipShift',state='hidden')
+    press('p')
+    baseline=saved()['book']
+    cmd('practice')
+    step(1)
+    press('e');step(2)
+    p.wait_for_timeout(2600)
+    assert saved()['book']==baseline
+    press('p');cmd('leaveShift')
+    p.wait_for_selector('#skipShift',state='hidden')
+    press('p');cmd('files')
+    assert len(saved()['book']['zones'][0]['links'])==9
+    assert 'shift' not in saved()['book']
+    # Check an explicit skip on a second slot without replacing slot one.
+    click('[data-cmd=newfile][data-id="2"]')
+    step(1)
+    press('p');cmd('leaveShift')
+    assert saved(2)['book']['dismissedShift']
+    p.reload();boot()
+    p.wait_for_selector('#speaker:visible')
+    assert p.locator('#skipShift').is_hidden()
+    assert len(saved()['book']['zones'][0]['links'])==9
+    assert not errors,errors
+    print('First shift, mid-lesson reload, diagnosis, building and isolated replay passed')
+    sys.exit()
+  if '--profiles' in sys.argv:
+   import statistics
+   p=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
+   p.on('pageerror',lambda e:errors.append(str(e)))
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   boot()
+   p.wait_for_selector('#landing',state='hidden')
+   p.keyboard.press('n')
+   p.wait_for_selector('.jobs')
+   for w,h in [(320,568),(390,844),(844,390),(1024,768)]:
+    p.set_viewport_size(dict(width=w,height=h))
+    p.wait_for_timeout(350)
+    assert p.evaluate("""[...document.querySelectorAll('#panel,.job,.job button')].every(e=>e.scrollWidth<=e.clientWidth+2)"""),w
+   cmd('close')
+   print('Request cards fit four touch viewports')
+   p.set_viewport_size(dict(width=844,height=390))
+   session=p.context.new_cdp_session(p)
+   pad=p.locator('#stick').bounding_box()
+   assert pad
+   def touch(points):
+    session.send('Input.dispatchTouchEvent',dict(type='touchStart' if points else 'touchCancel',touchPoints=points))
+   first=dict(x=pad['x']+15,y=pad['y']+40,id=1)
+   touch([first])
+   def position():return p.locator('#stick i').evaluate('e=>e.style.transform')
+   original=position()
+   touch([first,dict(x=pad['x']+70,y=pad['y']+35,id=2)])
+   assert original and original==position()
+   touch([])
+   assert not position()
+   print('Joystick ownership and cancellation passed')
+   for rate in (1,2,4):
+    session.send('Emulation.setCPUThrottlingRate',{'rate':rate})
+    p.wait_for_timeout(750)
+    frames=p.evaluate("""new Promise(resolve=>{
+     let start,last,ms=[]
+     function tick(t){
+      if(last)ms.push(t-last)
+      start??=t;last=t
+      if(t-start>=5000)resolve(ms)
+      else requestAnimationFrame(tick)
+     }
+     requestAnimationFrame(tick)
+    })""")
+    print(f'Canvas 844x390, CPU slowdown {rate}x, {1000/statistics.mean(frames):.1f} fps, median {statistics.median(frames):.1f} ms, p95 {sorted(frames)[int(len(frames)*.95)]:.1f} ms')
+   assert not errors,errors
+   sys.exit()
   if '--jelly' in sys.argv:
    p.emulate_media(reduced_motion='reduce')
    p.goto(url+'?compat')
@@ -38,6 +278,19 @@ with sync_playwright() as pw:
     press('Enter')
    ready()
    assert p.inner_text('#play')=='Start game'
+   # Count draws separately from any frame timing. Input polling must stay live.
+   p.evaluate('''()=>{
+    const ctx=document.getElementById('atmosphere').getContext('2d')
+    const clear=ctx.clearRect.bind(ctx)
+    window.draws=0
+    ctx.clearRect=(...args)=>{window.draws++;clear(...args)}
+   }''')
+   p.wait_for_timeout(350)
+   idle=p.evaluate('draws')
+   p.wait_for_timeout(350)
+   assert p.evaluate('draws')==idle
+   p.set_viewport_size(dict(width=1000,height=600))
+   p.wait_for_function('draws>'+str(idle))
    assert p.locator('#start').evaluate('s=>!s.getAnimations({subtree:true}).length')
    activate('#files')
    assert p.locator('a[href="classic.html"]').count()==1
@@ -57,6 +310,10 @@ with sync_playwright() as pw:
    activate('[data-act=settings]')
    activate('[data-cmd=controls]')
    activate('[data-cmd=invert]')
+   activate('[data-cmd=bindings]')
+   p.locator('[data-cmd=bind]').filter(has_text='Build · KeyB').press('Enter')
+   press('f')
+   assert 'Link · KeyB' in p.inner_text('#panel')
    press('Escape')
    activate('[data-act=credits]')
    press('Escape')
@@ -72,6 +329,13 @@ with sync_playwright() as pw:
    activate('#play')
    p.wait_for_selector('#start',state='hidden')
    assert p.evaluate("localStorage.getItem('gut-feeling:v7:last-slot')")=='2'
+   assert p.inner_text('#grow kbd')=='F'
+   assert p.inner_text('[data-slot=link] span')=='B'
+   press('f')
+   p.wait_for_selector('#panel[data-menu=build][open]')
+   press('Escape')
+   press('b')
+   p.wait_for_selector('[data-slot=link].selected')
    p.evaluate("localStorage.setItem('gut-feeling:v7:slot-3','broken')")
    p.reload()
    ready()
@@ -154,7 +418,7 @@ with sync_playwright() as pw:
   p.locator('.marker:visible').filter(has_text='Collector').first.click()
   p.wait_for_function("document.querySelector('#intro').textContent.startsWith('Select the Digester')")
   p.locator('.marker:visible').filter(has_text='Digester').first.click()
-  p.wait_for_function("document.querySelector('#speaker').textContent==='Route amino'")
+  p.wait_for_function("document.querySelector('#speaker').textContent==='Walk a metre'")
   assert saved()['book']['zones'][0]['bio']==49
   print('gathered and linked using tutorial markers')
   if capture:
@@ -204,14 +468,7 @@ with sync_playwright() as pw:
   p.evaluate('localStorage.clear()')
   p.reload()
   p.wait_for_selector('#play')
-  p.evaluate('''() => {
-   const buttons=Array.from({length:17},()=>({pressed:false}))
-   navigator.getGamepads=()=>[{mapping:'standard',axes:[0,0,0,0],buttons}]
-   window.tapPad=i=>new Promise(resolve=>{
-    buttons[i].pressed=true
-    requestAnimationFrame(()=>requestAnimationFrame(()=>{buttons[i].pressed=false;requestAnimationFrame(resolve)}))
-   })
-  }''')
+  emulate_pad()
   p.evaluate('tapPad(0)')
   p.wait_for_selector('#start',state='hidden')
   if p.locator('#landing').is_visible():

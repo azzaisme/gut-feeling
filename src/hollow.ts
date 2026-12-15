@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
-import {passageKey,frontiers,cell,objective,walkPassage,explore,attune,delve,project,graftTarget} from './frontier.ts'
+import {passages,passageKey,frontiers,cell,objective,walkPassage,explore,attune,delve,project,graftTarget} from './frontier.ts'
 
 // Only show the next few steps of a sonar pulse, so the player can still get lost.
 export function pathTo(m,start,end){
@@ -16,6 +16,13 @@ export function pathTo(m,start,end){
  const path=[]
  for(let n=end;n>=0;n=prev.get(n))path.push(n)
  return path.reverse()
+}
+
+export function bearing(m,r,path){
+ if(path.length<2)return 'Here'
+ const a=m.point(path[0]),b=m.point(path[1])
+ const angle=Math.atan2(a.x-b.x,a.z-b.z)-r.yaw
+ return ['Ahead','Left','Behind you','Right'][(Math.round(angle/(Math.PI/2))%4+4)%4]
 }
 
 // Return to a known safe cell after a detour. Face the next walkable step,
@@ -176,14 +183,15 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
  const label=code=>passageKey(bindings,code)
  const partner=frontiers[graftTarget(m.i)].name
  let big=false,notice='',left=0,ping=0,seekCache=false,path=[],guide=[]
+ const total=m.tiles.filter(Boolean).length
  const known=new Set(r.visited),name=project(m.i,m.level).name
  const controls=document.createElement('div'),buttons={}
  if(touch){
-  controls.style.cssText='position:fixed;z-index:103;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,1fr);gap:4px'
+  controls.style.cssText='position:fixed;z-index:103;right:max(8px,env(safe-area-inset-right));bottom:max(8px,env(safe-area-inset-bottom));display:grid;width:min(228px,calc(100vw - 124px - env(safe-area-inset-left) - env(safe-area-inset-right)));grid-template-columns:repeat(3,minmax(0,1fr));gap:4px'
   for(const [code,text] of Object.entries({Tab:'Map',Space:'Sonar',KeyY:'Surface',KeyR:'Recall',KeyF:'Cache',KeyE:'Use'})){
    const b=buttons[code]=document.createElement('button')
    b.textContent=text
-   b.style.cssText='min-height:44px;border-radius:14px;color:white;background:#240f27ef;font:800 14px Nunito;padding:0 8px'
+   b.style.cssText='min-height:44px;border-radius:14px;color:white;background:#240f27ef;font:800 clamp(12px,3.6vw,14px) Nunito;padding:0 2px'
    b.onclick=()=>key(code==='KeyF'&&b.textContent==='Plant'?'KeyQ':code)
    controls.append(b)
   }
@@ -204,8 +212,8 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
   g.strokeStyle='#ffaad797';g.lineWidth=1.5;g.stroke()
  }
  function map(w,h,next){
-  const dim=big?Math.max(72,Math.min(w-42,h-(touch?130:180))):Math.min(w*.28,h*.33,262)
-  const unit=dim/(big?m.size:13),x=big?(w-dim)/2:w-dim-24,y=big?(h-dim-(touch?108:0))/2:24
+  const dim=big?Math.max(72,Math.min(w-42,h-(touch?168:158))):Math.min(w*.28,h*.33,262)
+  const unit=dim/(big?m.size:13),x=big?(w-dim)/2:w-dim-24,y=big?56+(h-dim-56-(touch?108:90))/2:24
   const X=a=>x+unit*(big?a% m.size+.5:6.5+a%m.size-r.x/cell)
   const Y=a=>y+unit*(big?Math.floor(a/m.size)+.5:6.5+Math.floor(a/m.size)-r.z/cell)
   g.save();membrane(x,y,dim,dim);g.clip()
@@ -246,10 +254,17 @@ export function enterHollow(book,canvas,renderer,leave,sound,say,bindings={}){
   if(hud.width!==w||hud.height!==h){hud.width=w;hud.height=h}
   g.clearRect(0,0,w,h)
   g.font='900 16px Nunito,sans-serif';g.textAlign='left';g.fillStyle='#190d22df'
+  if(big){
+   membrane(8,5,w-16,47)
+   g.textAlign='center';g.fillStyle=f.hex
+   g.fillText(f.name+'   ·   '+r.visited.length+' / '+total+' explored',w/2,24,w-36)
+   g.fillStyle='#fff0d5';g.fillText(passages[m.i],w/2,44,w-36)
+  }else{
   membrane(20,24,Math.min(410,w*.6),96)
   g.fillStyle=f.hex;g.fillText(f.name+'    /    '+name,38,52,w*.55)
   g.fillStyle='#fff0d5';g.fillText(f.plural+'   '+r.lit.length+' / '+m.seals.length+'     '+(r.cache?'✦ Cache found':'✦ Hidden cache'),38,79,w*.55)
-  g.fillStyle='#74f5d2';g.fillText((seekCache?'Hidden cache':next===m.relic?'Recover the relic':'Attune signal '+(r.lit.length+1))+'   ·   '+walkingDistance(m,r,path)+' m via tunnels',38,104,w*.55)
+  g.fillStyle='#74f5d2';g.fillText((seekCache?'Hidden cache':next===m.relic?'Recover the relic':'Attune signal '+(r.lit.length+1))+'   ·   '+walkingDistance(m,r,path)+' m'+(ping>0?'   ·   '+bearing(m,r,path):' via tunnels'),38,104,Math.min(375,w*.5))
+  }
   map(w,h,next)
   if(touch){
    const action=onCache()?'Plant':'Cache'

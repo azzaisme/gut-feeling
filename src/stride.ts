@@ -39,3 +39,14 @@ export function stride(m,p,dt,x,z,sprint,focus,still,walk,sound){
   if(still)m.bob=m.sway=m.run=m.roll=m.dip=m.impact=m.swap=m.lift=m.turn=0
  }
 }
+
+// A tap entirely between frames still gets 55 ms of travel. Spread it across
+// fast frames so the movement speed limit doesn't discard part of the input.
+export function heldAxis(keys,pulses,code,dt){
+ if(keys[code]){delete pulses[code];return 1}
+ const remaining=pulses[code]
+ if(!remaining||dt<=0)return 0
+ if(remaining>dt){pulses[code]-=dt;return 1}
+ delete pulses[code]
+ return remaining/dt
+}

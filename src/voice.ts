@@ -27,7 +27,9 @@ export function narrator(book,enabled,lines=campaignLines){
  }
  function next(){
   if(playing||!queue.length)return
-  const k=playing=queue.shift(),id=++serial
+  while(queue.length&&!queue[0].relevant())queue.shift()
+  if(!queue.length)return
+  const k=playing=queue.shift().k,id=++serial
   const c=book()
   if(!c.history.includes(k))c.history.push(k)
   c.seen[k]=true
@@ -94,11 +96,14 @@ export function narrator(book,enabled,lines=campaignLines){
    audio.play()?.catch(fallback)
   }catch{fallback()}
  }
- function say(k,priority=false,repeat=false){
-  if(!Object.hasOwn(lines,k)||(!repeat&&(book().seen[k]||queue.includes(k))))return
+ function say(k,priority=false,repeat=false,relevant=()=>true){
+  if(!Object.hasOwn(lines,k)||(!repeat&&book().seen[k]))return
+  // A quick player can finish several tasks during a single sentence.
+  if(queue.length)queue=queue.filter(item=>item.relevant())
+  if(!relevant()||(!repeat&&queue.some(item=>item.k===k)))return
   if(priority)stop()
-  if(queue.length<2||k.startsWith('stage')){queue.push(k);next()}
+  if(queue.length<2||k.startsWith('stage')){queue.push({k,relevant});next()}
  }
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
- return {say,stop,refresh,lines,introWord:()=>introWord,introTime:()=>playing==='intro'&&active&&!audio.paused?audio.currentTime:null,speaking:()=>active&&!textOnly&&enabled()&&!book().silent}
+ return {say,stop,refresh,lines,introWord:()=>introWord,introTime:()=>playing==='intro'&&active&&!audio.paused?audio.currentTime:null,speaking:()=>active&&!textOnly&&audio.volume>0&&enabled()&&!book().silent}
 }

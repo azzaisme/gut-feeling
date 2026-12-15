@@ -1,18 +1,18 @@
 // These transmissions stay in the journal and appear as text during play.
 export const dispatches={
- spice:"Gary says he likes it hot. Watch the acid reading.",
- run:"Gary's chasing the bus. Open the water reserves.",
- sweets:"Gary's finished the packet. Save some food for the crash.",
- toxin:"How long was that rice on the bench, Gary? Check the drains.",
- course:"Gary needs the antibiotics. Keep the armoured strains fed.",
- infection:"New patches on the lining. Feed the defenders.",
- alcohol:"Gary's pouring another glass. We'll need water and a working drain.",
- secondSpice:"Same waiter, Gary? How's the cooling this time?",
- firstCare:"Straight to the worst one. Those cleaners know their rounds.",
- comeback:"We're below the line again. Give the lining time to mend.",
- relayFirst:"I can feel that signal in my fingertips. Odd, seeing as I haven't got any.",
- relayHalf:"Four stations answer. I used to ring those numbers just to hear them ring.",
- relayLast:"All eight pick up. Let me say good morning.",
- vigil:"Put the kettle on. Looks like we're staying up with Gary.",
- dawn:"They're keeping time on their own. Gary can have the alarm clock back."
+ spice:"Gary found the warning on the bottle. Watch the acid level.",
+ run:"He’s chasing the bus again. Open the water reserves.",
+ sweets:"Empty packet. Save some food for when the sugar wears off.",
+ toxin:"That was Monday’s rice, Gary. Check the drains.",
+ course:"Gary’s due another dose. Keep the armoured strains fed.",
+ infection:"New patches on the lining. Feed your defenders.",
+ alcohol:"Gary’s staying for another round. Open the drains and check your water.",
+ secondSpice:"He’s put the sauce on both halves this time. How’s the cooling?",
+ firstCare:"Straight to the sore spot. Good cleaners, those.",
+ comeback:"We’re back under the limit. Give the lining a minute.",
+ relayFirst:"I got an answer. Almost forgot what to say.",
+ relayHalf:"Four stations picked up. I used to let it ring till my ear hurt.",
+ relayLast:"All eight are on the line. Morning, everyone.",
+ vigil:"I’ll put the kettle on. You stay with Gary.",
+ dawn:"They’ve got the rhythm now. Let’s give Gary his mornings back."
 }

@@ -46,10 +46,10 @@
 .sweet:before{content:"";position:absolute;inset:4% 6% auto;height:23%;border-radius:50%;background:linear-gradient(110deg,transparent,#fff5,transparent 80%);z-index:-1}
 #play .sweet:before{inset:4% 3% auto;height:80%;border-radius:999px;border-top:3px solid #ffffffe6;background:radial-gradient(ellipse 6% 10% at 7% 9%,white 66%,transparent 78%)}
 #start button:focus-visible{outline:3px solid var(--mint);outline-offset:7px}
-#start button:is(:hover,:focus-visible) .sweet{transform:scale(1.035);filter:brightness(1.09)}
+#start button:is(:hover,:focus-visible) .sweet{filter:brightness(1.09)}
 #start button:is(:hover,:focus-visible) .sweet:before{animation:sweep .24s}
 @keyframes sweep{from{opacity:.15;transform:scaleX(.45)}to{opacity:1}}
-#start button:active .sweet,#panel .btn:active{transition-duration:80ms;transform:translateY(3px) scale(1.01,.93)}
+#start button:active .sweet,#panel .btn:active{transition-duration:80ms;filter:brightness(.92)}
 #saveWarning:not(:empty){margin-top:12px;color:#ffcd96}
 #mascot{position:fixed;right:5%;bottom:7%;width:min(21vw,43dvh);pointer-events:none;animation:none;filter:none;z-index:2}
 #mascot:before,#mascot:after{content:"";position:absolute;inset:86% 0 -5%;background:radial-gradient(ellipse,#28041adb,transparent 68%)}
@@ -84,8 +84,9 @@
 #panel,.glass,#slots{background:linear-gradient(160deg,#461532f2,var(--panel) 60%);border:1px solid #ff93b765;box-shadow:inset 0 2px 2px #ffd1eb38,0 5px 18px #1d001952}
 #panel{border-radius:28px;color:var(--cream)}
 #panel::backdrop{background:#19031794;backdrop-filter:none}
-#panel[open]{animation:unfold .24s var(--spring)}
-@keyframes unfold{from{transform:scale(.96);opacity:.2}}
+#panel[open]{animation:none}
+#panel button:is(:hover,:active){transform:none}
+#fps.belowTarget{color:#ffe698}
 #panel h2{margin-right:50px;font-size:clamp(26px,3vw,34px)}
 #panel .close{width:44px;height:44px;top:15px;right:15px}
 #panel .btn,#panel .filters button,#controls .round{min-height:44px}

@@ -116,3 +116,15 @@ test('each delivery has an unlocked producer and the board explains empty tanks'
  tank.inv.water=tank.reserve=3
  assert.equal(supplyHint(s,'water'),'Stock held in reserve')
 })
+
+test('Sonar points along walkable cache routes from every starting heading',async()=>{
+ const {bearing}=await import('../src/hollow.ts')
+ for(let i=0;i<8;i++)for(let j=0;j<5;j++){
+  const m=maze(i,j),path=pathTo(m,m.start,m.cache)
+  assert.ok(path.length>1)
+  const a=m.point(path[0]),b=m.point(path[1]),yaw=Math.atan2(a.x-b.x,a.z-b.z)
+  ;['Ahead','Right','Behind you','Left'].forEach((label,k)=>{
+   assert.equal(bearing(m,{yaw:yaw+k*Math.PI/2},path),label)
+  })
+ }
+})

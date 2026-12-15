@@ -11,9 +11,20 @@
   status.textContent=text
   screen.append(retry)
  }
- const timer=setTimeout(()=>warn('Still loading. Check your connection if this continues.'),25000)
+ let timer
+ function progress(){
+  clearTimeout(timer)
+  retry.remove()
+  timer=setTimeout(()=>warn('Still loading. Check your connection if this continues.'),25000)
+ }
+ const steps=new MutationObserver(progress)
+ steps.observe(document.getElementById('growth'),{attributes:true,attributeFilter:['style']})
+ progress()
  window.addEventListener('error',event=>{
-  if(event.target instanceof HTMLScriptElement||event.error)warn('The game could not start. Check your connection and try again.')
+  if(event.target instanceof HTMLScriptElement||event.error){
+   clearTimeout(timer)
+   warn('The game could not start. Check your connection and try again.')
+  }
  },true)
- window.addEventListener('biome-ready',()=>clearTimeout(timer),{once:true})
+ window.addEventListener('biome-ready',()=>{steps.disconnect();clearTimeout(timer)},{once:true})
 })()

@@ -32,3 +32,29 @@ test('v7 distinguishes an active hollow from a route left for later',()=>{
  z.voyage.grafts=[0]
  assert.throws(read)
 })
+
+test('save validation rejects duplicate lines and inflated demolition payouts',()=>{
+ for(const change of [
+  z=>z.links.push({...z.links[0],id:z.next++}),
+  z=>z.links[0].paid=999,
+  z=>z.nodes[1].paid=999,
+  z=>z.links[0].paid=-1
+ ]){
+  const data=packet()
+  change(data.book.zones[0])
+  assert.throws(()=>parseSave(JSON.stringify(data)))
+ }
+})
+
+test('failed slot writes preserve the previous playable snapshot',()=>{
+ let raw=null,full=false
+ const db=saves({getItem:()=>raw,setItem:(k,v)=>{
+  if(full)throw Error('Quota reached')
+  if(k==='gut-feeling:v7')raw=v
+ }})
+ const data=packet(),before=db.write(1,data,null)
+ step(data.book);full=true
+ assert.throws(()=>db.write(1,data,before),/Quota/)
+ assert.equal(db.read(1).data.book.clock,0)
+ assert.equal(raw,before)
+})

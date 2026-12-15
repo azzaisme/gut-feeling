@@ -63,10 +63,9 @@ export function renderIcons(renderer,models){
  let sc=new T.Scene(),cam=new T.OrthographicCamera(-1,1,1,-1,.1,36);cam.position.z=10
  renderer.setSize(192,192,false);renderer.setClearColor(0x000000,0);renderer.autoClear=true
  let icons={}
- for(let key of ['gather',...Object.keys(models),'link','brain']){
+ for(let key of ['gather',...Object.keys(models),'link']){
   let a=group(sc)
-  if(key==='brain')brain(a)
-  else if(key==='gather'){scanner(a);a.rotation.z=-.658;a.rotation.y=.06}
+  if(key==='gather'){scanner(a);a.rotation.z=-.658;a.rotation.y=.06}
   else if(key==='link')cable(a)
   else a.add(models[key].clone())
   if(!models[key])bake(a)
@@ -113,7 +112,7 @@ export function hand(models={}){
  const sample=group(grow),samples=new Map()
  let last=''
  return function(renderer,aspect,t,motion,recoil,m,mode,still){
-  cam.left=-aspect*5;cam.right=aspect*5;cam.updateProjectionMatrix()
+  if(cam.right!==aspect*5){cam.left=-aspect*5;cam.right=aspect*5;cam.updateProjectionMatrix()}
   const k=aspect<1.12?.72:1
   if(mode!==last){
    last=mode;sample.clear()

@@ -1,3 +1,4 @@
+import {cheer} from './cheer'
 import {lightDistrict,channel} from './light'
 import {resident} from './resident'
 import {circulation} from './circulation'
@@ -323,7 +324,7 @@ export function world(scene){
    if(depth>0)height=Math.max(height,.27*s*Math.sqrt(depth)*bed.scale.y)
   }
   a.position.y=Math.min(h,height)
-  animate(t,dt,player.x-a.position.x,player.z-a.position.z,still)
+  animate(t,dt,player.x-a.position.x,player.z-a.position.z,still,cheer(state,a.position.x,a.position.z,t,still))
  }}
 }
 export {field,friend}

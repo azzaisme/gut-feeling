@@ -109,12 +109,14 @@ export function optics(renderer){
  a+=bloom/14.*vec3(.34,.27,.19)*(1.-a);
  float hazeLight=texture2D(halo,coord).a*smoothstep(2.,13.,dist);
  a+=vec3(.17,.11,.059)*hazeLight*(1.-a);
- // Compress distant highlights to preserve the warm work lamps up front.
- float farBank=nursery*smoothstep(8.,20.,dist);
+ // The panorama does not write depth. Keep the warm ceiling aperture out
+ // of the bank's purple haze while retaining the district colour wash.
+ float geometry=1.-smoothstep(45.,90.,dist);
+ float farBank=nursery*smoothstep(8.,20.,dist)*geometry;
  float dusk=smoothstep(.3,.88,luma(a));
- vec3 veil=mix(vec3(.09,.11,.22),vec3(.16,.11,.19),dusk);
+ vec3 veil=mix(vec3(.09,.11,.22),vec3(.16,.11,.19),dusk)+fillLight*.12;
  a=mix(a,a*vec3(.62,.63,.77)+veil,farBank);
- a=mix(a,a*vec3(.89,.95,1.02),nursery*(1.-dusk));
+ a=mix(a,a*vec3(.89,.95,1.02),nursery*(1.-dusk)*geometry);
  // Foreground colours stay readable in every district.
  float depthBlend=smoothstep(5.,20.,dist);
  vec3 fogged=a*canopy+fillLight*(1.-.52*dusk);
@@ -125,6 +127,9 @@ export function optics(renderer){
  if(titleLight>0.){
   a=mix(vec3(dot(a,vec3(.213,.715,.072))),a,1.32);
   a=((a-.5)*1.12+.5)*titleLight;
+  // Roll the brightest parts of the jelly and lamp into the display range.
+  vec3 peak=max(a-.88,vec3(0.));
+  a=min(a,vec3(.88))+.12*peak/(.12+peak);
  }
  gl_FragColor=vec4(a,1.);
  }`)

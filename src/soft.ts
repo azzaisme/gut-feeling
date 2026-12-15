@@ -1,3 +1,4 @@
+import {cheer} from './cheer'
 import {palette} from './light'
 import {tracer,bankHeight} from './districts'
 import {frontiers} from './frontier'
@@ -13,7 +14,7 @@ import {health} from './sim'
 // come from the same Three.js scene, with impostors baked from its meshes and shaders.
 import {v,rand,range,TAU,T} from './art'
 import {get,defs,status,colours} from './sim'
-const names=['bug','cell','crown0','crown1','crown2','crown3','swimmer0','swimmer1','swimmer2','flower0','flower1','flower2',...Object.keys(defs),'gather','link','hand','bud','brain',...Array.from({length:4},(_,i)=>'field'+i),...Array.from({length:5},(_,i)=>'friend'+i),'floor']
+const names=['bug','cell','crown0','crown1','crown2','crown3','swimmer0','swimmer1','swimmer2','flower0','flower1','flower2',...Object.keys(defs),'gather','link','hand','bud',...Array.from({length:4},(_,i)=>'field'+i),...Array.from({length:5},(_,i)=>'friend'+i),'floor']
 const plants=[[-3.47,3.82,1.03,2],[-2.51,4.09,.65,1],[-5.9,2.34,1.14,0],[-5.41,1.69,.71,1],[-7.49,.24,.79,3],[5.54,2.13,1.24,1],[6.1,1.676,1.28,2],[4.949,1.999,.94,0],[4.5,1.645,.53,3],[5.84,-.81,.72,0],[1.75,-5.1,1.21,1],[-3.474,-4.439,1.29,0],[.29,-6.87,.89,2],[6.54,7.25,.94,2],[-1.26,10.74,1.21,1],[-6.28,8.221,1.67,0],[8.53,-5.71,1,2]]
 const critters=[[-2.56,3.587,.83,0],[-3.27,3.174,.96,1],[-2.03,3.992,.6,2],[4.7,1.29,1.04,3],[4.096,1.344,.66,2],[4.58,1.9,.82,0],[-5.422,1.286,.75,4],[.96,-4.701,.87,0],[1.66,-5.427,.95,1],[4,9.6,1.38,4],[-4,9.24,1.3,0]]
 function sheet(w,h){let q=document.createElement('canvas');q.width=w;q.height=h;return q}
@@ -25,10 +26,20 @@ export function paintSize(w,h,dpr){
  const backdropScale=Math.min(1,1240/Math.max(width,height),Math.sqrt(1240*698/(width*height)))
  return {width,height,bw:Math.max(1,Math.floor(width*backdropScale)),bh:Math.max(1,Math.floor(height*backdropScale))}
 }
-export async function software(canvas,cam,bg,initial=0){
+export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(_fraction:number)=>{}){
  let c=canvas.getContext('2d',{alpha:false}),images={},urls={},width,height,f,lightmap={},floorTex,backCanvas=sheet(4,4),bc=backCanvas.getContext('2d'),last=''
- await Promise.all(names.map(async key=>{let img=new Image();img.src=urls[key]='art/'+key+'.webp';await img.decode();images[key]=img}))
- let q=sheet(2048,2048),ct=q.getContext('2d');ct.drawImage(images.floor,0,0);floorTex=new Uint32Array(ct.getImageData(0,0,2048,2048).data.buffer)
+ let decoded=0
+ await Promise.all(names.map(async key=>{let img=new Image();img.src=urls[key]='art/'+key+'.webp';await img.decode();images[key]=img;progress(++decoded/names.length)}))
+ let q=sheet(2048,2048),ct=q.getContext('2d');ct.drawImage(images.floor,0,0)
+ // Grade the baked membrane once. Preserve the cool water channels while
+ // increasing contrast in the pink tissue under the warm work lights.
+ const floor=ct.getImageData(0,0,2048,2048).data
+ const tissue=Uint8ClampedArray.from({length:256},(_,i)=>255*Math.pow(i/255,1.48))
+ for(let i=0;i<floor.length;i+=4){
+  const weight=Math.min(1,Math.max(0,(floor[i]-floor[i+1])/55))
+  for(let j=i;j<i+3;j++)floor[j]+=weight*(tissue[floor[j]]-floor[j])
+ }
+ floorTex=new Uint32Array(floor.buffer)
  // The same spherical projection as the GPU sky. A lookup table keeps steep
  // pitch angles affordable without a singularity when looking at the ceiling.
  const angles=Float32Array.from({length:4097},(_,i)=>Math.atan(i/4096))
@@ -38,10 +49,16 @@ export async function software(canvas,cam,bg,initial=0){
   const u=x<0?Math.PI-r:r
   return y<0?-u:u
  }
- let panorama
+ // Reuse the existing canvas only while a reduced-motion view is stationary.
+ // Simulation, controls, captions and HUD still update independently.
+ let heldView=null
+ function invalidate(){heldView=null}
+ let panorama,projectedSky,skyView=''
  const particle=new T.Object3D()
  function setSky(img,index){
   const landmark=images['bank'+index]??=new Image()
+  invalidate()
+  landmark.onload=()=>{invalidate();onReady()}
   if(!landmark.src)landmark.src='districts/'+index+'-sprite.webp'
   const source=sheet(2048,1024),paint=source.getContext('2d')
   paint.drawImage(img,0,0,2048,1024)
@@ -57,7 +74,7 @@ export async function software(canvas,cam,bg,initial=0){
    paint.fillRect(0,0,2048,1024)
   }
   panorama=new Uint32Array(paint.getImageData(0,0,2048,1024).data.buffer)
-  last=''
+  last=skyView=''
  }
  setSky(bg,initial)
  let rows=[],sparks=[]
@@ -68,10 +85,12 @@ export async function software(canvas,cam,bg,initial=0){
   const next=paintSize(Math.max(1,innerWidth),Math.max(1,innerHeight),devicePixelRatio)
   f=next.height*.5/Math.tan(cam.fov*Math.PI/360)
   if(width===next.width&&height===next.height)return
+  invalidate()
   width=canvas.width=next.width; height=canvas.height=next.height
   backCanvas.width=width;backCanvas.height=height
   tmp=sheet(next.bw,next.bh);tc=tmp.getContext('2d')
-  data=tc.createImageData(tmp.width,tmp.height);pixels=new Uint32Array(data.data.buffer);last=''
+  data=tc.createImageData(tmp.width,tmp.height);pixels=new Uint32Array(data.data.buffer);last=skyView=''
+  projectedSky=new Uint32Array(pixels.length)
  }
  function backdrop(P){
   let str=[P.x,P.z,P.yaw,P.pitch,P.y,f].join(',')
@@ -79,6 +98,10 @@ export async function software(canvas,cam,bg,initial=0){
    last=str
    let yaw=P.yaw,pitch=P.pitch,si=Math.sin(yaw),co=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch)
    const w=tmp.width,h=tmp.height,ff=f*w/width,k=2048/30
+   // Walking changes the floor projection but leaves the distant sky fixed.
+   // Cache lazily, including pixels revealed at the edge of the floor.
+   const view=[yaw,pitch,ff].join(',')
+   if(view!==skyView){projectedSky.fill(0);skyView=view}
    const heading=.53-yaw*2/Math.PI
    for(let y=0;y<h;y++){
     const vy=(h*.5-y)/ff,dy=vy*cp+sp,forward=cp-vy*sp
@@ -90,15 +113,17 @@ export async function software(canvas,cam,bg,initial=0){
       pixels[y*w+x]=floorTex[(pz|0)*2048+(px|0)]
       continue
      }
+     const offset=y*w+x
+     if(projectedSky[offset]){pixels[offset]=projectedSky[offset];continue}
      const vx=(x-w*.5)/ff
      const u=heading+angle(vx,forward)*2/Math.PI
      const v=.281+angle(dy,Math.sqrt(vx*vx+forward*forward))*1.255
      const tx=(1-Math.abs(u-2*Math.floor(u*.5)-1))*2047
      const ty=Math.abs(v-2*Math.floor(v*.5)-1)*1023
      const col=panorama[(ty|0)*2048+(tx|0)]
-     if(v<.95){pixels[y*w+x]=col;continue}
+     if(v<.95){pixels[offset]=projectedSky[offset]=col;continue}
      const fade=Math.min(1,(v-.95)*.86)
-     pixels[y*w+x]=0xff000000|((col&255)*(1-fade)+fade*110)|(((col>>8&255)*(1-fade)+fade*42)<<8)|(((col>>16&255)*(1-fade)+fade*68)<<16)
+     pixels[offset]=projectedSky[offset]=0xff000000|((col&255)*(1-fade)+fade*110)|(((col>>8&255)*(1-fade)+fade*42)<<8)|(((col>>16&255)*(1-fade)+fade*68)<<16)
     }
    }
    tc.putImageData(data,0,0);bc.drawImage(tmp,0,0,width,height)
@@ -106,6 +131,7 @@ export async function software(canvas,cam,bg,initial=0){
   c.drawImage(backCanvas,0,0)
  }
  function aura(x,y,r,color,alpha=1,ry=r){
+  if(r===ry&&r>height*.48)r=ry=height*.48
   if(!lightmap[color]){
    let a=sheet(128,128),b=a.getContext('2d'),gr=b.createRadialGradient(64,64,0,64,64,64)
    gr.addColorStop(0,color);gr.addColorStop(.26,color+'aa');gr.addColorStop(.7,color+'32');gr.addColorStop(1,color+'00')
@@ -163,6 +189,16 @@ export async function software(canvas,cam,bg,initial=0){
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
  function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still,eco){
+  const cacheable=still&&!clean&&!ghost&&!recoil&&!motion&&!m.swap&&!m.zoom&&
+   !s.nodes.some(n=>s.time-n.born<.7)
+  if(cacheable){
+   const v=heldView
+   if(v&&v.zone===s&&v.tick===s.time&&v.mode===mode&&v.x===P.x&&v.y===P.y&&v.z===P.z&&
+      v.yaw===P.yaw&&v.pitch===P.pitch&&v.fov===cam.fov&&v.bio===s.bio&&v.found===eco.found.length)return
+   heldView={zone:s,tick:s.time,mode,x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,fov:cam.fov,bio:s.bio,found:eco.found.length}
+  }else invalidate()
+  const clock=t
+  if(still)t=0
   f=height*.5/Math.tan(cam.fov*Math.PI/360)
   backdrop(P)
   let tasks=[]
@@ -181,7 +217,7 @@ export async function software(canvas,cam,bg,initial=0){
     H*=1+squeeze;W*=1-squeeze*.52
    }
    let X=(p.x+a.x)*.5,Y=p.y+H*(key.startsWith('flower')?.147:.026)
-   if(!key.startsWith('swimmer'))aura(X,Y-1,W*.709,'#4c122d',.83,W*.157)
+   if(!key.startsWith('swimmer'))aura(X,Y-1,W*.709,'#350d2a',.92,W*.157)
    put(p.d,()=>{
     if(ghosting)c.globalAlpha=.53
     c.drawImage(image,X-W*.5,Y-H,W,H);c.globalAlpha=1
@@ -204,8 +240,8 @@ export async function software(canvas,cam,bg,initial=0){
     if(n)syrup(X,Y,W,H,n,t)
     if(n||key==='bud'&&scale>.8){
      if(key==='digester'){
-      c.globalCompositeOperation='lighter';aura(X,Y-H*.31,W*.56,'#ff970c',.42)
-      aura(X,Y-H*.19,W*.43,'#ffba23',.27)
+      c.globalCompositeOperation='lighter';aura(X,Y-H*.31,W*.56,'#ff970c',.29)
+      aura(X,Y-H*.19,W*.43,'#ffba23',.17)
      }
      c.globalCompositeOperation='lighter'
      aura(X,Y-H*.35,W*.63,col,(n&&status(n)!=='Working'?.089:.226)+.026*Math.sin(t*2))
@@ -264,7 +300,7 @@ export async function software(canvas,cam,bg,initial=0){
    let rad=p.k*(.012+.008*Math.sin(j+t*2))
    aura(p.x,p.y,rad*5,s.index?tint:'#94fef5',.46);dot(p.x,p.y,rad,'#d7fff9')
   }
-  for(let [x,z,h,j] of critters)spr('friend'+j,x,z,h,.085,1+Math.sin(t*2.7+x)*.038)
+  for(let [x,z,h,j] of critters)spr('friend'+j,x,z,h,.085,still?1:1+Math.sin(t*2.7+x)*.038+.125*cheer(s,x,z,t,still))
   for(let i=0;i<Math.min(12,Math.floor(s.acids*.65));i++){
    let a=i*2.4,x=Math.cos(a)*9.25,z=Math.sin(a)*9.25
    spr('friend'+(i%5),x+.15*Math.sin(t+i),z,.73,.02,1+.078*Math.sin(t*2+i))
@@ -305,7 +341,7 @@ export async function software(canvas,cam,bg,initial=0){
    let A=get(s,l.from),B=get(s,l.to),d=v(B.x-A.x,0,B.z-A.z).normalize()
    let aa=defs[A.kind],bb=defs[B.kind],a=v(A.x,aa.height*.41,A.z).addScaledVector(d,aa.r*.79),b=v(B.x,bb.height*.42,B.z).addScaledVector(d,-bb.r*.79)
    let color='#'+colours[l.key].toString(16).padStart(6,'0')
-   let age=s.time+acc-l.last,points=[],flow=motionOf(l,t,l.count)
+   let age=s.time+acc-l.last,points=[],flow=motionOf(l,clock,l.count)
    for(let j=0;j<=28;j++){
     let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*((l.raised?2.45:0)+Math.min(1.04,b.distanceTo(a)*.32))
     points.push(pos(pt.x,pt.y,pt.z))
@@ -313,15 +349,15 @@ export async function software(canvas,cam,bg,initial=0){
    const visible=points.filter(p=>p.d>.34)
    if(visible.length<2)continue
    let mid=visible[Math.floor(visible.length*.5)],k=mid.k
-   put(mid.d-.75,()=>{
+   put(mid.d,()=>{
     c.lineCap='round';c.lineJoin='round'
-    for(let [rad,cl,dy] of [[.35,'#a4535b',0],[.325,'#ffe1b7',0],[.295,'#c98172',0],[.266,color+'88',0],[.175,color+'55',-.033],[.035,'#fffce5',-.11],[.015,'#ffeec4',.097]]){
+    for(let [rad,cl,dy] of [[.30,'#6016375c',0],[.265,'#ffe1b73d',0],[.22,color+'70',0],[.13,color+'4d',-.02],[.024,'#fffce5db',-.105],[.014,'#ffeec497',.105]]){
      c.beginPath()
      for(let p of visible)c.lineTo(p.x,p.y+dy*p.k)
      c.strokeStyle=cl;c.lineWidth=Math.max(.9,k*rad);c.stroke()
     }
     if(age<.6||flow.drive>.013)for(let j=0;j<8;j++){
-     let u=(flow.value*.45+j/8)%1,v=u*(visible.length-1),p=visible[Math.floor(v)],q=visible[Math.floor(v)+1]
+     let u=((still?0:flow.value*.45)+j/8)%1,v=u*(visible.length-1),p=visible[Math.floor(v)],q=visible[Math.floor(v)+1]
      if(!q)continue
      let x=p.x+(q.x-p.x)*(v%1),y=p.y+(q.y-p.y)*(v%1)
      aura(x,y,k*.29,color,.6);dot(x,y,k*(j%2?.048:.083),'#ffefaa');dot(x-k*.021,y-k*.028,k*.031,'#fffde3')
@@ -332,13 +368,13 @@ export async function software(canvas,cam,bg,initial=0){
    })
   }
   tasks.sort((a,b)=>b.dep-a.dep);for(let a of tasks)a.fn()
-  for(let [x,y,z,size] of sparks){
+  if(!still)for(let [x,y,z,size] of sparks){
    let p=pos(x+.26*Math.sin(t+x),(y+t*size*.11)%8,z)
    if(p.d<1||p.x<0||p.x>width||p.y<0||p.y>height)continue
    let r=Math.min(4,p.k*.013*size)
-   aura(p.x,p.y,r*4,'#ffe07c',.52);dot(p.x,p.y,r,'#ffefbf')
+   aura(p.x,p.y,r*4,frontiers[s.index-4]?.hex??'#ffe07c',.52);dot(p.x,p.y,r,'#ffefbf')
   }
-  for(let j=0;j<13;j++){
+  if(!still)for(let j=0;j<13;j++){
    let a=pos(Math.sin(j*3.844)*8.6, .4+(j*1.617+t*.115)%5, Math.cos(j*3.844)*8.6)
    if(a.d<2.5)continue
    let r=a.k*(.043+.093*(j%5)/4)
@@ -366,5 +402,5 @@ export async function software(canvas,cam,bg,initial=0){
   }
   c.restore()
  }
- return {size,draw,urls,setSky}
+ return {size,draw,urls,setSky,invalidate}
 }
