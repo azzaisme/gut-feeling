@@ -1,4 +1,5 @@
 import {auditFactories} from "./factory-audit"
+import {membranePath,membraneState,laneOffset} from '../src/belts'
 import {greeting} from '../src/resident'
 import {specimens} from '../src/specimens'
 // Exercise the actual Three.js hierarchy without requiring a display or GPU.
@@ -115,6 +116,41 @@ walkCheck([{kind:'digester',x:9.14,z:0}],{x:11.28,z:0},.6,0)
 assert.ok(walkCheck([],{x:10,z:0},1,0).x>10.42)
 // Removing one organism must not discard its siblings' GPU buffers.
 const probeState=campaign(newGame()).zones[0]
+// Verify the real render graph and the simulation-driven belt readout.
+{
+ const beltState=newGame(),[a,b]=beltState.nodes
+ const l={key:'food',rate:0,count:0,last:-100}
+ const path=membranePath(a,b,false)
+ assert.ok(path.path.getPointAt(0).equals(path.A)&&path.path.getPointAt(1).distanceTo(path.B)<1e-7)
+ assert.ok(path.path.getPoint(.5).y<.4,'standard belts should hug the lining')
+ assert.ok(membranePath(a,b,true).path.getPoint(.5).y>path.path.getPoint(.5).y+2)
+ assert.ok(membranePath(a,b,false,laneOffset(1,1,2)).path.getPoint(.5).distanceTo(path.path.getPoint(.5))>.6)
+ assert.equal(laneOffset(1,2,1),-laneOffset(1,1,2))
+ const belt=tube(scene,a,b,l)
+ let mat,materialDisposed=false,geometryDisposed=false
+ belt.g.traverse(o=>{
+  if(!o.userData.uniqueMaterial)return
+  mat=o.material
+  assert.equal(o.geometry.attributes.axis.count,o.geometry.attributes.position.count)
+  assert.equal(o.geometry.attributes.masks.count,o.geometry.attributes.position.count)
+  assert.ok(o.geometry.attributes.masks.array.some((v,i)=>i%2&&v===1),'the channel needs a distinct wet bed')
+  assert.ok(o.geometry.attributes.position.array.every(Number.isFinite))
+  o.material.addEventListener('dispose',()=>materialDisposed=true)
+  o.geometry.addEventListener('dispose',()=>geometryDisposed=true)
+ })
+ assert.equal(membraneState(beltState,a,b,l),'Waiting for food')
+ l.rate=2;l.count=1
+ belt.anim(.14,beltState,0)
+ assert.ok(mat.uniforms.drive.value>0)
+ belt.anim(.15,beltState,0,null,true)
+ assert.equal(mat.uniforms.drive.value,0)
+ l.rate=0;b.inv.food=1e6
+ belt.anim(2,beltState,0)
+ assert.equal(mat.uniforms.jam.value,1)
+ assert.equal(membraneState(beltState,a,b,l),'Destination full')
+ dispose(belt.g)
+ assert.ok(materialDisposed&&geometryDisposed)
+}
 const probe=organism(scene,probeState.nodes[0],models.collector)
 let shared=0,released=0
 probe.g.traverse(o=>{

@@ -1,5 +1,6 @@
 import {cradleGrowth,patchSize,neighbourSize,sprout} from './recovery'
 import {cheer} from './cheer'
+import {laneOffset,membranePath,membraneState} from './belts'
 import {palette} from './light'
 import {tracer,bankHeight} from './districts'
 import {frontiers} from './frontier'
@@ -197,6 +198,7 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
   c.strokeStyle=warm?'#ffc13bcc':'#b5e75bac';c.lineWidth=.026*H;c.stroke()
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
+ const belts=new WeakMap()
  function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still,eco,growth=cradleGrowth(s)){
   const cacheable=still&&!clean&&!ghost&&!recoil&&!motion&&!m.swap&&!m.zoom&&
    !s.nodes.some(n=>s.time-n.born<.7)
@@ -357,29 +359,46 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
   for(let b of s.buds)spr('bud',b.x,b.z,1.381,0,b.ready<=s.time?1+Math.sin(t*2+b.x)*.026:.176)
   for(let n of s.nodes)spr(n.kind,n.x,n.z,defs[n.kind].height,0,Math.min(1,.13+1.42*(s.time+acc-n.born))*(1+.009*Math.sin(t*2+n.id)),n)
   if(ghost?.p)spr(ghost.kind,ghost.p.x,ghost.p.z,defs[ghost.kind].height,0,1,null,true)
+  const paired=new Map()
   for(let l of s.links){
-   let A=get(s,l.from),B=get(s,l.to),d=v(B.x-A.x,0,B.z-A.z).normalize()
-   let aa=defs[A.kind],bb=defs[B.kind],a=v(A.x,aa.height*.41,A.z).addScaledVector(d,aa.r*.79),b=v(B.x,bb.height*.42,B.z).addScaledVector(d,-bb.r*.79)
-   let color='#'+colours[l.key].toString(16).padStart(6,'0')
-   let age=s.time+acc-l.last,points=[],flow=motionOf(l,clock,l.count)
-   for(let j=0;j<=28;j++){
-    let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*((l.raised?2.45:0)+Math.min(1.04,b.distanceTo(a)*.32))
-    points.push(pos(pt.x,pt.y,pt.z))
+   const a=get(s,l.from),b=get(s,l.to),id=Math.min(a.id,b.id)+':'+Math.max(a.id,b.id)
+   const slot=paired.get(id)||0;paired.set(id,slot+1)
+   const lane=laneOffset(slot,a.id,b.id)
+   let cache=belts.get(l)
+   if(!cache||cache.lane!==lane||cache.raised!==!!l.raised){
+    const {path,span}=membranePath(a,b,l.raised,lane)
+    const samples=path.getSpacedPoints(28)
+    const roots=samples.filter((p,i)=>i>0&&i%5===0&&i<27&&p.y<1.05)
+    cache={lane,raised:!!l.raised,samples,roots}
+    belts.set(l,cache)
    }
-   // Clip at the near plane without drawing a false coupling on the cut.
+   const label=membraneState(s,a,b,l),jam=label==='Destination full'
+   const color=jam?'#e7964a':'#'+colours[l.key].toString(16).padStart(6,'0')
+   const flow=motionOf(l,clock,l.count)
+   const points=cache.samples.map(p=>pos(p.x,p.y,p.z))
+   const roots=cache.roots.map(p=>[pos(p.x,p.y,p.z),pos(p.x,.035,p.z)])
+   // Leave clipped mouths off the near plane.
    const visible=points.filter(p=>p.d>.62)
    if(visible.length<2)continue
    let mid=visible[Math.floor(visible.length*.5)],k=Math.min(mid.k,height*.31)
    put(mid.d,()=>{
     c.lineCap='round';c.lineJoin='round'
-    for(let [rad,cl,dy] of [[.30,'#6016375c',0],[.265,'#ffe1b73d',0],[.22,color+'70',0],[.13,color+'4d',-.02],[.024,'#fffce5db',-.105],[.014,'#ffeec497',.105]]){
+    for(const [top,base] of roots)if(top.d>.62&&base.d>.62){
+     c.beginPath();c.moveTo(top.x,top.y);c.lineTo(base.x,base.y)
+     c.lineWidth=Math.max(1,base.k*.20);c.strokeStyle='#93405c';c.stroke()
+     c.beginPath();c.ellipse(base.x,base.y,base.k*.25,base.k*.07,0,0,TAU)
+     c.fillStyle='#73304b';c.fill()
+    }
+    for(let [rad,cl,dy] of [[.78,'#7c3a52',0],[.66,'#dd9c95',-.025],[.55,'#f1bdad',-.04],[.31,color+'cc',-.047],[.046,'#fff1cd',-.07]]){
      c.beginPath()
      for(let p of visible)c.lineTo(p.x,p.y+dy*Math.min(p.k,height*.31))
      c.strokeStyle=cl;c.lineWidth=Math.max(.9,k*rad);c.stroke()
     }
-    if(age<.6||flow.drive>.013)for(let j=0;j<8;j++){
-     let u=((still?0:flow.value*.45)+j/8)%1,v=u*(visible.length-1),p=visible[Math.floor(v)],q=visible[Math.floor(v)+1]
-     if(!q)continue
+    const count=jam?1:label==='Flowing'?4:0
+    for(let j=0;j<count;j++){
+     const u=jam?.87:still?.12+j*.75/count:(flow.value*.42+j/count)%1
+     const v=u*(points.length-1),p=points[Math.floor(v)],q=points[Math.floor(v)+1]
+     if(!q||p.d<=.62||q.d<=.62)continue
      let x=p.x+(q.x-p.x)*(v%1),y=p.y+(q.y-p.y)*(v%1)
      aura(x,y,k*.29,color,.6);dot(x,y,k*(j%2?.048:.083),'#ffefaa');dot(x-k*.021,y-k*.028,k*.031,'#fffde3')
     }

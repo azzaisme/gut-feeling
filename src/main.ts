@@ -2,6 +2,9 @@ import {recoveryView} from './recovery'
 import {startShift,lesson,coaching,traceOutputs} from './shift'
 import {picked} from './cheer'
 import {titleEffects,menuFeedback} from './jelly'
+import {flowSurvey,surveyCamera} from './flowSurvey'
+import {laneOffset,membraneState,previewMembrane} from './belts'
+import {shiftStory} from './shiftStory'
 import {benchmark,deviceInfo,report} from './benchmark'
 import {rhythm,tideLabel} from './rhythm'
 import {shotPose,clearShot,tourPose,titlePose} from './shots'
@@ -97,7 +100,7 @@ function applyDeviceOptions(){
  quality=preferences.quality??quality
  for(const key of ['quiet','silent','captions','volume'])if(preferences[key]!==undefined)book[key]=preferences[key]
 }
-const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Gary’s requests',KeyQ:'Microscope',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
+const actions={KeyY:"Expeditions",KeyC:'Living biome',KeyG:'Reflex',KeyN:'Gary’s requests',KeyQ:'Microscope',KeyO:'Factory view',KeyW:'Forward',KeyA:'Left',KeyS:'Back',KeyD:'Right',KeyE:'Use',KeyF:'Link',KeyR:'Rotate',KeyB:'Build',KeyM:'Atlas',KeyJ:'Log',KeyT:'Time',KeyL:'Toggle free cursor',KeyU:'Adaptations',KeyX:'Remove',KeyV:'Tour',KeyH:'Hide interface',KeyP:'Pause',AltLeft:'Flow overlay',Space:'Jump',Tab:'Production'}
 const mapped=code=>preferences.bindings?.[code]||code
 function scaleUI(){for(let id of ['panel','guide','toolbar','vitals','dock','caption'])$(id).style.zoom=preferences.scale||1}
 const titles={gather:'Bio-scanner',link:'Link'}
@@ -325,6 +328,19 @@ function score(){
  beat++;nextPulse=context.currentTime+delay
 }
 function flourish(f=330){[1,1.25,1.5,2].forEach((a,i)=>note(a*f,.52,.37,i*.094))}
+let pathPreview=null,previewKey=''
+function hidePath(){
+ pathPreview?.dispose();pathPreview=null;previewKey=''
+}
+const samePair=(l,from,to)=>(l.from===from&&l.to===to)||(l.from===to&&l.to===from)
+function showPath(q){
+ if(soft||!q?.from){hidePath();return}
+ const affordable=state.bio>=q.paid,key=[state.index,q.from,q.to,q.key,affordable,state.links.length].join(':')
+ if(key===previewKey)return
+ hidePath();previewKey=key
+ const lane=laneOffset(state.links.filter(l=>samePair(l,q.from,q.to)).length,q.from,q.to)
+ pathPreview=previewMembrane(scene,get(state,q.from),get(state,q.to),q,lane,affordable)
+}
 function sync(){
  if(soft){soft.invalidate();return}
  if(jelly){jelly.root.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.isMesh)o.geometry.dispose()});jelly.root.removeFromParent()}
@@ -334,8 +350,14 @@ function sync(){
   const o=organism(scene,n,models[n.kind]);reflectFactory(o.g);nodes.set(n.id,o)
  }
  for(let [id,o] of lines)if(!state.links.some(l=>l.id===id)){dispose(o.g);lines.delete(id)}
- for(let l of state.links)if(!lines.has(l.id)){
-  const o=tube(scene,get(state,l.from),get(state,l.to),l);reflectFactory(o.g);lines.set(l.id,o)
+ const pairs=new Map()
+ for(const l of state.links){
+  const id=[Math.min(l.from,l.to),Math.max(l.from,l.to)].join(':')
+  const slot=pairs.get(id)||0; pairs.set(id,slot+1)
+  const lane=laneOffset(slot,l.from,l.to),old=lines.get(l.id)
+  if(old&&old.raised===!!l.raised&&old.lane===lane)continue
+  if(old)dispose(old.g)
+  const o=tube(scene,get(state,l.from),get(state,l.to),l,lane);reflectFactory(o.g);lines.set(l.id,o)
  }
 }
 function makeBuds(){
@@ -369,7 +391,7 @@ function updateKeys(){
  const link=$('slots').querySelector('[data-slot="link"] span')
  if(link)link.textContent=hudKey('KeyF')
  for(const hint of $('slots').querySelectorAll('button:not([data-slot="link"]) span'))hint.hidden=inputDevice==='pad'
- for(const [action,code] of Object.entries({flow:'Tab',atlas:'KeyM',journal:'KeyJ',build:'KeyB',scope:'KeyQ'})){
+ for(const [action,code] of Object.entries({flow:'Tab',atlas:'KeyM',journal:'KeyJ',build:'KeyB',scope:'KeyQ',factoryview:'KeyO'})){
   const key=document.querySelector('[data-act="'+action+'"] kbd')
   if(key)key.textContent=hudKey(code)
  }
@@ -452,6 +474,7 @@ function initUI(){
  updateKeys();choose('gather',false);soundIcon()
 }
 function choose(kind,beep=true){
+ hidePath()
  stampIndex=-1;copySettings=null
  if(mode!==kind)gait.swap=1
  focusing=false;port='';portNode=null
@@ -676,6 +699,7 @@ function hud(){
  hide($('next'),lessonNow?!next:!!direct&&mode===which)
  setText('next',lessonNow?next||'':which==='guilds'?'Check guilds':which==='wire'?'Link list':which==='nursery'&&book.at===1?'Forest plan':which==='nursery'?'Open atlas':firstBud?'Skip to linking':direct?'Select '+title(which):which==='legacy'?'Night shift':which==='frontier'?'Expeditions · '+keyName('KeyY'):which==='map'||which==='free'?'Open atlas':which==='evolve'?'Evolve':'Check production')
  setText('intro',desc)
+ $('shiftHook').hidden=book.stage!==1||!guideLink
  let ht=$('toolhint'),kind=curHover||mode
  hide(ht,!(curHover||mode!=='gather'))
  if(!ht.hidden){
@@ -717,7 +741,7 @@ function hud(){
  if(defs[mode]?.pad)for(let [x,z] of pads[defs[mode].pad])marker(i++,{x,z},.45,defs[mode].pad+' pad')
  if(keys.AltLeft||keys.AltRight)for(let l of state.links){
   let a=get(state,l.from),b=get(state,l.to)
-  marker(i++,{x:(a.x+b.x)/2,z:(a.z+b.z)/2},1.6,l.key+' · '+fmt(l.rate)+'/s')
+  marker(i++,{x:(a.x+b.x)/2,z:(a.z+b.z)/2},l.raised?3.55:.66,l.key+' · '+(l.rate>.001?fmt(l.rate)+'/s':membraneState(state,a,b,l)))
  }
  if(mode==='link'){
   const preferred=wire&&state.nodes.includes(objective)?objective:null
@@ -734,10 +758,33 @@ function hud(){
  }
  for(;i<markers.length;i++)hide(markers[i],true)
 }
+let surveying=false,surveyStart=0,surveyZoom=17.8,surveyDistance=17.8
+const overhead=flowSurvey($('flowSurvey'))
+function shiftSurveyZoom(n){
+ surveyZoom=Math.min(29,Math.max(10.6,surveyZoom+n))
+}
+function factoryView(toggle=!surveying){
+ if(toggle){
+  if(opening||ending||passage||descent!==null)return
+  if(soft){action('scope');return}
+  if(panel.open)resumeView()
+  cleanView(true);$('restore').hidden=true
+  clearInput();surveying=true;surveyStart=t;surveyZoom=surveyDistance=17.8
+  viewMouse.release();setText('flowRegion',regions[state.index])
+  document.body.classList.add('factory-view');overhead.show()
+  $('flowReturn').focus({preventScroll:true})
+ }else if(surveying){
+  surveying=false;overhead.hide()
+  document.body.classList.remove('factory-view')
+  for(const o of lines.values()){o.g.visible=true;o.surveyTrace(false)}
+  cleanView(false);clearInput()
+  if(canLook())viewMouse.acquire()
+ }
+}
 function camera(pose){
  cam.rotation.order='YXZ';cam.rotation.set(pose.pitch,pose.yaw,soft?0:-gait.roll*.011,'YXZ')
  const base=preferences.fov||75
- const fov=base*(1-.35*gait.zoom)+gait.run*6
+ const fov=pose.survey?64:base*(1-.35*gait.zoom)+gait.run*6
  if(cam.fov!==fov){cam.fov=fov;cam.updateProjectionMatrix()}
  cam.position.set(pose.x,pose.y,pose.z);cam.updateMatrixWorld()
 }
@@ -756,6 +803,7 @@ function padPress(code){
   return
  }
  lastActivity=t
+ if(surveying){if(code==='back'||code==='cancel')factoryView(false);return}
  if(fly||clean){cleanView(false);return}
  if(passage){passage.key(code);return}
  if(code==='cancel'){choose('gather');return}
@@ -904,7 +952,7 @@ function frame(now,prime=false){
   if(!opening||!preferences.still)t+=dt
   clock.value=t
   const landing=descent!==null
-  if(!fly&&!opening&&!landing){
+  if(!fly&&!opening&&!landing&&!surveying){
    const x=player.x,z=player.z,zone=state
    move(dt)
    if(book.shift&&state===zone&&book.at===0){
@@ -924,8 +972,12 @@ function frame(now,prime=false){
   else if(opening)pose=titlePose(t,preferences.still)
   else pose={...player,y:player.y+motion*.033+gait.dip}
   if(opening||fly)pose=clearShot(pose,state.nodes,defs)
+  if(surveying){
+   surveyDistance=preferences.still?surveyZoom:surveyDistance+(surveyZoom-surveyDistance)*(1-Math.exp(-dt*9))
+   pose=surveyCamera(player,t-surveyStart,surveyDistance,cam.aspect,preferences.still)
+  }
   camera(pose)
-  if(!landing&&!opening&&!fly&&book.shift?.walk>=1&&book.at===0&&book.shift.turn>=.02&&book.shift.turn<.24){
+  if(!landing&&!opening&&!fly&&!surveying&&book.shift?.walk>=1&&book.at===0&&book.shift.turn>=.02&&book.shift.turn<.24){
    const d=state.nodes[1],p=place2d({...d,y:defs[d.kind].height*.5})
    if(!p.behind&&Math.abs(p.x/innerWidth-.5)<.09&&Math.abs(p.y/innerHeight-.5)<.23)book.shift.turn=.24
   }
@@ -933,12 +985,14 @@ function frame(now,prime=false){
   if(!opening&&!ending&&!landing)acc+=elapsed*speed
   while(!opening&&acc>=.25&&!ending&&!landing){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
-  for(let a of lines.values())a.anim(t,state,acc,pose)
+  for(let a of lines.values())a.anim(t,state,acc,pose,preferences.still)
   for(let b of buds)b(t,state)
+  if(clean||opening||landing)hidePath()
   const growth=growthForView(state,opening,preferences.still,dt)
   if(land)land(t,pose,state,preferences.still,!opening&&sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones,growth)
   if(!opening&&!ending&&!landing){
-   hud();aim();score()
+   if(surveying)overhead.update(state,cam,lines,t);else{hud();aim()}
+   score()
    if(book.stage===1&&state.harvests&&firstLink())say('bud',false,false,firstLink)
    if(state.nodes.some(n=>n.kind==='fermenter'&&n.inv.gas>=3))say('gas')
    if(state.pressure>45)say('pressure',false,false,()=>state.pressure>45)
@@ -1112,7 +1166,7 @@ function hit(pt){
 function aim(){
  const pos=lookLocked?{x:0,y:0}:pointer
  const x=innerWidth*(1+pos.x)*.5,y=innerHeight*(1-pos.y)*.5
- let {p,node,bud}=target=hit(pos),el=$('tip'),info=''
+ let {p,node,bud}=target=hit(pos),el=$('tip'),info='',proposed=null
  if(portNode!==node){portNode=node;port=''}
  $('aim').classList.toggle('scanning',focusing)
  el.classList.toggle('scanCard',focusing&&!!node)
@@ -1133,7 +1187,11 @@ function aim(){
    const choices=ports(state,src,node,strong)
    if(!choices.includes(port))port=''
    let q=src&&linkInfo(state,src,node,port,strong)
-   info=!src?'Select '+title(node.kind):src===node?'Select another organism':q.error||((q.same?'Remove ':'Connect ')+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
+   if(q?.from&&!curHover)proposed=q
+   info=!src?'Select '+title(node.kind):src===node?'Select another organism':q.error||((q.same?'Remove ':'Grow ')+(q.same||q).key+' belt · '+(q.same||q).paid+' biomass')
+   if(proposed&&state.bio<proposed.paid)info+='<br>Need '+(proposed.paid-Math.floor(state.bio))+' more biomass'
+   else if(proposed)info+='<br>'+indexName(get(state,q.from))+' → '+indexName(get(state,q.to))
+   if(proposed&&!firstLink()&&!mobile)info+='<br>Hold Shift to keep the first organism selected'
    if(firstLink()&&!src&&!state.nodes.slice(0,2).includes(node))info=''
    if(choices.length>1)info+='<br>Wheel · '+choices.join(' / ')
   }else if(focusing)info=scan(state,node,indexName)
@@ -1141,6 +1199,7 @@ function aim(){
  }else if(bud!==-1)info=state.buds[bud].ready>state.time?'Regrowing · '+Math.ceil(state.buds[bud].ready-state.time)+'s':'<strong>'+(inputDevice==='pad'?'A':'Click')+' to gather</strong> · +6 biomass'
  else if(focusing)info='Aim at an organism to scan'
  if(bud!==-1&&mode==='gather'&&!state.harvests&&markers.some(m=>!m.hidden&&state.buds.includes(m.subject)))info=''
+ showPath(proposed)
  el.hidden=!info||(!lookLocked&&mode==='link'&&(!pos.x&&!pos.y||!canvas.matches(':hover')))||curHover!==''||mobile||(!pos.x&&!pos.y&&!lookLocked&&mode==='gather')
  if(!el.hidden){
   if(el.innerHTML!==info)el.innerHTML=info
@@ -1205,11 +1264,15 @@ function linkClick(node,want=''){
  let q=linkInfo(state,src,node,want,strong)
  if(q.error){note(206,.23,.38,0,.85);message(q.error);return}
  if(q.same){action('unlink',q.same.id);return}
+ const multiLink=!firstLink()
  const l=connect(state,src,node,q.key,strong)
  if(!l.id){message(state.bio<q.paid?'Need '+Math.ceil(q.paid-state.bio)+' more biomass.':l.error||'Already connected');return}
  if(book.trial!==null)book.interventions++
- burst(src,t,'#52fff9');burst(node,t,'#ffcf69');sync();choose('gather',false);save();flourish(348)
- say('link',false,false,()=>state.links.includes(l));message('Connected · '+(q.same||q).key+' line · '+(q.same||q).paid+' biomass')
+ const origin=src,keep=multiLink&&!book.shift&&(keys.ShiftLeft||keys.ShiftRight)
+ if(!preferences.still){burst(src,t,'#52fff9');burst(node,t,'#ffcf69')}
+ sync();choose(keep?'link':'gather',false);if(keep)src=origin
+ save();flourish(348)
+ say('link',false,false,()=>state.links.includes(l));message('Grew '+q.key+' belt · '+q.paid+' biomass'+(keep?' · Source retained':''))
 }
 function clearInput(){
  focusing=false;motion=0;Object.assign(gait,stance())
@@ -1260,7 +1323,7 @@ function cleanView(toggle){
  else if(wasFlying&&!toggle)viewMouse.acquire()
 }
 let freeCursor=mobile
-const canLook=()=>!opening&&!panel.open&&!fly&&!document.hidden&&!freeCursor
+const canLook=()=>!opening&&!panel.open&&!fly&&!surveying&&!document.hidden&&!freeCursor
 const viewMouse=mouseLook(document,canvas,{
  available:canLook,
  pause:()=>action('pause'),
@@ -1311,6 +1374,9 @@ function bind(){
  }
  $('speaker').onclick=()=>{if(!$('locate').hidden)$('locate').click()}
  $('restore').onclick=()=>cleanView(false)
+ $('flowReturn').onclick=()=>factoryView(false)
+ $('flowNear').onclick=()=>shiftSurveyZoom(-2.1)
+ $('flowFar').onclick=()=>shiftSurveyZoom(2.1)
  const coords=e=>({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight})
  window.addEventListener('pagehide',save)
  window.addEventListener('blur',()=>{clearInput();Object.assign(padInput.move,{x:0,y:0,run:false})})
@@ -1327,6 +1393,7 @@ function bind(){
  $('landing').onclick=()=>skipDescent()
  canvas.addEventListener('contextmenu',e=>e.preventDefault())
  canvas.addEventListener('pointerdown',e=>{
+  if(surveying)return
   if(descent!==null){skipDescent();return}
   if(passage&&e.button!==0)return
   if(fly){cleanView(false);return}
@@ -1371,7 +1438,7 @@ function bind(){
  canvas.addEventListener('lostpointercapture',cancelPointer)
  canvas.addEventListener('pointerleave',()=>{pointer={x:0,y:0}})
  let lastWheel=-1
- canvas.addEventListener('wheel',e=>{if(!passage&&t-lastWheel>.182&&!panel.open&&!clean){lastWheel=t
+ canvas.addEventListener('wheel',e=>{if(surveying){shiftSurveyZoom(Math.sign(e.deltaY)*1.15);return}if(!passage&&t-lastWheel>.182&&!panel.open&&!clean){lastWheel=t
    const opts=ports(state,src,target?.node,strong)
    if(mode==='link'&&opts.length>1){
     port=opts[(Math.max(0,opts.indexOf(port))+Math.sign(e.deltaY)+opts.length)%opts.length]
@@ -1405,6 +1472,11 @@ function bind(){
   if(halted)return
   if(opening){if(!panel.open&&code==='Enter'&&!document.activeElement.closest('button,a')){e.preventDefault();$('play').click()}return}
   lastActivity=t
+  if(surveying){
+   if(!e.repeat&&(code==='Escape'||code==='KeyO')){e.preventDefault();factoryView(false)}
+   return
+  }
+  if(panel.open&&code==='KeyO'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.target.closest('input,select,textarea,[contenteditable]')){e.preventDefault();factoryView(true);return}
   if(panel.open){
    if(['SELECT','INPUT'].includes(e.target.tagName))return
    if(code==='KeyY'&&!e.repeat&&panel.dataset.menu==='expedition'){resumeView();return}
@@ -1428,6 +1500,7 @@ function bind(){
   if(e.repeat)return
   startSound();keys[code]=true;pulses[code]=.055
   if(code==='KeyV'){tour();return}
+  if(code==='KeyO'){e.preventDefault();factoryView();return}
   if(clean&&!['KeyH','KeyP','Escape','KeyM','Space','KeyL'].includes(code))return
   if(/^Digit[1-8]$/.test(code)){let k=stages[Number(code.slice(-1))-1];defs[k]?pick(k):choose(k)}
   switch(code){
@@ -1467,9 +1540,10 @@ function bind(){
 }
 const btn=(cmd,label,id=0,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-cmd="'+cmd+'" data-id="'+id+'">'+label+'</button>'
 function dialog(head,body,key=''){
+ if(surveying)factoryView(false)
  // Rebuilding a settings row must not send pad/keyboard users back to Close.
  const focus=panel.open&&panel.querySelector('h2')?.textContent===head?document.activeElement?.dataset?.cmd:null
- clearInput();curHover='';viewMouse.release()
+ hidePath();clearInput();curHover='';viewMouse.release()
  panel.dataset.menu=key
  panel.innerHTML='<button class="close" aria-label="Close" data-cmd="close">×</button><h2>'+head+'</h2>'+body
  if(optionsError){
@@ -1573,6 +1647,7 @@ function action(key,id){
   message((fast?'Rush':'Mend')+' · 15s · Pressure '+num(state.pressure),3)
   say(fast?'rushOn':'mendOn',true);return
  }
+ case 'factoryview':factoryView();return
  case 'scope':lens.show();say('scope');return
  case 'requests':board();return
  case 'take':if(accept(book,id)){resumeView();say('order');flourish(424);save()}else board();return
@@ -1638,7 +1713,7 @@ function action(key,id){
   return
  }
  case 'flow':
-  dialog('Production','<header>'+regions[book.at]+' · '+state.nodes.length+(state.nodes.length===1?' organism':' organisms')+' · '+state.links.length+(state.links.length===1?' link':' links')+' · Simulation paused</header><p>Select an organism to manage its connections. Amber marks lines to check.</p>'+network(state,icons,indexName)+'<div class="foot">'+btn('vitals','Tissue monitor')+btn('scope','Live microscope')+btn('evolve','Adaptations',0,!!book.points)+btn('build','Grow organisms')+btn('close','Resume',0,true)+'</div>','flow');return
+  dialog('Production','<header>'+regions[book.at]+' · '+state.nodes.length+(state.nodes.length===1?' organism':' organisms')+' · '+state.links.length+(state.links.length===1?' link':' links')+' · Simulation paused</header><p>Select an organism to manage its nutrient belts. Amber marks routes to check.</p>'+network(state,icons,indexName)+'<div class="foot">'+btn('vitals','Tissue monitor')+btn('scope','Live microscope')+btn('evolve','Adaptations',0,!!book.points)+btn('build','Grow organisms')+btn('close','Resume',0,true)+'</div>','flow');return
  case 'connect':
   choose('link');src=n
   partners=[]
@@ -1651,7 +1726,7 @@ function action(key,id){
  case 'unlink':{
   let l=state.links.find(l=>l.id===id)
   dialog('Unlink '+l.key+'?','<p>This will stop the flow between '+indexName(get(state,l.from))+' and '+indexName(get(state,l.to))+'. You can reconnect them at any time.</p>'+btn('disconnect','Unlink',id,true)+btn('close','Cancel'));return}
- case 'disconnect':say('cut');unlink(state,id);resumeView();sync();choose('gather');message('Membrane removed');save();return
+ case 'disconnect':say('cut');unlink(state,id);resumeView();sync();choose('gather');message('Nutrient belt removed');save();return
  case 'remove':dialog('Reclaim '+indexName(n)+'?','<p>Contents move to the local stash. Links are refunded. You’ll recover '+cost(n.kind)+' biomass.</p>'+btn('reclaim','Reclaim',id,true)+btn('close','Cancel'));return
  case 'reclaim':say('remove');remove(state,n);sync();choose('gather');resumeView();save();return
 
@@ -1747,7 +1822,8 @@ function extra(k,id,n){
   resumeView();startIntro(true);say('intro',true,true);return
  case 'journal':{
   const keys=Object.keys(voice.lines)
-  dialog('Internal monologue','<p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+(!opening&&window.paintNursery&&c.seen.intro?btn('watchIntro','Replay worker selection'):'')+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
+  const story=shiftStory(c).reverse().map(([heading,body])=>'<p><b>'+heading+'</b><br>'+body+'</p>').join('')
+  dialog('Shift log','<details class="shift-story" open><summary>Upstairs · the story so far</summary>'+story+'</details><p>'+forecastText()+'<br>'+c.reports.join('<br>')+'</p><header>Autonomic nervous system · '+c.history.length+' transmissions</header>'+(!opening&&window.paintNursery&&c.seen.intro?btn('watchIntro','Replay worker selection'):'')+btn('narration',c.silent?'Enable voice':'Mute voice')+btn('captions',c.captions===false?'Show captions':'Hide captions')+btn('volume','Voice level · '+r((c.volume??.89)*100)+'%')+
   [...c.history].reverse().map(x=>btn('playline',(Object.hasOwn(dispatches,x)?'Written · ':'▷  ')+voice.lines[x],keys.indexOf(x))).join('')+btn('close','Back'),'journal');break}
  case 'narration':voice.stop();c.silent=!c.silent;remember('silent',c.silent);if(!c.silent&&!sound)action('sound');save();action('journal');break
  case 'captions':c.captions=c.captions===false;remember('captions',c.captions);voice.refresh();save();action('journal');break
@@ -1858,7 +1934,7 @@ function inspect(n){
  if(d.select&&!links.length&&!resources.some(k=>n.inv[k]>.000001))aa+=button('type','Change resource · '+n.key)
  if(n.integrity<100)aa+=button('fix','Repair 30 integrity · 2 biomass')
  if(!d.controls)aa+=btn('connect','Connect a line',id,true)
- aa+=links.map(l=>btn('unlink','Unlink '+l.key+' '+(l.from===id?'→ ':'← ')+indexName(get(state,l.to===id?l.from:l.to))+' · '+fmt(l.rate)+'/s · +'+l.paid,l.id)).join('')
+ aa+=links.map(l=>btn('unlink','Unlink '+l.key+' '+(l.from===id?'→ ':'← ')+indexName(get(state,l.to===id?l.from:l.to))+' · '+(l.rate>.001?fmt(l.rate)+'/s':membraneState(state,get(state,l.from),get(state,l.to),l))+' · +'+l.paid,l.id)).join('')
  aa+=button('focus','Look at organism')+button('pin',pin===id?'Unpin':'Pin readout')+button('toggle',n.paused?'Resume production':'Pause production')
  if(state.stash.length)aa+=button('stash','Recover compatible local supplies')
  if(!n.base)aa+=button('remove','Reclaim '+n.paid+' biomass')

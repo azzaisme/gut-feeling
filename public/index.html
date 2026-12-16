@@ -27,13 +27,14 @@
  <div id="dock">
  <button class="glass quick" data-act="flow"><i data-icon="flow"></i><span>Production<small id="alerts"></small></span><kbd>Tab</kbd></button>
  <button class="glass quick" data-act="atlas"><i data-icon="atlas"></i>Atlas <kbd>M</kbd></button>
+ <button class="glass quick" data-act="factoryview" title="Pull back and trace the living factory"><i data-icon="flow"></i>Factory view <kbd>O</kbd></button>
  <button class="glass quick" data-act="journal"><i data-icon="journal"></i>Log <kbd>J</kbd></button>
  </div>
  <button id="forecast" class="glass" data-act="atlas"></button><div id="pinned" class="glass" hidden></div><div id="signals"></div>
  <div id="aim"><i></i></div>
  <div id="tip" class="glass" hidden></div>
  <div id="announce" class="glass" hidden role="status"></div>
- <div id="guide" class="glass" role="status"><button id="guideToggle" aria-expanded="true" aria-label="Toggle objective"><img id="brain" alt=""></button><div><header><i data-icon="goal"></i><span id="chapter"></span></header><progress id="shiftMeter" hidden max="11" aria-label="First shift progress"></progress><h3 id="speaker">Autonomic System</h3><p id="intro"></p><button id="locate" hidden>Locate</button><div id="guideActions"><button id="next"></button><button hidden id="skipShift">Skip tutorial</button></div></div></div>
+ <div id="guide" class="glass" role="status"><button id="guideToggle" aria-expanded="true" aria-label="Toggle objective"><img id="brain" alt=""></button><div><header><i data-icon="goal"></i><span id="chapter"></span></header><progress id="shiftMeter" hidden max="11" aria-label="First shift progress"></progress><h3 id="speaker">Autonomic System</h3><p id="intro"></p><p class="shift-hook" id="shiftHook" hidden>Upstairs: Gary wants to eat at the table again.</p><button id="locate" hidden>Locate</button><div id="guideActions"><button id="next"></button><button hidden id="skipShift">Skip tutorial</button></div></div></div>
  <div id="toolbar">
   <div class="glass" id="toolhint" hidden></div>
   <div id="belt" class="glass"><div id="slots" role="group" aria-label="Tools"></div><button id="grow" data-act="build"><i data-icon="build"></i>Grow <kbd>B</kbd></button></div>
@@ -41,6 +42,12 @@
  </div>
  <div id="stick" aria-label="Drag to move" role="group"><i></i></div>
 </div>
+<section id="flowSurvey" aria-label="Live factory overview" hidden>
+ <div class="flow-survey-top"><div class="glass flow-title"><span>LIVE / FACTORY VIEW</span><h2 id="flowRegion"></h2><p class="flow-meta"></p></div>
+ <div class="glass flow-controls"><button type="button" id="flowNear" aria-label="Zoom in">+</button><button type="button" id="flowFar" aria-label="Zoom out">−</button><button type="button" id="flowReturn">Back to biome <kbd>O</kbd></button></div></div>
+ <div class="flow-pins" aria-label="Choose a nutrient belt"></div>
+ <div class="flow-survey-bottom"><div class="glass flow-legend"><header>WHAT THE BODY IS MOVING</header><div class="flow-resources"></div></div><aside class="glass flow-card" aria-label="Selected belt"><div class="flow-card-copy"></div><select class="flow-route-picker" aria-label="Choose any belt"></select></aside></div>
+</section>
 <div id="start" hidden>
  <div class="menuStack">
   <div class="eyebrow">• Tiny Worlds •</div>

@@ -29,11 +29,16 @@ The title previews a recovered Cradle. In play, the Cradle stays sparse through 
 
 Choose **Skip tutorial** to keep your factory and return to chapter objectives. Pause with **P** and choose **Replay first shift** for a separate practice run. The campaign stays paused and practice never writes to a save slot. Choose **End practice** or finish the final inspection to return. Campaign lessons resume after reload, while practice runs are temporary.
 
+Living nutrient belts grow directly from the two sockets, using tissue roots to hold the floor-hugging channel in place. The existing raised upgrade grows a ribbed overpass instead. Watch the scalloped lips squeeze behind each nutrient bolus: the exposed wet channel lets you read real flow, and a steady amber band with a parked bolus means the destination is full. Empty belts are idle. While linking, the dashed guide shows the exact route and direction before you spend biomass. On keyboard, hold Shift when confirming a link to retain the original organism for the next route. Use J → Upstairs for the written shift log; the original narration remains available.
+
 Aim at a green bud and click or press E for six biomass. Press F and select Collector then Digester. With the cursor free (L), the two labels are clickable. The starter water and sugar lines already exist. Route amino and lipid to different tissue sockets and fibre to overflow. Tab opens a paused diagram where you can select a machine, inspect buffers and choose the exact resource for a line. Watch the orange warnings for clogged outputs. The opening gathering objective is optional.
 
 For a quick playtest choose B → Field plans → Starter overflow. Review the cost and grow it. Follow with Forest nursery, Basin fermenter, Basin lining, Distal restoration and Dinner reserves in their listed districts as chapters unlock. Charge a beacon, then select a patch from M → Immune targets in the same district. Plans fit the starting layout and need free ports. You can also design the whole network yourself. Each district starts on its first visit and continues to run when you leave.
 
 ## Live management
+
+Press **O** for a live 3D factory overview. Use the wheel or plus/minus to zoom. Pick a cargo from the legend to isolate its belts; select a label to see its source, destination, live rate or why it has stopped. Press O or Escape to return to the same spot. The compatibility renderer uses the existing microscope instead.
+
 
 Press Q to see the active district from above. The factory keeps running while you inspect. Pause to plan without consuming supplies. Click a bud to harvest, choose Grow to place an organism or choose Link and pick two machines. The menu lists compatible resources and their costs. Choose Inspect to trace the supply chain, suspend a machine or enter its management screen. The chart shows the last 90 simulated seconds. Link rates average up to ten seconds.
 
