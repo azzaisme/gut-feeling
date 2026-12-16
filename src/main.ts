@@ -39,6 +39,7 @@ import {trigger,meter,active} from './reflex'
 import {requests,accept,requestPace,notes} from './requests'
 import {diagnose,urgent,effects} from './director'
 import {microscope} from './scope'
+import {unfinished,needsForestWater,guildReport,guildStats} from './guidance'
 import {layout,plans} from './plans'
 import {program} from './metabolism'
 import {weather,events,buy,respec,ready,audit} from './campaign'
@@ -374,7 +375,7 @@ function updateKeys(){
  }
  $('keys').innerHTML=inputDevice==='pad'?'<kbd>Left stick</kbd> Move <b></b> Right stick to look <b></b> A to interact':'<kbd></kbd> Move <b></b> Mouse to look <b></b> Click to interact'
  if(inputDevice!=='pad')$('keys').querySelector('kbd').textContent=movementKeys()
- $('frontButton').textContent='◆ Expeditions · '+hudKey('KeyY')
+ $('frontButton').textContent='Expeditions'+(mobile?'':' · '+hudKey('KeyY'))
  cursorHint()
 }
 const movementKeys=()=>['KeyW','KeyA','KeyS','KeyD'].map(keyName).join(' ')
@@ -432,6 +433,9 @@ function initUI(){
    action('flow');return
   }
   let k=task(book)[2]
+  if(k==='guilds')return action('guilds')
+  if(k==='nursery')return book.at===1?action('previewplan',1):action('atlas')
+  if(k==='wire')return action('connect',unfinished(state).a.id)
   if(defs[k]||['link','gather'].includes(k))choose(k)
   else action(k==='legacy'?'legacy':k==='frontier'?'frontier':k==='map'||k==='free'?'atlas':k==='evolve'?'evolve':'flow')
  }
@@ -497,15 +501,42 @@ function float(q,label,col='#d9ff99'){
   }
  }
 }
-function marker(i,q,y,label){
+let located=null,locateUntil=0,objective=null
+function recordTurn(angle){
+ const s=book.shift
+ if(s?.walk>=1&&s.turn<.24&&book.at===0)s.turn=Math.min(.23,s.turn+Math.abs(angle))
+}
+function faceTarget(q){
+ if(!q)return
+ if(q===state.nodes[1])recordTurn(.23)
+ located=q;locateUntil=t+5
+ player.yaw=Math.atan2(player.x-q.x,player.z-q.z)
+ player.pitch=Math.atan2((q.kind?defs[q.kind].height*.5:1.38)-player.y,dist(player,q))
+}
+function objectiveNode(l,wire,eco){
+ if(wire?.b)return src===wire.a?wire.b:wire.a
+ if(l?.a)return l.a
+ if(l?.step===4)return state.nodes[1]
+ if(l?.step===1)return state.buds.filter(b=>b.ready<=state.time).sort((a,b)=>dist(a,player)-dist(b,player))[0]
+ return sites.find(a=>a.region===book.at&&a.id===eco.track&&!eco.found.includes(a.id))
+}
+function marker(i,q,y,label,guided=false){
  let el=markers[i]
  if(!el){el=document.createElement('div');el.className='marker';markers.push(el);$('signals').appendChild(el)}
- let a=place2d({...q,y})
+ const anchor=place2d({...q,y})
+ let a={...anchor}
+ el.classList.toggle('objective',guided)
+ if(guided&&(a.behind||a.x<60||a.x>innerWidth-60||a.y<65||a.y>innerHeight*.91)){
+  const delta=Math.atan2(player.x-q.x,player.z-q.z)-player.yaw
+  const left=Math.sin(delta)>0
+  label=(left?'Left · ':'Right · ')+indexName(q)
+  a={behind:false,x:left?90:innerWidth-90,y:innerHeight*.58}
+ }
  hide(el,a.behind||a.x<15||a.x>innerWidth-15||a.y<27||a.y>innerHeight*.94)
  if(el.hidden)return
  // Keep touch targets below the left controls or the lesson card, even
  // when portrait scaling places a machine directly under Actions.
- if(book.shift&&document.documentElement.classList.contains('compact')&&label){
+ if((book.shift||guided)&&document.documentElement.classList.contains('compact')&&label){
   const left=$('actionsToggle').getBoundingClientRect(),right=$('guide').getBoundingClientRect()
   const half=label.length*3.6+14
   a.x=Math.max(half,Math.min(innerWidth-half,a.x))
@@ -516,11 +547,16 @@ function marker(i,q,y,label){
    let o=markers[j]
    if(!o.hidden&&Math.abs(parseFloat(o.style.left)-a.x)<126&&Math.abs(parseFloat(o.style.top)-a.y)<55)a.y=parseFloat(o.style.top)+56
  }
+ // A clamped label is a shortcut, not a pointer to the object below it.
+ const displaced=anchor.behind||Math.hypot(anchor.x-a.x,anchor.y-a.y)>14
+ el.classList.toggle('displaced',displaced)
  el.subject=q
  el.onclick=()=>{
+  if(guided&&mode!=='link')faceTarget(q)
   if(sites.includes(q)&&!ecosystem(book).found.includes(q.id))action(dist(q,player)<=2.7?'collect':'track',q.id)
   else if(q.gate!==undefined)arrive(q.gate)
   else if(state.patches.includes(q))targets()
+  else if(guided&&mode==='gather'&&!firstLink()){if(lesson(book)?.step!==4)inspect(q);return}
   else if(state.nodes.includes(q)&&(mode==='link'||firstLink())){startSound();if(mode!=='link')choose('link',false);linkClick(q)}
   else if(mode==='gather'&&state.buds.includes(q)&&harvest(state,state.buds.indexOf(q))){
    startSound();gathered(q)
@@ -540,7 +576,7 @@ function hud(){
  let h=health(state)
  const ecology=ecosystem(book),run=ecology.run
  const ecoLabel=run?'Mastery · '+Math.ceil(240-run.time)+'s':book.trial!==null?'Living biome':book.stage===1?'Fieldwork':routines[routine(ecology)][0]+' · '+Math.round(ecology.health)+'%'
- setText('ecoButton',ecoLabel+' · '+hudKey('KeyC'))
+ setText('ecoButton',ecoLabel+(mobile?'':' · '+hudKey('KeyC')))
  setText('location',regions[book.at])
  const lessonNow=lesson(book)
  setText('chapter',lessonNow?(practice?'Practice':'First shift')+' · '+lessonNow.step+'/11':book.result==='win'?(book.finale===undefined?'Chapter '+legacy(book).chapter+' of 8':'Free build'):'Chapter '+book.stage+' of 8')
@@ -550,11 +586,11 @@ function hud(){
  const warning=critical(state)
  const tide=book.phase==='normal'||book.phase==='first'?tideLabel(state):null
  const outlook=book.phase==='normal'?chapters[book.stage-1]:book.phase.toUpperCase()+'   ·   '+Math.round(state.hydration)+'% water'
- setText('weather',warning?warning[0]+' '+Math.round(warning[1])+' · '+keyName('KeyM'):state.bloom>35?'Bloom · '+Math.round(state.bloom)+'%':state.pressure>40?'Pressure · '+Math.round(state.pressure)+'%':(tide??outlook))
+ setText('weather',warning?warning[0]+' '+Math.round(warning[1])+(mobile?'':' · '+keyName('KeyM')):state.bloom>35?'Bloom · '+Math.round(state.bloom)+'%':state.pressure>40?'Pressure · '+Math.round(state.pressure)+'%':(tide??outlook))
  setText('rate',speed+'×')
  hide($('request'),book.trial!==null)
  setText('request',jobText(book))
- setText('reflex',meter(state)+(inputDevice==='pad'?'':'   ['+keyName('KeyG')+']'))
+ setText('reflex',meter(state)+(mobile||inputDevice==='pad'?'':'   ['+keyName('KeyG')+']'))
  $('reflex').classList.toggle('charged',state.chargeBuds===3&&!active(state))
  $('reflex').classList.toggle('firing',active(state))
  if(state.chargeBuds===3&&!active(state))say('charged',false,false,()=>state.chargeBuds===3&&!active(state))
@@ -590,6 +626,15 @@ function hud(){
   desc=mode!=='link'?(mobile?'Tap Link':('Press '+keyName('KeyF')))+' to connect the Collector to the Digester.':
    src===state.nodes[0]?'Select the Digester to deliver food.':src===state.nodes[1]?'Select the Collector to supply food.':src?'Select a partner or deselect the source.':'Select the Collector, then the Digester.'
  }
+ const wire=lessonNow?.b?lessonNow:which==='wire'?unfinished(state):null
+ objective=objectiveNode(lessonNow,wire,ecology)
+ if(!objective&&which==='guilds')objective=guildReport(book).find(r=>!r.ok&&r.z===state)?.n
+ hide($('locate'),!objective||lessonNow?.step===1)
+ if(objective&&!$('locate').hidden){
+  const p=place2d({...objective,y:objective.kind?defs[objective.kind].height*.5:1.4})
+  const side=Math.sin(Math.atan2(player.x-objective.x,player.z-objective.z)-player.yaw)>0?'Left':'Right'
+  setText('locate',p.behind||p.x<0||p.x>innerWidth?'Locate · '+side:'Locate')
+ }
  let next
  if(lessonNow){
   const l=lessonNow
@@ -599,6 +644,7 @@ function hud(){
   if(l.key)which='link'
   if(pad)next=''
   if(l.step===1&&mode==='gather'){next='';if(lookLocked&&!pad&&!touch)desc+=' Press '+keyName('KeyL')+' for the cursor.'}
+  if(l.step===4)desc=touch?'Drag to centre the orange Digester, or tap Locate.':pad?'Centre the Digester with the right stick.':'Centre the orange Digester with the arrow keys, or choose Locate.'
   if(l.step===7&&mode==='vacuole'&&resource==='lipid')next=''
   if(!pad&&!touch&&l.step===2&&mode==='link'&&!src)desc='Select the Collector, then the Digester.'
   if(!pad&&!touch&&l.step===2&&src===state.nodes[0])desc='Select the Digester to deliver food.'
@@ -619,14 +665,16 @@ function hud(){
    next=short[next]||next
   }
  }
- if(name!==oldGoal){
+ if(!lessonNow&&mobile&&which==='link'&&sub==='food')desc='Tap Link and select Collector, then Digester.'
+ const goal=which==='guilds'||which==='map'?name.replace(/\d+\/\d+s/g,''):name
+ if(goal!==oldGoal){
   if(oldGoal&&state.harvests)note(488,.222,.13,0,1.45)
-  oldGoal=name
+  oldGoal=goal
  }
  setText('speaker',name+(sub&&sub.includes('/')?' · '+sub:''))
  let direct=defs[which]||['gather','link'].includes(which)
  hide($('next'),lessonNow?!next:!!direct&&mode===which)
- setText('next',lessonNow?next||'':firstBud?'Skip to linking':direct?'Select '+title(which):which==='legacy'?'Night shift':which==='frontier'?'Expeditions · '+keyName('KeyY'):which==='map'||which==='free'?'Open atlas   ↗':which==='evolve'?'Evolve   ↗':'Check production   ↗')
+ setText('next',lessonNow?next||'':which==='guilds'?'Check guilds':which==='wire'?'Link list':which==='nursery'&&book.at===1?'Forest plan':which==='nursery'?'Open atlas':firstBud?'Skip to linking':direct?'Select '+title(which):which==='legacy'?'Night shift':which==='frontier'?'Expeditions · '+keyName('KeyY'):which==='map'||which==='free'?'Open atlas':which==='evolve'?'Evolve':'Check production')
  setText('intro',desc)
  let ht=$('toolhint'),kind=curHover||mode
  hide(ht,!(curHover||mode!=='gather'))
@@ -636,6 +684,9 @@ function hud(){
   if(ht.innerHTML!==help)ht.innerHTML=help
  }
  let i=0
+ const focusTarget=t<locateUntil&&state.nodes.includes(located)?located:objective
+ if(mode==='gather'&&!guideLink&&state.nodes.includes(focusTarget)&&!wire)
+  marker(i++,focusTarget,defs[focusTarget.kind].height+.18,indexName(focusTarget),true)
  if(mode==='gather')for(const a of sites){
   if(a.region!==book.at)continue
   if(ecology.found.includes(a.id)){
@@ -643,7 +694,7 @@ function hud(){
    continue
   }
   const d=dist(a,player)
-  if(d<=2.7||a.id===ecology.track||focusing)marker(i++,a,2.35,a.name+(d<=2.7?' · E Sample':' · '+d.toFixed(1)+' m'))
+  if(d<=2.7||a.id===ecology.track||focusing)marker(i++,a,2.35,a.name+(d<=2.7?(mobile?' · Tap to sample':' · '+hudKey('KeyE')+' Sample'):' · '+d.toFixed(1)+' m'))
  }
  if(!lessonNow&&which==='gather'&&mode!=='gather')$('intro').textContent='Select the scanner in slot 1 and tap a glowing green bud to gather.'
  if(guideLink&&!firstBud&&mode==='gather'&&!focusing){
@@ -656,12 +707,12 @@ function hud(){
   else if(opts.length)setText('intro',inputDevice==='pad'?'Aim at a glowing bud with the right stick. Press A.':lookLocked?'Look for a glowing bud. Centre the reticle on it and click.':'Drag to look around, then select a glowing bud.')
   else $('intro').textContent='The buds are regrowing. Your colonies also produce biomass when fed.'
  }
- if(mode==='gather')for(let side of [-1,1]){
+ if(mode==='gather'&&!lessonNow)for(let side of [-1,1]){
   let gate=exits(book)[side<0?0:1]
   if(book.zones[gate])marker(i++,{x:side*10.75,z:0,gate},2.5,'Gate · '+regions[gate])
  }
  const north=exits(book)[2]
- if(mode==='gather'&&north>=0&&(!guideLink||state.time>=60))marker(i++,{x:0,z:-10.6,gate:north},3.1,'North · '+regions[north]+' · '+keyName('KeyY'))
+ if(mode==='gather'&&!lessonNow&&north>=0&&(!guideLink||state.time>=60))marker(i++,{x:0,z:-10.6,gate:north},3.1,'North · '+regions[north]+(mobile?'':' · '+hudKey('KeyY')))
  if(mode==='gather'&&book.stage>=4&&state.bloom>0)for(let p of state.patches)marker(i++,p,1.85,p.kind+' · '+Math.ceil(p.strength))
  if(defs[mode]?.pad)for(let [x,z] of pads[defs[mode].pad])marker(i++,{x,z},.45,defs[mode].pad+' pad')
  if(keys.AltLeft||keys.AltRight)for(let l of state.links){
@@ -669,14 +720,16 @@ function hud(){
   marker(i++,{x:(a.x+b.x)/2,z:(a.z+b.z)/2},1.6,l.key+' · '+fmt(l.rate)+'/s')
  }
  if(mode==='link'){
-  for(let n of state.nodes){
+  const preferred=wire&&state.nodes.includes(objective)?objective:null
+  for(let n of preferred?[preferred,...state.nodes.filter(o=>o!==preferred)]:state.nodes){
    if(n===src)continue
+   if(lessonNow?.b&&src&&(src===lessonNow.a||src===lessonNow.b)&&n!==preferred)continue
    let q=src&&linkInfo(state,src,n,n===portNode?port:'',strong)
    if(q?.error)continue
    if(!src&&guideLink&&!state.nodes.slice(0,2).includes(n))continue
    if(!src&&which==='link'&&![...inputs(n),...outputs(n)].includes(sub))continue
-   const guided=lessonNow?.b&&(src===lessonNow.a?n===lessonNow.b:src===lessonNow.b?n===lessonNow.a:!src&&n===lessonNow.a)
-   marker(i++,n,defs[n.kind].height+.18,(guided?'◆ ':'')+indexName(n)+(q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid+' biomass':''))
+   const guided=n===preferred
+   marker(i++,n,defs[n.kind].height+.18,(guided?'Target · ':'')+indexName(n)+(guided?'':q?.same?' · Unlink':q?' · '+(q.from===src.id?'→ ':'← ')+q.key+' · '+q.paid+' biomass':''),guided)
   }
  }
  for(;i<markers.length;i++)hide(markers[i],true)
@@ -852,11 +905,11 @@ function frame(now,prime=false){
   clock.value=t
   const landing=descent!==null
   if(!fly&&!opening&&!landing){
-   const x=player.x,z=player.z,yaw=player.yaw,pitch=player.pitch,zone=state
+   const x=player.x,z=player.z,zone=state
    move(dt)
    if(book.shift&&state===zone&&book.at===0){
     book.shift.walk=Math.min(1,book.shift.walk+Math.hypot(x-player.x,z-player.z))
-    book.shift.turn=Math.min(.24,book.shift.turn+Math.hypot(yaw-player.yaw,pitch-player.pitch))
+
    }
   }
   let pose
@@ -872,11 +925,15 @@ function frame(now,prime=false){
   else pose={...player,y:player.y+motion*.033+gait.dip}
   if(opening||fly)pose=clearShot(pose,state.nodes,defs)
   camera(pose)
+  if(!landing&&!opening&&!fly&&book.shift?.walk>=1&&book.at===0&&book.shift.turn>=.02&&book.shift.turn<.24){
+   const d=state.nodes[1],p=place2d({...d,y:defs[d.kind].height*.5})
+   if(!p.behind&&Math.abs(p.x/innerWidth-.5)<.09&&Math.abs(p.y/innerHeight-.5)<.23)book.shift.turn=.24
+  }
   if(opening)titleDirty=false
   if(!opening&&!ending&&!landing)acc+=elapsed*speed
   while(!opening&&acc>=.25&&!ending&&!landing){simulate(book,event,signal);acc-=.25;if(panel.open){acc=0;break}}
   for(let a of nodes.values())a.anim(t,state,acc)
-  for(let a of lines.values())a.anim(t,state,acc)
+  for(let a of lines.values())a.anim(t,state,acc,pose)
   for(let b of buds)b(t,state)
   const growth=growthForView(state,opening,preferences.still,dt)
   if(land)land(t,pose,state,preferences.still,!opening&&sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones,growth)
@@ -998,7 +1055,8 @@ function move(dt){
  const held=code=>heldAxis(keys,pulses,code,dt)
  player.reach=preferences.reach?20:12;let x=(held('KeyD')-held('KeyA'))+stick.x+padInput.move.x,z=(held('KeyW')-held('KeyS'))-stick.y-padInput.move.y
 
- player.yaw+=dt*1.8*(held("ArrowLeft")-held("ArrowRight"))
+ const turn=dt*1.8*(held("ArrowLeft")-held("ArrowRight"))
+ recordTurn(turn);player.yaw+=turn
  player.pitch=T.MathUtils.clamp(player.pitch+dt*1.32*(held("ArrowUp")-held("ArrowDown")),-1.48,1.48)
  stride(gait,player,dt,x,z,keys.ShiftLeft||keys.ShiftRight||padInput.move.run,focusing,preferences.still,walk,footfall)
  motion=gait.bob
@@ -1027,7 +1085,7 @@ function hit(pt){
    }
   }
  }
- let best=Infinity,bud=-1,node=null
+ let best=Infinity,bud=-1,node=null,sample=null
  function test(q,r,h){
   let origin=cam.position.clone().sub(v(q.x,h*.48,q.z)),dir=ray.ray.direction.clone(),dim=v(r,h*.554,r)
   origin.divide(dim);dir.divide(dim)
@@ -1038,8 +1096,18 @@ function hit(pt){
   best=f;return true
  }
  for(let n of state.nodes)if(test(n,defs[n.kind].r,defs[n.kind].height))node=n
+ if(mode==='link'&&state.nodes.includes(objective)&&node!==objective&&(lesson(book)?.b||unfinished(state))){
+  // A foreground neighbour can overlap the guided end. Require an actual
+  // intersection with the target rather than redirecting arbitrary clicks.
+  best=Infinity
+  if(test(objective,defs[objective.kind].r,defs[objective.kind].height))node=objective
+ }
  if(mode!=='link')state.buds.forEach((b,i)=>{if((b.ready<=state.time||focusing)&&test(b,.641,b.ready<=state.time?1.45:.65)){bud=i;node=null}})
- return {p,node,bud}
+ if(mode==='gather'&&stampIndex<0){
+  const eco=ecosystem(book)
+  for(const a of sites)if(a.region===book.at&&!eco.found.includes(a.id)&&test(a,.52,2.25)){sample=a;bud=-1;node=null}
+ }
+ return {p,node,bud,sample}
 }
 function aim(){
  const pos=lookLocked?{x:0,y:0}:pointer
@@ -1094,7 +1162,8 @@ function interact(pt){
  if(passage){passage.use();return}
  lastActivity=t
  if(panel.open)return
- const {node,p,bud}=hit(pt)
+ const {node,p,bud,sample}=hit(pt)
+ if(sample){action(dist(sample,player)<=2.7?'collect':'track',sample.id);return}
  if(stampIndex>=0&&p){
   try{
    pendingStamp=stamp(state,book.plans[stampIndex],p.x,p.z,player)
@@ -1117,7 +1186,7 @@ function interact(pt){
   return
  }
  if(mode==='link'){
-  if(!node){message('Select an organism at either end of the line');return}
+  if(!node){message(objective?.kind?'Find '+indexName(objective)+' with Locate':'Select an organism at either end of the line');return}
   linkClick(node,node===portNode?port:'');return
  }
  if(node)inspect(node)
@@ -1131,6 +1200,8 @@ function linkClick(node,want=''){
   note(527,.27,.34,0,1.2)
   return
  }
+ const wire=lesson(book)||unfinished(state)
+ if(wire?.b&&((src===wire.a&&node===wire.b)||(src===wire.b&&node===wire.a)))want=wire.key
  let q=linkInfo(state,src,node,want,strong)
  if(q.error){note(206,.23,.38,0,.85);message(q.error);return}
  if(q.same){action('unlink',q.same.id);return}
@@ -1212,7 +1283,8 @@ function look(dx,dy){
   gait.turn=T.MathUtils.clamp(gait.turn+dx*k,-.32,.32)
   gait.lift=T.MathUtils.clamp(gait.lift+dy*k,-.26,.26)
  }
- if(book.shift&&book.at===0)book.shift.turn=Math.min(.24,book.shift.turn+Math.hypot(dx,dy)*k)
+
+ recordTurn(Math.hypot(dx,dy)*k)
  player.yaw-=dx*k
  player.pitch=T.MathUtils.clamp(player.pitch-dy*k*(preferences.invert?-1:1),-1.48,1.48)
 }
@@ -1231,7 +1303,13 @@ function resumeView(){
 function bind(){
  window.addEventListener('pointerdown',e=>useDevice(mobile||e.pointerType==='touch'?'touch':'keyboard'),true)
  window.addEventListener('keydown',()=>useDevice('keyboard'),true)
- $("guide").onclick=()=> $("guide").classList.toggle("tucked")
+ $('guideToggle').onclick=()=>$('guide').classList.toggle('tucked')
+ $('locate').onclick=()=>{
+  const wire=lesson(book)||unfinished(state)
+  if(wire?.b&&mode!=='link')choose('link',false)
+  faceTarget(objective)
+ }
+ $('speaker').onclick=()=>{if(!$('locate').hidden)$('locate').click()}
  $('restore').onclick=()=>cleanView(false)
  const coords=e=>({x:2*e.clientX/innerWidth-1,y:1-2*e.clientY/innerHeight})
  window.addEventListener('pagehide',save)
@@ -1402,10 +1480,14 @@ function dialog(head,body,key=''){
  }
  if(!panel.open)panel.showModal()
  if(key==='overwrite')panel.querySelector('[data-cmd="files"]').focus()
- const l=lesson(book)
+ const l=lesson(book)||unfinished(state)
  if(l){
   let target
-  if(key==='flow'&&[5,11].includes(l.step))target=panel.querySelector('.row[data-id="'+l.a.id+'"]')
+  if(key==='flow'&&[5,11].includes(l.step)){
+   target=panel.querySelector('.row[data-id="'+l.a.id+'"]')
+   const point=panel.querySelector('.mapnode[data-id="'+l.a.id+'"]')
+   if(point){point.classList.add('lessonPoint');point.setAttribute('aria-label','Inspect Digester')}
+  }
   if(key==='build'&&l.step===7)target=panel.querySelector('[data-cmd=key][data-id="'+resources.indexOf('lipid')+'"]')
   if(l.b&&src===l.a){
    const i=partners.findIndex(({q,p})=>q===l.b&&p.key===l.key)
@@ -1438,6 +1520,22 @@ function action(key,id){
  if(book.trial!==null&&['toggle','disconnect','reclaim','fix','attack','setrule','limit','manual'].includes(key))book.interventions++
  if(ecoUI(key==='ecohub'?(book.stage===1?'survey':'host'):key,id)||manage(key,id,n)||extra(key,id,n))return
  switch(key){
+ case 'guilds':{
+  const reset=book.guildReset
+  dialog('Guild health','<p>Keep two different guilds healthy for 60 seconds. More than one second below target resets the timer.</p>'+
+   (reset?'<p>Last reset at '+reset.seconds+'s · '+reset.reason+'</p>':'')+
+   guildReport(book).map(({z,n,ok,title,reason,flow,advice,source},i)=>'<section class="shiftNote"><b>'+title+' · '+regions[z.index]+' · '+reason+'</b><p>'+guildStats(n)+'</p>'+
+    (flow?'<p>'+flow+'. '+advice+'</p>':'')+btn('guildInspect','Inspect guild',i,!ok)+btn('guildLocate','Locate',i)+(source?btn('guildSource','Check '+defs[source.kind].name,i):'')+'</section>').join('')+btn('close','Resume'))
+  return
+ }
+ case 'guildInspect':case 'guildLocate':case 'guildSource':{
+  const row=guildReport(book)[id]
+  if(!row)return
+  if(row.z!==state)arrive(row.z.index)
+  if(key==='guildLocate'){resumeView();faceTarget(row.n)}
+  else inspect(key==='guildSource'?row.source:row.n)
+  return
+ }
  case 'diagnose':{
   const l=lesson(book)
   if(l?.step!==5)return
@@ -1451,6 +1549,12 @@ function action(key,id){
  }
  case 'practice':rehearse();return
  case 'leaveShift':leaveShift();return
+ case 'finishOverflow':{
+  if(lesson(book)?.step!==11)return
+  const result=starterDrain()
+  if(!result||result.s.bio<0)return
+  replaceZone(result.s);leaveShift(true);return
+ }
  case 'finishShift':if(lesson(book)?.step===11)leaveShift(true);return
  case 'reflex':{
   const z=state,ready=z.chargeBuds===3&&!active(z)
@@ -1494,12 +1598,12 @@ function action(key,id){
   if(practice){
    dialog('First shift','<header>Practice · Your campaign is paused</header><p>Nothing you do here changes your save.</p>'+btn('close','Resume practice',0,true)+btn('home','Reset view')+btn('leaveShift','Return to campaign'));return
   }
-  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p><div class="about"><span>'+keyName('KeyY')+' · Expeditions</span><span>'+movementKeys()+' · Move</span><span>Mouse · Look</span><span>Hold RMB · Scan in gather mode</span><span>Wheel · Choose matching port</span><span>Shift · Run</span><span>'+keyName('Space')+' · Jump</span><span>1–8 · Choose tool</span><span>'+keyName('KeyF')+' · Link</span><span>Click · Use tool</span><span>'+keyName('KeyE')+' · Use at centre</span><span>Right click · Cancel</span><span>'+keyName('Tab')+' · Production</span><span>'+keyName('KeyL')+' · Toggle cursor</span><span>'+keyName('KeyU')+' · Evolve</span><span>'+keyName('KeyC')+' · Living biome</span></div>'+btn('close','Resume',0,true)+(book.shift?btn('leaveShift','Skip tutorial'):'')+btn('practice','Replay first shift · 5 min')+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas · '+keyName('KeyM'))+btn('build','Grow organisms · '+keyName('KeyB'))+btn('journal','Narrator & captions · '+keyName('KeyJ'))+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour · '+keyName('KeyV'))+btn('clean','Hide interface · '+keyName('KeyH'))+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
+  dialog('Gut Feeling','<header>Game paused · Slot '+slot+'</header><p>'+name+'. '+desc+'</p>'+(mobile?'<p>Left stick to move. Drag to look. Tap a bud to gather or an organism to inspect. Choose Link and tap both ends. Locate centres the objective.</p>':inputDevice==='pad'?'<p>Sticks move and look. A interacts, X links, Y builds. View opens Production.</p>':'<div class="about"><span>'+keyName('KeyY')+' · Expeditions</span><span>'+movementKeys()+' · Move</span><span>Mouse · Look</span><span>Hold RMB · Scan in gather mode</span><span>Wheel · Choose matching port</span><span>Shift · Run</span><span>'+keyName('Space')+' · Jump</span><span>1–8 · Choose tool</span><span>'+keyName('KeyF')+' · Link</span><span>Click · Use tool</span><span>'+keyName('KeyE')+' · Use at centre</span><span>Right click · Cancel</span><span>'+keyName('Tab')+' · Production</span><span>'+keyName('KeyL')+' · Toggle cursor</span><span>'+keyName('KeyU')+' · Evolve</span><span>'+keyName('KeyC')+' · Living biome</span></div>')+btn('close','Resume',0,true)+(book.shift?btn('leaveShift','Skip tutorial'):'')+btn('practice','Replay first shift · 5 min')+btn('files','Save files · Slot '+slot)+btn('atlas','Regional atlas'+(mobile?'':' · '+keyName('KeyM')))+btn('build','Grow organisms'+(mobile?'':' · '+keyName('KeyB')))+btn('journal','Narrator & captions'+(mobile?'':' · '+keyName('KeyJ')))+btn('settings','Display & sound')+btn('flow','Production network')+btn('tour','Cinematic tour'+(mobile?'':' · '+keyName('KeyV')))+btn('clean','Hide interface'+(mobile?'':' · '+keyName('KeyH')))+btn('plans','Field plans')+btn('main','Save and return to title')+btn('home','Return to starting view')+'<p>Progress saves in this browser. A tiny, fictional ecosystem.</p>');return
  case 'home':
   player.x=0;player.z=innerWidth<innerHeight?9.48:6.66;player.yaw=0;player.pitch=-.04;player.y=1.79;player.vy=0;walk(0,.001);resumeView();return
  case 'inspect':inspect(n);return
  case 'focus':
-  player.yaw=Math.atan2(player.x-n.x,player.z-n.z);player.pitch=Math.atan2(defs[n.kind].height*.5-player.y,dist(player,n));resumeView();return
+  faceTarget(n);resumeView();return
  case 'legacy':
   if(book.result==='win')dialog('Night shift',legacyPanel(book,btn))
   return
@@ -1555,6 +1659,13 @@ function action(key,id){
 }
 
 function signal(k){
+ if(k==='guildReset'){
+  const {seconds,reason}=book.guildReset
+  const text='Timer reset after '+seconds+'s · '+reason
+  message(text,7)
+  if(lens.inside())lens.announce(text)
+  return
+ }
  if(['mastered','relapsed','migration','mutation'].includes(k)){
   const e=ecosystem(book)
   const text=k==='mastered'?'Mastery '+e.level+' passed · +4 insight · +30 biomass':k==='relapsed'?'Mastery interrupted · C to review':e.news[0]
@@ -1593,7 +1704,11 @@ function arrive(i,walking=false){
  const entry=walking&&gateEntry(state,side,lane)
  if(entry){Object.assign(player,entry,{y:1.79,vy:0});resumeView()}
  else action('home')
- save();if(i>=4)say('front'+i,true);else say(skies[i]);flourish(345)
+ save()
+ if(i>=4)say('front'+i,true)
+ else if(i!==1)say(skies[i])
+ else say('forest',false,false,()=>needsForestWater(state))
+ flourish(345)
  if(!preferences.still)canvas.animate([{opacity:.15,filter:'blur(12px)'},{opacity:1,filter:'blur(0)'}],620)
 }
 function extra(k,id,n){
@@ -1654,14 +1769,15 @@ function extra(k,id,n){
   else dialog('Still charging','<p>Connect sugar and enzyme. Wait for full charge and cooldown. Only one order per region and two globally.</p>'+btn('atlas','Atlas'));break
  case 'atlas':{
   let [w,m]=stock(c).map(num),feed=weather(c)
-  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header><p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Gary’s resting.')+'</p><p>'+briefs[stage-1]+'</p>'+(c.result==='win'?btn('legacy','Night shift',0,true):'')+btn('vitals','Tissue monitor',0,!!critical(state))+btn('frontier','Beyond the villi · '+keyName('KeyY'),0,true)+btn('host','Living biome · C',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Gary’s requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
-   (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
+  dialog('Regional atlas','<header>Chapter '+stage+' · '+chapters[stage-1]+'   /   '+c.points+' spare adaptations</header>'+
    '<div class="districts">'+regions.slice(0,4).map((name,i)=>{
     let z=i<c.stage?c.zones[i]:null,beacon=z?.nodes.find(n=>n.kind==='beacon')
-    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),'+landscape(i)+'" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL  ↗'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
+    return '<section><button '+(!z?'disabled':'')+' class="district" style="background-image:linear-gradient(0deg,#260f2dfc 4%,#20102799 56%,transparent),'+landscape(i)+'" data-cmd="visit" data-id="'+i+'"><small>'+(z?(c.at===i?'YOU ARE HERE':'TRAVEL'):'CHAPTER '+(i+1))+'</small><b>'+name+'</b>'+
     (z?'<span>'+health(z)+'% recovery · '+r(z.nodes.filter(n=>defs[n.kind].yield).reduce((x,n)=>Math.max(x,n.vitality),0))+' peak vitality<br>'+r(z.hydration)+' water · '+r(z.pressure)+' pressure'+(i>=2?'<br>'+r(z.lining)+' lining · '+r(z.bloom)+' bloom':'')+'</span>':'')+'</button>'+
-     ''+'</section>'
+     '</section>'
    }).join('')+'</div>'+
+   '<p>'+forecastText()+' · '+fmt(feed.food)+' food/s · '+fmt(feed.water)+' water/s per district</p><p>'+(effects[c.trial!==null?feed.id:c.event.mode==='quiet'?'normal':c.event.id]||'Gary’s resting.')+'</p><p>'+briefs[stage-1]+'</p>'+(c.result==='win'?btn('legacy','Night shift',0,true):'')+btn('vitals','Tissue monitor',0,!!critical(state))+btn('frontier','Beyond the villi'+(mobile?'':' · '+keyName('KeyY')),0,true)+btn('host','Living biome',0,true)+btn('survey','Fieldwork')+btn('plans','Field plans',0,true)+btn('scope','Live microscope')+btn('requests','Gary’s requests')+btn('flow','Production')+(stage>=4?btn('targets','Immune targets'):'')+
+   (stage>=5?'<header>'+w+' water · '+m+' rations · '+guilds(c).filter(Boolean).length+'/3 guilds · '+(c.trial!==null?r(mean(c))+'% mean':c.phase)+'</header>':'')+
    (c.result?btn('report','Dinner results',0,true):stage===6&&c.trial===null?btn('prepare','Prepare for dinner',0,true):'')+btn('close','Resume'),'atlas');break}
  case 'prepare':
   dialog('Dinner service','<header>30 seconds to prepare · 6 minutes to survive</header><p>Keep Gary fed through dinner, sleep, a dry spell and the morning. Each phase lasts 90 seconds. Connect reserve outputs to consumers and set release policies.</p><p>'+briefs[5]+'</p><p>We’ll save your factory here for retries.</p>'+btn('begin','Ring the dinner bell',0,true)+btn('atlas','Check readiness'));break
@@ -1698,6 +1814,11 @@ function forecastText(){
  if(e.mode==='quiet')return 'Gary’s resting · '+num(state.supply?.food)+' food/s'
  return events[e.id][0]+(e.id==='pulse'?' · centre lines ½ speed':'')+' · '+(e.mode==='forecast'?'in ':e.mode+' ')+Math.ceil(e.left)+' s'
 }
+function starterDrain(){
+ const d=state.nodes[1]
+ if(!state.links.some(l=>l.from===d.id&&l.to===state.nodes[2].id&&l.key==='sugar'))return
+ try{return layout(state,0,player)}catch{return}
+}
 function inspect(n){
  let d=defs[n.kind],id=n.id,k=n.kind
  const button=(cmd,label)=>btn(cmd,label,id)
@@ -1712,8 +1833,10 @@ function inspect(n){
    (missing?rows.map(({key},i)=>btn('diagnose',key,i)).join(''):btn('diagnose','Continue',0,true))+'</section>'
   say('scope')
  }else if(l?.a===n&&l.step===11){
+  const drain=starterDrain()
   const moved=traceOutputs(state,n).filter(r=>r.moved).map(r=>r.key)
-  help='<section class="shiftNote"><b>First shift · Check the outputs</b><p>'+(moved.length?'Flow recorded for '+moved.join(', ')+'. ':'Resume to let food move. ')+'If a buffer fills, follow its line to the next organism. Check the outlet and water supply.</p>'+btn('finishShift',practice?'Finish practice':'Finish first shift',0,true)+'</section>'
+  help='<section class="shiftNote"><b>First shift · Check the outputs</b><p>'+(moved.length?'Flow recorded for '+moved.join(', ')+'. ':'Resume to let food move. ')+(drain?'Sugar can back up. Split the excess to tissue.':'Check any full buffer and its outlet.')+'</p>'+
+   (drain&&drain.s.bio>=0?btn('finishOverflow','Split sugar & finish · '+drain.price+' biomass',0,true):'')+btn('finishShift',practice?'Finish practice':drain?'Finish without splitting':'Finish first shift',0,!drain)+'</section>'
  }
  let aa=help+'<div class="portrait"><img src="'+icons[k]+'"><div><b>'+status(n)+'</b><br>'+num(n.integrity)+'% integrity · '+fmt(n.rate)+'/s<br>'+d.recipe+'</div></div>'
  if(d.yield)aa+=button('lab','Strains · '+(n.traits?.map(g=>genes[g][0]).join(' + ')||'Culture a trait'))
@@ -1767,7 +1890,7 @@ function rules(n){
 function field(){
  let list=plans.map(([name,stage,i,desc],j)=>{
   if(stage>book.stage)return ''
-  return '<button class="row" data-cmd="'+(i===book.at?'previewplan':'visit')+'" data-id="'+(i===book.at?j:i)+'"><span><b>'+name+'</b><small>'+desc+'</small></span><em>'+(i===book.at?'Review':regions[i]+' ↗')+'</em></button>'
+  return '<button class="row" data-cmd="'+(i===book.at?'previewplan':'visit')+'" data-id="'+(i===book.at?j:i)+'"><span><b>'+name+'</b><small>'+desc+'</small></span><em>'+(i===book.at?'Review':regions[i])+'</em></button>'
  }).join('')
  const custom=book.stage<3?'':btn('selection','Capture custom blueprint · '+selection.length+'/8')+book.plans.map((p,i)=>btn('stamp','Stamp '+p.name,i)).join('')
  dialog('Field plans','<p>Optional layouts use normal construction costs. Review the cost before growing. Plans need free ports and space.</p>'+list+custom+btn('build','Catalogue'),'build')
@@ -1788,9 +1911,18 @@ function manage(k,id,n){
  case 'targets':targets();break
  case 'plans':field();break
  case 'previewplan':case 'growplan':try{
-  const {s,price}=layout(z,id,player)
-  if(k==='growplan'&&s.bio>=0){replaceZone(s);say(['link','forest','fermenter','gland','barrier','vault'][id]);break}
-  dialog(plans[id][0],'<p>'+plans[id][3]+'</p><strong>'+price+' biomass · '+(s.nodes.length-z.nodes.length)+' new · '+s.links.length+' total lines</strong><p>'+s.nodes.slice(z.nodes.length).map(x=>title(x.kind)).join(' · ')+'</p>'+(s.bio>=0?btn('growplan','Grow network',id,true):'<p>Gather '+Math.ceil(-s.bio)+' more biomass.</p>')+btn('plans','Back'))
+  const {s,price,wire}=layout(z,id,player,true)
+  if(k==='growplan'&&s.bio>=(wire?.price||0)){
+   replaceZone(s);save()
+   if(wire){
+    choose('link',false);src=wire.a
+    faceTarget(wire.b)
+    message('Finish '+wire.key+' · '+indexName(wire.a)+' → '+indexName(wire.b),6)
+    if(id===1)say('forest',false,false,()=>needsForestWater(state))
+   }else if(id===5)say('vault')
+   break
+  }
+  dialog(plans[id][0],'<p>'+plans[id][3]+'</p><strong>'+price+' biomass · '+(s.nodes.length-z.nodes.length)+' new · '+s.links.length+' total lines</strong><p>'+s.nodes.slice(z.nodes.length).map(x=>title(x.kind)).join(' · ')+'</p>'+(wire?'<p>Finish the '+wire.key+' line yourself for '+wire.price+' more biomass. '+defs[wire.a.kind].name+' → '+defs[wire.b.kind].name+'.</p>':'')+(s.bio>=(wire?.price||0)?btn('growplan',wire?'Plant and finish the line':'Grow network',id,true):'<p>Gather '+Math.ceil((wire?.price||0)-s.bio)+' more biomass.</p>')+btn('plans','Back'))
  }catch(e){dialog('Layout unavailable','<p>'+e.message+'</p>'+btn('flow','Check network')+btn('plans','Back'))}break
  case 'selection':case 'toggleplan':
   if(k==='toggleplan')selection=selection.includes(id)?selection.filter(x=>x!==id):[...selection,id].slice(0,8)
@@ -1855,7 +1987,7 @@ function manage(k,id,n){
 }
 
 function jobText(c){
- if(!c.job)return 'Gary’s requests   ·   '+(c.medals?.length||0)+' / '+requests.length+(inputDevice==='pad'?'':'   ['+keyName('KeyN')+']')
+ if(!c.job)return 'Gary’s requests   ·   '+(c.medals?.length||0)+' / '+requests.length+(mobile||inputDevice==='pad'?'':'   ['+keyName('KeyN')+']')
  let j=c.job,r=requests[j.id]
  return r[0]+'   '+Math.floor(j.work)+'/'+r[5]+'   ·   '+Math.ceil(j.left)+'s'
 }

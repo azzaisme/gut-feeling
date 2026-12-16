@@ -184,7 +184,7 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 #scopeMsg{text-align:center;font-size:14px;color:#ffdfad;min-height:22px}
 #dish{width:min(100%,calc(96dvh - 220px));min-width:345px;position:relative;margin:6px 0 12px;aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,#42283e,#211727 68%,#522c45 71%);box-shadow:0 0 0 1px #fbb6d445,inset 0 0 20px #ed7aa626,0 15px 70px #11091d88;touch-action:none}
 #dish:before{content:"";position:absolute;inset:4%;border:1px dashed #debccc55;border-radius:50%;background-image:radial-gradient(#ffccdb35 .85px,transparent 1px);background-size:4.35% 4.35%;background-position:center;pointer-events:none}
-#bed,#bed svg{position:absolute;inset:0;width:100%;height:100%}
+#bed,#bed>svg{position:absolute;inset:0;width:100%;height:100%}
 #bed .run{stroke-dasharray:1.2 4.6;stroke-linecap:round;animation:pipe 1.4s linear infinite}
 @keyframes pipe{to{stroke-dashoffset:-5.8}}
 #dish button,#dish span,#cross{position:absolute;translate:-50% -50%;display:grid;place-items:center;border-radius:50%;margin:0;aspect-ratio:1;padding:0}
@@ -196,7 +196,7 @@ kbd{color:#f2dcdf;font:900 11px Nunito;background:#fff1;border-color:#fff4}
 #dish .hot{border:2px solid #cfff92;box-shadow:0 0 18px #baff7f8c;background:#374937}
 #dish .nest{width:5%;font-size:18px;background:#9d295b;color:#ffa471}
 #dish .pad,#cross{border:2px dashed currentColor;background:#abf67621;width:8%;color:var(--mint);pointer-events:none}
-#dish .you{font-size:19px;text-shadow:0 0 5px black;pointer-events:none;color:white}
+#dish .you{width:18px;height:18px;filter:drop-shadow(0 1px 2px #210b20);pointer-events:none;color:white}
 #scopeButton{position:absolute;left:var(--margin);top:calc(var(--margin) + 167px);padding:9px 14px;border-radius:16px;color:#bbf9ea;font-size:14px}
 #scopeButton kbd{margin-left:8px}
 #ui:has(~#caption:not([hidden])) #forecast{visibility:hidden}
@@ -502,3 +502,34 @@ body.descending #caption,body.descending #caption:hover{z-index:15;left:50%;tran
  .narrow body:not(.descending) #ui:has(#shiftMeter:not([hidden])) ~ #caption{font-size:12px;padding:6px 10px;bottom:calc(var(--s) + 139px)}
  .narrow #guide:has(#shiftMeter:not([hidden])) #intro{max-height:64px}
 }
+
+/* Keep the objective reachable while the camera points away. */
+#locate{display:block;margin-top:6px;border-radius:14px;background:#185043;color:#bcffe8;padding:6px 10px;font:600 14px Fredoka}
+#guide:has(#locate:not([hidden])) #speaker{cursor:pointer;text-decoration:underline dotted #86e9c7;text-underline-offset:3px}
+.marker.objective span{color:#f6ffb6;border:2px solid var(--lime);background:#30112bf5}
+.compact #guide:not(.tucked){max-height:calc(100dvh / var(--ui-scale) - 204px);overflow:auto;touch-action:pan-y}
+.compact #guide:not(.tucked):has(#shiftMeter[hidden]){padding:8px 10px;max-height:calc(100dvh / var(--ui-scale) - 209px)}
+.compact #guide:has(#shiftMeter[hidden]) header{padding-right:34px;margin-bottom:4px}
+.compact #guide:has(#shiftMeter[hidden]) #intro{max-height:clamp(48px,calc(100dvh / var(--ui-scale) - 344px),98px);overflow:auto;line-height:1.22}
+.compact #guide:has(#shiftMeter[hidden]) #next,.compact #locate{margin-top:4px;min-height:44px;line-height:1.1;font-size:13px;padding:3px 7px}
+.compact #locate{display:inline-block}
+.compact #panel .network>*{min-width:0}
+.compact #panel .plot{width:min(100%,340px,max(178px,calc(100dvh / var(--ui-scale) - 172px)))}
+.compact #panel .mapnode{min-width:0;min-height:0;padding:0}
+.compact #panel .district{min-height:115px}
+@media(pointer:coarse){
+ #ui #slots button>span,#ui kbd,#keys{display:none}
+}
+@media(max-height:460px) and (orientation:landscape){
+ .compact #panel .network{grid-template-columns:minmax(180px,36%) minmax(0,1fr);gap:10px;align-items:start}
+ .compact #panel[data-menu=flow] h2{margin-bottom:4px}
+ .compact #panel[data-menu=flow]>p{display:none}
+ .compact #panel .lines{max-height:none}
+ .compact #guide:not(.tucked){max-height:calc(100dvh / var(--ui-scale) - 186px)}
+ .compact #guide:has(#shiftMeter:not([hidden])):not(.tucked){max-height:calc(100dvh / var(--ui-scale) - 174px)}
+}
+.narrow #guide:not(.tucked):has(#shiftMeter[hidden]){max-height:calc(100dvh / var(--ui-scale) - 306px)}
+.narrow #announce{top:calc(201px * var(--ui-scale));bottom:auto;left:10px;transform:none;max-width:calc(47vw - 10px);font-size:12px;line-height:1.2;pointer-events:none}
+.marker.displaced svg{visibility:hidden}
+#panel .mapnode.lessonPoint{z-index:2;outline:3px solid var(--lime);outline-offset:2px;box-shadow:0 0 12px #cfff3c}
+#panel .mapnode.lessonPoint:after{content:'Digester';width:max-content;white-space:nowrap;overflow-wrap:normal;pointer-events:none;position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);padding:3px 6px;border-radius:9px;background:#291129;color:var(--lime);font:600 13px Fredoka}

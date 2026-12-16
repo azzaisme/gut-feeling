@@ -16,6 +16,36 @@ const scene=new T.Scene(),land=world(scene),guard=patrol(scene),pose={x:0,y:1.79
 const fieldwork=specimens(scene)
 const models=Object.fromEntries(Object.keys(defs).map(k=>[k,machine(k)]))
 auditFactories(models)
+// Probe actual baked collars. Reject a frozen full-size collar close to the eye,
+// and also check that it returns to full size as the player moves away.
+{
+ const z=newGame(),l=z.links[0],root=new T.Group()
+ const pipe=tube(root,get(z,l.from),get(z,l.to),l)
+ const ends=pipe.g.children.filter(m=>m.isGroup&&m.position.length()>0)
+ assert.equal(ends.length,2)
+ for(const end of ends){
+  const eye=end.position.clone().add(new T.Vector3(0,.6,0))
+  function radius(){
+   end.updateWorldMatrix(true,true)
+   let r=0
+   end.traverseVisible(m=>{
+    if(!m.isMesh)return
+    const p=m.geometry.attributes.position,v=new T.Vector3()
+    for(let i=0;i<p.count;i++)r=Math.max(r,v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld).distanceTo(end.position))
+   })
+   return r
+  }
+  const normal=radius()
+  const clear=()=>radius()>0&&radius()<eye.distanceTo(end.position)*.3
+  assert.ok(normal>.31&&!clear(),'uncorrected collar must fail')
+  pipe.anim(1,z,0,eye)
+  assert.ok(clear(),'close collar blocks camera')
+  pipe.anim(2,z,0,pose)
+  assert.ok(Math.abs(radius()-normal)<1e-6)
+ }
+ dispose(root)
+ console.log('Both pipe collars passed near-camera and return probes')
+}
 // Probe baked vertices after world transforms, independently of design bounds.
 function envelope(root){
  root.updateWorldMatrix(true,true)

@@ -366,14 +366,15 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
     let u=j/28,pt=a.clone().lerp(b,u);pt.y+=Math.sin(u*Math.PI)**2*((l.raised?2.45:0)+Math.min(1.04,b.distanceTo(a)*.32))
     points.push(pos(pt.x,pt.y,pt.z))
    }
-   const visible=points.filter(p=>p.d>.34)
+   // Clip at the near plane without drawing a false coupling on the cut.
+   const visible=points.filter(p=>p.d>.62)
    if(visible.length<2)continue
-   let mid=visible[Math.floor(visible.length*.5)],k=mid.k
+   let mid=visible[Math.floor(visible.length*.5)],k=Math.min(mid.k,height*.31)
    put(mid.d,()=>{
     c.lineCap='round';c.lineJoin='round'
     for(let [rad,cl,dy] of [[.30,'#6016375c',0],[.265,'#ffe1b73d',0],[.22,color+'70',0],[.13,color+'4d',-.02],[.024,'#fffce5db',-.105],[.014,'#ffeec497',.105]]){
      c.beginPath()
-     for(let p of visible)c.lineTo(p.x,p.y+dy*p.k)
+     for(let p of visible)c.lineTo(p.x,p.y+dy*Math.min(p.k,height*.31))
      c.strokeStyle=cl;c.lineWidth=Math.max(.9,k*rad);c.stroke()
     }
     if(age<.6||flow.drive>.013)for(let j=0;j<8;j++){
@@ -382,7 +383,9 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
      let x=p.x+(q.x-p.x)*(v%1),y=p.y+(q.y-p.y)*(v%1)
      aura(x,y,k*.29,color,.6);dot(x,y,k*(j%2?.048:.083),'#ffefaa');dot(x-k*.021,y-k*.028,k*.031,'#fffde3')
     }
-    for(let p of [visible[0],visible[visible.length-1]]){
+    for(const end of [points[0],points[points.length-1]]){
+     if(end.d<=.62)continue
+     const p={...end,k:Math.min(end.k,height*.23)}
      dot(p.x,p.y,p.k*.216,'#ae5461');dot(p.x,p.y,p.k*.182,'#ffddab');dot(p.x,p.y,p.k*.139,color);dot(p.x,p.y,p.k*.081,'#fff8d2')
     }
    })

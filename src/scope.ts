@@ -128,7 +128,7 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
   if(key===last)return
   last=key
   let path=n?diagnose(z,n):null
-  let id=[z.nodes.length,z.links.length,z.buds.map(b=>+(b.ready<=z.time)).join(''),z.patches.map(p=>p.id),issues.map(q=>q.id),path?.chain,c.stage].join('/')
+  let id=[z.nodes.length,z.links.length,z.buds.map(b=>+(b.ready<=z.time)).join(''),z.patches.map(p=>p.id),issues.map(q=>q.id+status(q)),path?.chain,c.stage].join('/')
   if(id!==layout){
    const icons=art()
    layout=id
@@ -143,9 +143,9 @@ export function microscope({campaign,player,icons:art,dialog,action,commit,tone,
     return '<button data-s="select" data-i="'+a.id+'" class="lens '+suggestion+' '+(lit?'hot':problem?'fault':path?.chain.includes(a.id)?'trail':'')+'" style="'+pos(a)+';width:'+Math.max(5.1,r*7.5)+'%" title="'+defs[a.kind].name+(suggestion?' · '+match.key+' · '+match.paid+' biomass':'')+'" aria-label="'+defs[a.kind].name+'"><img alt="" src="'+icons[a.kind]+'"></button>'
    }).join('')
    let buds=z.buds.map((b,j)=>b.ready<=z.time?'<button title="Harvest 6 biomass" class="bud" data-s="harvest" data-i="'+j+'" style="'+pos(b)+'"><img alt="Harvest" src="'+icons.bud+'"></button>':'').join('')
-   let targets=z.patches.map(p=>'<button data-s="targets" class="nest" title="Immune orders" style="'+pos(p)+'">✹</button>').join('')
+   let targets=z.patches.map(p=>'<button data-s="targets" class="nest" title="Immune orders" style="'+pos(p)+'" aria-label="Immune orders"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="8" r="5"/><path d="M0 8h5m6 0h5M8 0v5m0 6v5"/></svg></button>').join('')
    let marks=build&&defs[build].pad?pads[defs[build].pad].map(([x,z])=>'<span class="pad" style="'+pos({x,z})+'">+</span>').join(''):''
-   $('bed').innerHTML='<svg viewBox="0 0 100 100" fill="none">'+wires+'</svg>'+marks+buds+targets+circles+'<span class="you" style="'+pos(player())+';rotate:'+(-player().yaw)+'rad">▲</span>'
+   $('bed').innerHTML='<svg viewBox="0 0 100 100" fill="none">'+wires+'</svg>'+marks+buds+targets+circles+'<span class="you" style="'+pos(player())+';rotate:'+(-player().yaw)+'rad"><svg width="14" height="14" viewBox="0 0 14 14"><path fill="currentColor" d="M7 0L14 14 7 11 0 14Z"/></svg></span>'
    $('triage').innerHTML='<header>Check first</header>'+(issues.map(a=>button('trace',defs[a.kind].name+' · '+status(a),a.id,'issue')).join('')||'<p>No sustained stalls.</p>')
    $('cross').hidden=true
   }

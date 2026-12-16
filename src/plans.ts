@@ -1,4 +1,5 @@
 import {defs,valid,plant,connect,unlink,get,dist,pads} from './sim.ts'
+import {unfinished} from './guidance.ts'
 import {program} from './metabolism.ts'
 export const plans=[
  ['Starter overflow',1,0,'Connect the meal and move unused nutrients to tissue. Split sugar to keep the digester running.'],
@@ -8,7 +9,7 @@ export const plans=[
  ['Distal restoration',4,3,'Grow a fibre guild. Use its SCFA for mucus and establish local immune support.'],
  ['Dinner reserves',5,0,'Extend the starter layout. Fill separate water and mixed vaults with regulator-controlled backup feed.']
 ]
-export function layout(z,index,player){
+export function layout(z,index,player,assisted=false){
  const [name,stage,where]=plans[index]
  if(player)player={...player,reach:24}
  if(z.index!==where||z.stage<stage)throw Error('Wrong region or stage')
@@ -52,10 +53,12 @@ export function layout(z,index,player){
    water=branch(c,'water',d,g)
   }
   if(index===4)branch(d,'sugar',sink('sugar'),grow('absorb','sugar'))
-  else branch(d,'sugar',g,sink('sugar'),index===1?.24:.5)
+  else if(index!==0||!s.links.some(l=>l.from===d.id&&l.key==='sugar'&&get(s,l.to)?.kind==='fork'))branch(d,'sugar',g,sink('sugar'),index===1?.24:.5)
   if(index===1){branch(d,'amino',g,sink('amino'),1);line(g,out,'waste')}
   else line(d,sink('amino'),'amino')
-  line(d,sink('lipid'),'lipid')
+  const tank=get(s,s.links.find(l=>l.from===d.id&&l.key==='lipid')?.to)
+  if(index===0&&tank?.kind==='vacuole')line(tank,sink('lipid'),'lipid')
+  else line(d,sink('lipid'),'lipid')
   if(index<2)line(d,find('overflow'),'fibre')
   if(index===2){
    let f=grow('fermenter')
@@ -98,6 +101,19 @@ export function layout(z,index,player){
   v.reserve=35;v.auto=true;valve.limit=0;w.reserve=30
   program(s,reg,{valve:valve.id,sensor:g.id,key:'sugar',threshold:3,above:false,rate:1,event:'sleep'})
  }
+ // Leave the final connection for the player and refund its exact cost.
+ let wire
+ const finish={1:['protein','water'],2:['fermenter','gas'],4:['fibre','fibre']}[index]
+ if(assisted&&finish){
+  const [kind,key]=finish
+  const l=s.links.find(l=>l.id>=z.next&&l.key===key&&get(s,key==='gas'?l.from:l.to)?.kind===kind)
+  if(!l)throw Error('Missing final '+key+' line')
+  unlink(s,l.id)
+  // The restored branch will be second, after the overflow outlet.
+  if(index===4)get(s,l.from).ratio=0
+  wire=unfinished(s)
+  if(!wire||wire.a.id!==l.from||wire.b.id!==l.to)throw Error('Finish the existing '+key+' route first')
+ }
  let price=10000-s.bio;s.bio=original-price;s.undo=null
- return {price,s}
+ return {price,s,wire}
 }

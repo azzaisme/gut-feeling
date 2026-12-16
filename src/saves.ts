@@ -53,6 +53,7 @@ export function parseSave(raw){
  const a=decode(raw),positive=x=>Number.isSafeInteger(x)&&x>0
  function validate(c){
   check(Array.isArray(c.zones)&&c.version===7&&positive(c.stage)&&c.stage<=6&&(c.zones.length===Math.min(4,c.stage)||c.zones.length===12)&&accessible(c,c.at)&&Number.isInteger(c.at)&&c.zones[c.at])
+  if(c.guildReset!=null)check(positive(c.guildReset.seconds)&&typeof c.guildReset.reason==='string'&&c.guildReset.reason.length<=256)
   if(c.shift!=null){
    const {walk,turn,checked}=c.shift
    check(Number.isFinite(walk)&&walk>=0&&walk<=1&&Number.isFinite(turn)&&turn>=0&&turn<=.24&&typeof checked==='boolean')

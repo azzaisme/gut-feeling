@@ -64,6 +64,6 @@ export function diagnose(z,start){
  return {cause,chain}
 }
 export function urgent(z){
- return z.nodes.filter(n=>n.integrity<20||n.blocked>=5&&n.rate<.001&&!defs[n.kind].storage&&!defs[n.kind].fixed&&n.note!=='Charged')
+ return z.nodes.filter(n=>n.integrity<20||defs[n.kind].yield&&n.feed<.75&&n.note?.includes('Needs ')||n.blocked>=5&&n.rate<.001&&!defs[n.kind].storage&&!defs[n.kind].fixed&&n.note!=='Charged')
  .sort((a,b)=>a.integrity-b.integrity||b.blocked-a.blocked)
 }

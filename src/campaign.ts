@@ -1,3 +1,4 @@
+import {unfinished,shortage,guildReport} from './guidance.ts'
 import {legacy} from './legacy.ts'
 import {incidents,hostLoad,buffered,crew} from './physiology.ts'
 import {frontiers,accessible,startSite,localWeather,advanceSite,siteTask} from './frontier.ts'
@@ -257,7 +258,13 @@ export function step(c,emit=()=>{},signal=()=>{}){
  case 4:ok=c.orders&&c.zones.slice(2,4).every(q=>q.visited&&q.mucus>0&&q.drained>0&&q.lining>=65&&q.bloom<=25);hold=90;break
  case 5:ok=ready(c);hold=15;break
  }
- if(ok){c.hold+=dt;c.miss=0}else if((c.miss+=dt)>1)c.hold=0
+ if(ok){c.hold+=dt;c.miss=0}else if((c.miss+=dt)>1){
+  if(c.stage===2&&c.hold>=1){
+   c.guildReset={seconds:Math.floor(c.hold),reason:shortage(c)}
+   signal('guildReset')
+  }
+  c.hold=0
+ }
  if(ok&&c.hold>=hold&&(c.stage!==3||c.scfa>=35)){unlock(c);signal('stage'+c.stage)}
 }
 export function task(c){
@@ -281,6 +288,13 @@ export function task(c){
   return ['Grow the starter colony',z.sugar.toFixed(1)+'/25 sugar · '+Math.floor(z.nodes[2].vitality)+'/60 vitality. Gather buds for the next district.','wait']
  }
  if(st<=4&&!c.zones[st-1].visited)return ['Visit '+regions[st-1],'Use the atlas. Open Field plans for a costed starter layout.','map']
- let counts=['','',guilds(c).filter(Boolean).length+'/2 guilds',Math.floor(c.scfa)+'/35 SCFA',c.orders?'Barrier repair':'Target a patch',stock(c).map(Math.floor).join(' / ')+' stored','Dinner service']
- return [counts[st]+(st<6?' · '+Math.floor(c.hold)+'/'+[0,0,60,90,90,15][st]+'s':''),briefs[st-1],'map']
+ const wire=unfinished(z)
+ if(wire)return ['Finish the '+wire.key+' line',defs[wire.a.kind].name+' → '+defs[wire.b.kind].name+' · '+wire.price+' biomass','wire',wire.key]
+ if(st===2){
+  if(!c.zones[1].nodes.some(n=>n.kind==='protein'))return ['Grow the protein guild',c.at===1?'Plant the Forest nursery. Finish its water line.':'Return to Villus Forest.','nursery']
+  const rows=guildReport(c),ready=rows.filter(r=>r.ok).length,bad=rows.find(r=>!r.ok)
+  return [ready+'/2 guilds · '+Math.min(60,Math.floor(c.hold))+'/60s',ready>=2?'Keep both fed for 60 seconds.':bad?bad.title+' · '+bad.reason+' · '+(bad.flow||'Vitality '+Math.floor(bad.n.vitality)+'/55 · Pop '+Math.floor(bad.n.pop)+'/40'):'Grow a second guild.','guilds']
+ }
+ let counts=['','',guilds(c).filter(Boolean).length+'/2 guilds',Math.min(35,Math.floor(c.scfa))+'/35 SCFA',c.orders?'Barrier repair':'Target a patch',stock(c).map(Math.floor).join(' / ')+' stored','Dinner service']
+ return [counts[st]+(st<6?' · '+Math.min(Math.floor(c.hold),[0,0,60,90,90,15][st])+'/'+[0,0,60,90,90,15][st]+'s':''),briefs[st-1],'map']
 }

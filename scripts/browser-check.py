@@ -80,6 +80,32 @@ with sync_playwright() as pw:
    assert not errors,errors
    print('Loading progress, stable controls, focus, reload, intro and FPS visibility passed')
    sys.exit()
+  if '--objects' in sys.argv:
+   p.emulate_media(reduced_motion='reduce')
+   p.goto(url+'?compat')
+   boot()
+   press('l');p.wait_for_function("!document.pointerLockElement")
+   click('#skipShift')
+   press('q')
+   p.wait_for_selector('#bed .you',state='attached')
+   icon=p.locator('#bed .you svg').bounding_box()
+   assert icon and min(icon['width'],icon['height'])>=12,icon
+   press('Escape')
+   p.wait_for_selector('#bed',state='hidden')
+   press('c')
+   click('[data-cmd=track][data-id="1"]')
+   p.wait_for_selector('.marker:visible:has-text("Salt spring")')
+   p.keyboard.down('w')
+   try:p.wait_for_selector('.marker:visible:has-text("Sample")',timeout=4500)
+   finally:p.keyboard.up('w')
+   p.wait_for_timeout(350)
+   assert p.evaluate("document.elementFromPoint(640,401).id==='view'")
+   p.mouse.click(640,401)
+   p.wait_for_selector('dialog[open]')
+   assert 1 in saved()['book']['eco']['found']
+   assert not errors,errors
+   print('Microscope player icon visible and direct helix click collected Salt spring')
+   sys.exit()
   if '--shift-input' in sys.argv:
    p.emulate_media(reduced_motion='reduce')
    p.goto(url+'?compat')
@@ -133,7 +159,17 @@ with sync_playwright() as pw:
    p.tap('#next')
    p.wait_for_selector('.shiftTarget')
    assert not errors,errors
-   print('Touch targets and link list passed at four sizes')
+   p.set_viewport_size(dict(width=320,height=568))
+   p.tap('.shiftTarget')
+   p.wait_for_selector('#announce:visible')
+   p.wait_for_selector('#caption:visible')
+   assert p.evaluate('''()=>{
+    const a=document.querySelector('#announce').getBoundingClientRect()
+    const c=document.querySelector('#caption').getBoundingClientRect()
+    return a.bottom<=c.top&&a.left>=0&&a.right<=innerWidth
+   }''')
+   assert p.locator('.marker:visible:has-text("North")').count()==0
+   print('Touch targets and link list passed at four sizes, captions clear of feedback')
    p.close()
    p=b.new_page(viewport={'width':1280,'height':720})
    p.on('pageerror',lambda e:errors.append(str(e)))
@@ -154,7 +190,7 @@ with sync_playwright() as pw:
    assert not errors,errors
    print('Controller hints and return to keyboard passed')
    sys.exit()
-  if '--shift' in sys.argv:
+  if '--shift' in sys.argv or '--forest' in sys.argv:
     p.set_default_timeout(45000)
     p.emulate_media(reduced_motion='reduce')
     def step(n):
@@ -174,8 +210,20 @@ with sync_playwright() as pw:
     click('.marker:visible:has-text("Digester")')
     step(3)
     p.keyboard.down('d');step(4);p.keyboard.up('d')
-    p.keyboard.down('ArrowRight');step(5);p.keyboard.up('ArrowRight')
-    press('Tab');click('.shiftTarget')
+    p.keyboard.down('ArrowRight');p.wait_for_timeout(300);p.keyboard.up('ArrowRight')
+    step(4)
+    click('#locate');step(5)
+    press('Tab')
+    p.wait_for_selector('.mapnode.lessonPoint')
+    if '--forest' in sys.argv:
+     p.set_viewport_size(dict(width=320,height=568))
+     p.wait_for_timeout(300)
+     assert p.locator('.mapnode.lessonPoint').evaluate('''e=>{
+      const label=getComputedStyle(e,'::after')
+      return parseFloat(label.width)>45&&label.whiteSpace==='nowrap'
+     }''')
+    click('.mapnode.lessonPoint')
+    if '--forest' in sys.argv:p.set_viewport_size(dict(width=1280,height=720))
     click('[data-cmd=diagnose][data-id="0"]')
     assert 'goes to' in p.inner_text('#shiftTip')
     click('[data-cmd=diagnose][data-id="1"]')
@@ -196,6 +244,23 @@ with sync_playwright() as pw:
     step(11)
     press('Tab');click('.shiftTarget');click('.shiftNote button')
     p.wait_for_selector('#skipShift',state='hidden')
+    if '--forest' in sys.argv:
+     press('t');press('t')
+     p.wait_for_selector('#speaker:has-text("Visit Villus Forest")')
+     click('#next');click('[data-cmd=visit][data-id="1"]')
+     p.wait_for_selector('#next:has-text("Forest plan")')
+     assert not saved()['book']['seen'].get('forest')
+     click('#next')
+     assert 'water line' in p.inner_text('dialog[open]')
+     cmd('growplan')
+     p.wait_for_selector('#speaker:has-text("Finish the water line")')
+     wire()
+     p.wait_for_selector('#next:has-text("Check guilds")')
+     click('#next')
+     assert 'Population' in p.inner_text('dialog[open]')
+     assert not errors,errors
+     print('First shift to Forest plan, final water line and guild diagnostics passed')
+     sys.exit()
     press('p')
     baseline=saved()['book']
     cmd('practice')
@@ -206,7 +271,7 @@ with sync_playwright() as pw:
     press('p');cmd('leaveShift')
     p.wait_for_selector('#skipShift',state='hidden')
     press('p');cmd('files')
-    assert len(saved()['book']['zones'][0]['links'])==9
+    assert len(saved()['book']['zones'][0]['links'])==11
     assert 'shift' not in saved()['book']
     # Check an explicit skip on a second slot without replacing slot one.
     click('[data-cmd=newfile][data-id="2"]')
@@ -216,7 +281,7 @@ with sync_playwright() as pw:
     p.reload();boot()
     p.wait_for_selector('#speaker:visible')
     assert p.locator('#skipShift').is_hidden()
-    assert len(saved()['book']['zones'][0]['links'])==9
+    assert len(saved()['book']['zones'][0]['links'])==11
     assert not errors,errors
     print('First shift, mid-lesson reload, diagnosis, building and isolated replay passed')
     sys.exit()

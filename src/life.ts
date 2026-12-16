@@ -399,10 +399,12 @@ export function tube(scene,a,b,l){
  let pts=[A,A.clone().lerp(mid,.34).setY(A.y+.09),mid,mid.clone().lerp(B,.34).setY(B.y+.097),B]
  const pipe=curve(g,glass(col,.26),pts,.167,0,52,14),path=pipe.userData.path
  curve(g,glass(0xfff0dc,.069),pts,.132,0,52,12)
+ const couplings=[]
  for(let [pt,side] of [[A,1],[B,-1]]){
   let q=group(g,pt.x,pt.y,pt.z);q.quaternion.setFromUnitVectors(v(0,1,0),dir.clone().multiplyScalar(side))
   lathe(q,rose,0,0,0,[[.34,-.22],[.338,.03],[.3,.14],[.24,.25],[.22,.31],[.135,.32]],0,24)
   ring(q,petal,0,.18,0,.263,.064);ring(q,porcelain,0,.266,0,.21,.037);ring(q,col,0,.308,0,.196,.033,.98)
+  bake(q);couplings.push(q)
  }
  for(let j=1;j<=3;j++){
   let t=j/4,pt=path.getPointAt(t),a=ring(g,petal,pt.x,pt.y,pt.z,.167,.013)
@@ -418,7 +420,11 @@ export function tube(scene,a,b,l){
  ring(sleeve,col,0,0,.075,.19,.021,.84).rotation.x=0
  bake(sleeve)
  const forward=v(0,0,1),tangent=v()
- return {g,anim(t,s,acc=0){
+ return {g,anim(t,s,acc=0,eye=null){
+   for(const end of couplings){
+    const d=eye?end.position.distanceTo(eye):Infinity
+    end.scale.setScalar(Math.min(1,d*.56))
+   }
    const m=motionOf(l,t,l.count)
    let live=m.drive>.013||s.time+acc-l.last<.6
    pulse.visible=live;let f=(m.value*.45)%1

@@ -1,5 +1,21 @@
 # Gut Feeling · OpenGame review
 
+## Blind playtest follow-up
+
+Two local passes ran OpenGame verification followed by the scene audit. The first release digest was `0311a461ce93d6c331b6a6b340cab229d845b789459cdc1c12004b742dcbd090` and the second was `17ad424fc9ad1aed3107550ce964cca499e597d289123849bb249cf00cc5e8ac`.
+
+- **First Shift.** The look lesson checks the Digester’s position after deliberate camera input. Locate turns the camera without moving the worker. The final inspection offers a sugar split that preserves the lipid tank. Optional nursery, fermentation and restoration plans reserve a connection for the player. The preview separates its cost, and reloading preserves the unfinished connection.
+- **Forest.** The water hint requires a protein guild that still needs a water line. The health panel shows the guild, supply, rate, viability thresholds and last timer reset. A browser run played all eleven steps, travelled to the Forest, grew the nursery, connected water and opened the panel.
+- **First pass.** At 320×568 a notification occupied the bottom 18 pixels of a caption. Moving it under Actions separated the two. Travel prompts now stay out of the lesson. The initial boundary check mistook a slide around a circular wall for crossing it. Measuring distance from the centre showed both attempts stopped at 11.34 m. The repeated run moved 2.79 m on D with a 49.9 ms P95 over 40 frame intervals in Chromium compatibility mode.
+- **Scene coverage.** Both passes caught six categories of planted defects, sampled 34,872 camera positions across 12 districts, checked the two pipe collars up close and at a distance, and compiled and linked 11 shader variants. Captures covered the WebGL opening and a 24-frame walking and turning sequence in compatibility mode. A black frame and a frozen sequence both failed the motion probe. The short sequence checks for large discontinuities and cannot exclude every local shimmer.
+- **Second pass.** A real canvas click on the Salt spring helix collected the sample. The player icon in the microscope measured 0×0, and the Digester map label wrapped vertically. The final patch sizes the icon independently of the map layer and keeps the label on one line.
+
+The final build passed the release check with SHA-256 `8c058874d043626e34355de1be8bf76c1cbe170ff5a4495996266f718a6758d3`. All 107 Node tests passed, including the starter tank through the Basin unlock, saved guild reset reasons and the three assisted layouts. The final checks repeated the microscope and sample interaction, tutorial through Forest, scene geometry and shaders. The 320×568 Production map was rechecked after moving the single-line label above the Digester.
+
+To repeat the browser regressions after building, run `python3 scripts/browser-check.py` separately with `--shift-input`, `--shift`, `--objects` and `--forest`.
+
+These were local Chromium runs with software graphics, simulated touch sizes and an emulated controller. All 126 recordings decoded. No physical phone, hardware GPU, listening session, full campaign or hosted itch.io run was verified here.
+
 ## First Shift fixes · local verification
 
 Release SHA-256 `0043131ce1d98f942e7622a4f377179073a36e1f7ed2e3ebfd00d14ff1b7a85c`. The build and release check passed, along with 100 Node tests, the 12-district scene check and 11 Mesa shader checks. After building, use `python3 scripts/browser-check.py` with each of `--front`, `--shift-input`, `--shift`, `--jelly` and `--profiles` separately.
