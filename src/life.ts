@@ -1,3 +1,4 @@
+import {membranePath,membraneSkin,membraneState} from './belts'
 import {pigment} from './specimens'
 import {motionOf,active,rush} from './reflex'
 import {T,group,v,orb,solid,curve,ring,bake,lathe,leaf,glow,face,TAU,glass,range,pick,rand,mesh,shade,texture,rgb,ghostMat,clock} from './art'
@@ -390,55 +391,102 @@ export function organism(scene,n,template){
   }
  }}
 }
-export function tube(scene,a,b,l){
- let g=group(scene),col=colours[l.key],A=v(a.x,defs[a.kind].height*.38,a.z),B=v(b.x,defs[b.kind].height*.4,b.z)
- let dir=B.clone().sub(A);dir.y=0;dir.normalize()
- A.addScaledVector(dir,defs[a.kind].r*.754);B.addScaledVector(dir,-defs[b.kind].r*.758)
- let span=A.distanceTo(B),mid=A.clone().lerp(B,.5)
- mid.y+=(l.raised?2.45:0)+Math.min(1.08,span*.29)
- let pts=[A,A.clone().lerp(mid,.34).setY(A.y+.09),mid,mid.clone().lerp(B,.34).setY(B.y+.097),B]
- const pipe=curve(g,glass(col,.26),pts,.167,0,52,14),path=pipe.userData.path
- curve(g,glass(0xfff0dc,.069),pts,.132,0,52,12)
+// A living belt grows four or five little feet instead of hovering like a hose.
+function rootBelt(g,path,span,raised,col){
+ const count=Math.max(2,Math.min(8,Math.ceil(span/.94)))
+ const foot=raised?0x853951:0x963b57,filament=0xd77e83,tip=0xeaa39a
+ for(let j=0;j<count;j++){
+  const t=.16+j*.68/Math.max(1,count-1)
+  const p=path.getPointAt(t),tangent=path.getTangentAt(t)
+  if(raised&&p.y>1.3&&j!==1&&j!==count-2)continue
+  const node=group(g,p.x,.014,p.z)
+  node.rotation.y=Math.atan2(tangent.x,tangent.z)
+  const spread=raised?.49:.46,top=Math.max(.12,p.y-.13)
+  orb(node,foot,0,.059,0,.31,.068,.37,.015,12)
+  curve(node,foot,[[0,.03,-.10],[-.055,top*.53,0],[0,top+.03,.03]],u=>.035+.105*Math.sin(.47+u*1.94),.03,8,7)
+  for(const side of [-1,1]){
+   const skew=(j%2===0?.10:-.06)*side
+   curve(node,filament,[[0,top+.035,.02],[side*.17,top*.51,skew],[side*spread,.045,skew+.15],[side*(spread+.10),.019,skew+.29]],u=>.015+(1-u)*.063,.035,10,6)
+   orb(node,tip,side*.29,.077,skew+.09,.086,.043,.122,.018,9).rotation.y=side*.60
+   if(!raised&&j%2===0)orb(node,col,side*.185,.102,skew-.09,.048,.034,.051,.35,8)
+  }
+ }
+}
+
+function flowMarkings(parent,path,color,span){
+ const pts=[],p=v(),forward=v(),across=v(),count=Math.min(10,Math.max(2,Math.floor(span/.58)))
+ for(let i=0;i<count;i++){
+  const t=.17+.66*(i+.5)/count
+  path.getPointAt(t,p);p.y+=.17
+  path.getTangentAt(t,forward);forward.y=0;forward.normalize()
+  across.set(-forward.z,0,forward.x)
+  // Broad, shallow arrowheads sit inside the trough only in the survey view.
+  for(const [along,side] of [[.133,0],[-.12,.103],[-.07,0],[.133,0],[-.07,0],[-.12,-.103]]){
+   pts.push(p.x+forward.x*along+across.x*side,p.y,p.z+forward.z*along+across.z*side)
+  }
+ }
+ const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pts,3))
+ const hint=mesh(parent,geo,new T.MeshBasicMaterial({color,side:T.DoubleSide,transparent:true,depthWrite:false}))
+ hint.userData.done=true;hint.renderOrder=2
+ return hint
+}
+
+export function tube(scene,a,b,l,lane=0){
+ const g=group(scene),col=colours[l.key]
+ const {A,B,dir,path,span}=membranePath(a,b,l.raised,lane)
+ // Keep this in a separate unbaked subtree: its vertex shader needs each ring centre.
+ const skin=group(null)
+ const uniforms=membraneSkin(skin,path,span,col)
  const couplings=[]
- for(let [pt,side] of [[A,1],[B,-1]]){
-  let q=group(g,pt.x,pt.y,pt.z);q.quaternion.setFromUnitVectors(v(0,1,0),dir.clone().multiplyScalar(side))
-  lathe(q,rose,0,0,0,[[.34,-.22],[.338,.03],[.3,.14],[.24,.25],[.22,.31],[.135,.32]],0,24)
-  ring(q,petal,0,.18,0,.263,.064);ring(q,porcelain,0,.266,0,.21,.037);ring(q,col,0,.308,0,.196,.033,.98)
+ for(const [pt,side] of [[A,1],[B,-1]]){
+  const q=group(g,pt.x,pt.y,pt.z)
+  q.quaternion.setFromUnitVectors(v(0,1,0),dir.clone().multiplyScalar(side))
+  lathe(q,berry,0,0,0,[[.34,-.22],[.34,-.06],[.29,.09],[.245,.17],[.205,.27],[.165,.32]],.02,24)
+  ring(q,rose,0,.12,0,.261,.055)
+  ring(q,petal,0,.246,0,.212,.033)
+  ring(q,col,0,.305,0,.191,.022,.64)
   bake(q);couplings.push(q)
  }
- for(let j=1;j<=3;j++){
-  let t=j/4,pt=path.getPointAt(t),a=ring(g,petal,pt.x,pt.y,pt.z,.167,.013)
-  a.quaternion.setFromUnitVectors(v(0,0,1),path.getTangentAt(t))
+ rootBelt(g,path,span,!!l.raised,col)
+ bake(g);g.add(skin)
+ const cargo=group(g),pods=[]
+ const amount=Math.max(3,Math.min(8,Math.round(span*.64)))
+ for(let j=0;j<amount;j++){
+  const pod=group(cargo)
+  orb(pod,col,0,0,0,.106,.082,.159,.79,12)
+  orb(pod,0xffffcb,.028,.063,.041,.044,.021,.065,.87,9)
+  bake(pod);pods.push(pod)
  }
- bake(g)
- const pulse=group(g)
- for(let j=0;j<7;j++)orb(pulse,j%3?col:0xffefad,0,0,0,j%3?.068:.112,undefined,undefined,.89,10)
- const flash=glow(pulse,0,0,0,col,.97,.63)
- const sleeve=group(pulse)
- orb(sleeve,glass(col,.35),0,0,0,.218,.218,.36)
- ring(sleeve,porcelain,0,0,-.09,.185,.018,.43).rotation.x=0
- ring(sleeve,col,0,0,.075,.19,.021,.84).rotation.x=0
- bake(sleeve)
- const forward=v(0,0,1),tangent=v()
- return {g,anim(t,s,acc=0,eye=null){
-   for(const end of couplings){
-    const d=eye?end.position.distanceTo(eye):Infinity
-    end.scale.setScalar(Math.min(1,d*.56))
-   }
-   const m=motionOf(l,t,l.count)
-   let live=m.drive>.013||s.time+acc-l.last<.6
-   pulse.visible=live;let f=(m.value*.45)%1
-   if(!live)return
-   for(let j=0;j<7;j++){let x=(f+j*.157)%1,o=pulse.children[j];o.position.copy(path.getPointAt(x));o.scale.setScalar((j%3?.068:.11)*Math.min(1,Math.sin(x*Math.PI)*4))}
-   flash.position.copy(pulse.children[0].position)
-   flash.material.opacity=.2+.67*m.drive
-   for(let j=0;j<7;j++){
-    const o=pulse.children[j]
-    o.quaternion.setFromUnitVectors(forward,path.getTangentAt((f+j*.157)%1,tangent))
-    o.scale.z*=1+.85*m.drive
-   }
-   sleeve.position.copy(pulse.children[0].position)
-   sleeve.quaternion.copy(pulse.children[0].quaternion)
-   sleeve.scale.setScalar(Math.min(1,Math.sin(f*Math.PI)*6)*(.86+.19*m.drive))
+ const forward=v(0,0,1),point=v(),tangent=v()
+ let hints=null
+ function surveyTrace(show,highlighted=false){
+  if(show&&!hints)hints=flowMarkings(g,path,col,span)
+  if(!hints)return
+  hints.visible=show
+  hints.material.opacity=highlighted?.97:l.rate>.001?.75:.29
+ }
+ return {g,raised:!!l.raised,lane,anchor:path.getPointAt(.51),surveyTrace,anim(t,s,acc=0,eye=null,still=false){
+  for(const end of couplings){
+   const d=eye?end.position.distanceTo(eye):Infinity
+   end.scale.setScalar(Math.min(1,d*.56))
+  }
+  const motion=motionOf(l,t,l.count)
+  const status=membraneState(s,a,b,l),flowing=status==='Flowing'
+  const moving=!still&&(flowing||motion.drive>.03&&s.time+acc-l.last<.42)
+  uniforms.wave.value=(motion.value*1.25)%1
+  uniforms.drive.value=moving?Math.min(.94,.24+motion.drive*.62):0
+  uniforms.jam.value=status==='Destination full'?1:0
+  cargo.visible=flowing||moving||status==='Destination full'
+  if(!cargo.visible)return
+  const count=flowing||moving?Math.min(amount,Math.max(2,Math.ceil(amount*Math.min(1,.27+l.rate*.31)))):1
+  for(let j=0;j<pods.length;j++){
+   const pod=pods[j];pod.visible=j<count
+   if(!pod.visible)continue
+   const u=status==='Destination full'?.87:still?(.12+j*.75/count):((motion.value*.42+j/count)%1)
+   pod.position.copy(path.getPointAt(u,point));pod.position.y+=.063
+   pod.quaternion.setFromUnitVectors(forward,path.getTangentAt(u,tangent))
+   const edge=Math.min(1,u*9,(1-u)*9)
+   pod.scale.set(edge,edge,edge*(1+(moving?.29*motion.drive:0)))
+  }
  }}
 }
