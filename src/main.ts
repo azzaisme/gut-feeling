@@ -1,3 +1,4 @@
+import {recoveryView} from './recovery'
 import {startShift,lesson,coaching,traceOutputs} from './shift'
 import {picked} from './cheer'
 import {titleEffects,menuFeedback} from './jelly'
@@ -802,6 +803,7 @@ function rollCall(now){
  if(handoff>=2.4)skipDescent(true)
  return handoff
 }
+const growthForView=recoveryView()
 function frame(now,prime=false){
  if(halted)return
  if(preferences.fps&&!opening&&!clean&&!panel.open&&!document.hidden&&descent===null)measureFps(now)
@@ -876,7 +878,8 @@ function frame(now,prime=false){
   for(let a of nodes.values())a.anim(t,state,acc)
   for(let a of lines.values())a.anim(t,state,acc)
   for(let b of buds)b(t,state)
-  if(land)land(t,pose,state,preferences.still,!opening&&sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones)
+  const growth=growthForView(state,opening,preferences.still,dt)
+  if(land)land(t,pose,state,preferences.still,!opening&&sound&&!book.quiet&&context?.state==="running"?context.currentTime-lastThump:undefined,book.zones,growth)
   if(!opening&&!ending&&!landing){
    hud();aim();score()
    if(book.stage===1&&state.harvests&&firstLink())say('bud',false,false,firstLink)
@@ -886,10 +889,10 @@ function frame(now,prime=false){
    for(let k of ['protein','fibre','drain'])if(state.nodes.some(n=>n.kind===k&&n.made>0))say(k)
    if(t-lastActivity>72)say('idle',false,false,()=>t-lastActivity>72)
   }
-  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening||landing,acc,gait,mode,preferences.still,ecosystem(book))
+  if(soft)soft.draw(state,pose,t,recoil,motion,ghost,clean||opening||landing,acc,gait,mode,preferences.still,ecosystem(book),growth)
   else {
   samples(t,state,ecosystem(book))
-  guards(state,t,pose);jelly.animate(t,pose);swim(t,pose,heal.value);finish(scene,cam,jelly.root,preferences.economy,opening?1.015+heal.value*.1:0);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
+  guards(state,t,pose);jelly.animate(t,pose);swim(preferences.still?0:t,pose,heal.value,state.index===0?growth:undefined);finish(scene,cam,jelly.root,preferences.economy,opening?1.015+heal.value*.1:0);if(!clean&&!opening&&!landing)tool(render,cam.aspect,t,motion,recoil,gait,mode,preferences.still)
   }
   atmosphere(cam,t,state,pose,!clean&&mode==='link'?src:null,target?.node,strong,acc,port,focusing&&!clean,preferences.still)
   recoil=Math.max(0,recoil-dt*3.65)

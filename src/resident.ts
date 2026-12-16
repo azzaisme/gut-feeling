@@ -87,11 +87,12 @@ export function resident(root,r,h,col,i){
   previousLift=lift;previousBlink=blink
  }
  const approach=greeting()
- return (t,dt,dx,dz,still,joy=0)=>{
+ return (t,dt,dx,dz,still,joy=0,growth=1)=>{
   const {wave,lift,heading}=approach(t,dt,dx,dz,still)
   root.rotation.y=heading
-  root.rotation.z=still?0:.066*Math.cos(1.66*t+i*4)-.105*wave
-  root.scale.y=still?1:1+.045*Math.sin(t*2.2+i*4)+.082*wave+.125*joy
+  const energy=.24+.76*growth
+  root.rotation.z=still?0:energy*.066*Math.cos(1.66*t+i*4)-.105*wave
+  root.scale.y=still?1:1+energy*.045*Math.sin(t*2.2+i*4)+.082*wave+.125*joy
   const cycle=(t+1.37*i)%(3.4+.27*i)
   gesture(Math.max(lift,1.5*joy),still?1:1-.93*Math.max(0,1-Math.abs(cycle-.14)/.106))
  }

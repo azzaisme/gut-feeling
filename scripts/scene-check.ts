@@ -96,6 +96,18 @@ probe.g.traverse(o=>{
 })
 dispose(probe.g)
 assert.ok(shared>0&&released>0)
+// The title previews full recovery. Entering play, improving and relapsing
+// must reuse the same residents and leave a fresh Cradle sparse again.
+const neighbours=()=>scene.children.filter(o=>o.name==='flora-friend'&&o.visible)
+land(0,pose,probeState,true,undefined,undefined,1)
+const thriving=neighbours()
+assert.ok(thriving.length>=8)
+for(const [recovery,count] of [[55,1],[90,thriving.length],[35,1]]){
+ probeState.recovery=recovery
+ land(0,pose,probeState,true)
+ assert.equal(neighbours().length,count)
+ assert.ok(neighbours().every(n=>thriving.includes(n)))
+}
 land(0,pose,probeState)
 const resident=scene.children.find(o=>o.name==='flora-friend'&&o.visible)
 assert.ok(resident)

@@ -1,7 +1,7 @@
 import {canopy,fillLight} from './light'
 import {behind,viewport} from './mucus'
 import {T} from './art'
-export const cradleLight={value:0}
+export const cradleLight={value:0},cradleGrowthLight={value:1}
 // Only production objects render into the film. Excluding terrain prevents feedback.
 export const film={value:null},filmSize={value:new T.Vector2()}
 export function reflectFactory(root){
@@ -24,10 +24,10 @@ export function optics(renderer){
  const base=new T.WebGLRenderTarget(2,2,{depthTexture:new T.DepthTexture(2,2,T.UnsignedIntType)})
  const haze=new T.WebGLRenderTarget(1,1,{depthBuffer:false})
  const stage=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,0,1)
- const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={titleLight:{value:0},canopy,fillLight,nursery:cradleLight,aperture:{value:new T.Vector3()},clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
+ const clip=new T.Vector2(),stepSize=new T.Vector2(),uniforms={titleLight:{value:0},canopy,fillLight,nursery:cradleLight,growth:cradleGrowthLight,aperture:{value:new T.Vector3()},clipRange:{value:clip},baseMap:{value:base.texture},zMap:{value:base.depthTexture},halo:{value:haze.texture},delta:{value:stepSize}}
  const pass=(body)=>new T.ShaderMaterial({uniforms,depthTest:false,depthWrite:false,
   vertexShader:'varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
-  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform float nursery,titleLight; uniform vec3 aperture,canopy,fillLight; uniform vec2 delta,clipRange;\n'+body})
+  fragmentShader:'varying vec2 coord; uniform sampler2D baseMap,halo; uniform highp sampler2D zMap; uniform float nursery,titleLight,growth; uniform vec3 aperture,canopy,fillLight; uniform vec2 delta,clipRange;\n'+body})
  const light=pass(`
  void main(){
  vec3 sum=vec3(0.);
@@ -121,6 +121,11 @@ export function optics(renderer){
  float depthBlend=smoothstep(5.,20.,dist);
  vec3 fogged=a*canopy+fillLight*(1.-.52*dusk);
  a=mix(a,fogged,depthBlend*(.74-.32*dusk));
+ // Let the distant walls recede while keeping interactive objects vivid.
+ float depleted=nursery*(1.-growth);
+ float depthFade=smoothstep(7.,24.,dist);
+ vec3 faded=mix(a,vec3(luma(a)) * vec3(.96,.84,1.),.29+.43*depthFade);
+ a=mix(a,mix(faded,vec3(.23,.095,.20),.10+.45*depthFade),depleted);
  vec2 v=coord-.5;
  a*=1.-.17*smoothstep(.08,.55,dot(v,v));
  // Grade the title here to avoid compositing a CSS filter over the canvas.

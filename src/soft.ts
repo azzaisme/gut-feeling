@@ -1,3 +1,4 @@
+import {cradleGrowth,patchSize,neighbourSize,sprout} from './recovery'
 import {cheer} from './cheer'
 import {palette} from './light'
 import {tracer,bankHeight} from './districts'
@@ -92,7 +93,7 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
   data=tc.createImageData(tmp.width,tmp.height);pixels=new Uint32Array(data.data.buffer);last=skyView=''
   projectedSky=new Uint32Array(pixels.length)
  }
- function backdrop(P){
+ function backdrop(P,growth){
   let str=[P.x,P.z,P.yaw,P.pitch,P.y,f].join(',')
   if(str!==last){
    last=str
@@ -129,6 +130,14 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
    tc.putImageData(data,0,0);bc.drawImage(tmp,0,0,width,height)
   }
   c.drawImage(backCanvas,0,0)
+  if(growth<1){
+    const mist=c.createLinearGradient(0,height*(.5+Math.tan(P.pitch)*f/height),0,height*(.85+Math.tan(P.pitch)*f/height))
+    mist.addColorStop(0,'rgba(47,25,53,.69)')
+    mist.addColorStop(1,'rgba(60,34,62,.37)')
+    c.globalAlpha=1-growth
+    c.fillStyle=mist;c.fillRect(0,0,width,height)
+    c.globalAlpha=1
+  }
  }
  function aura(x,y,r,color,alpha=1,ry=r){
   if(r===ry&&r>height*.48)r=ry=height*.48
@@ -188,22 +197,23 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
   c.strokeStyle=warm?'#ffc13bcc':'#b5e75bac';c.lineWidth=.026*H;c.stroke()
   c.strokeStyle='#fffedacc';c.lineWidth=.006*H;c.stroke();c.restore()
  }
- function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still,eco){
+ function draw(s,P,t,recoil,motion,ghost,clean,acc=0,m,mode,still,eco,growth=cradleGrowth(s)){
   const cacheable=still&&!clean&&!ghost&&!recoil&&!motion&&!m.swap&&!m.zoom&&
    !s.nodes.some(n=>s.time-n.born<.7)
   if(cacheable){
    const v=heldView
-   if(v&&v.zone===s&&v.tick===s.time&&v.mode===mode&&v.x===P.x&&v.y===P.y&&v.z===P.z&&
+   if(v&&v.zone===s&&v.growth===growth&&v.tick===s.time&&v.mode===mode&&v.x===P.x&&v.y===P.y&&v.z===P.z&&
       v.yaw===P.yaw&&v.pitch===P.pitch&&v.fov===cam.fov&&v.bio===s.bio&&v.found===eco.found.length)return
-   heldView={zone:s,tick:s.time,mode,x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,fov:cam.fov,bio:s.bio,found:eco.found.length}
+   heldView={zone:s,growth,tick:s.time,mode,x:P.x,y:P.y,z:P.z,yaw:P.yaw,pitch:P.pitch,fov:cam.fov,bio:s.bio,found:eco.found.length}
   }else invalidate()
   const clock=t
   if(still)t=0
   f=height*.5/Math.tan(cam.fov*Math.PI/360)
-  backdrop(P)
+  backdrop(P,growth)
   let tasks=[]
   const put=(dep,fn)=>tasks.push({dep,fn})
   function spr(key,x,z,high,base=0,scale=1,n=null,ghosting=false){
+   if(scale<=.01)return
    let p=pos(x,base,z),a=pos(x,high+base,z)
    if(p.d<.23||a.d<.1)return
    let H=Math.min(p.y-a.y,high*p.k*1.36)*scale*(n?1.083:1)
@@ -288,23 +298,33 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
      })
     }
   }
-  for(let [x,z,h,j] of [...rows,...plants])spr('field'+j,x,z,h)
-  const hp=health(s)/100
+  for(const [i,[x,z,h,j]] of rows.entries())spr('field'+j,x,z,h,0,patchSize(growth,i))
+  for(const [i,[x,z,h,j]] of plants.entries())spr('field'+j,x,z,h,0,patchSize(growth,i))
+  const hp=s.index===0?growth:health(s)/100
   const skin=frontiers[s.index-4]?.skin??s.index
-  for(let j=0;j<12;j++){let a=(j+.5)*Math.PI/6;if(Math.cos(a)<-.93)continue;spr('crown'+skin,12.5*Math.sin(a),12.5*Math.cos(a),[4,7,5,6][skin]*(.64+.48*hp+.02*Math.cos(t+j)),0)}
-  shoal(t,hp,(i,x,y,z,r,w)=>spr('swimmer'+i%3,x,z,r,y-r*.5,1+.059*Math.sin(w)))
-  for(let [x,z,r,k,g] of beds)if(hp>=g&&!s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<1.14))spr('flower'+k,x+.041*Math.sin(t*1.7+z)*r,z,r*1.16,0,g?Math.min(1,.16+(hp-g)*16):1)
-  for(let j=0;j<95;j++){
+  for(let j=0;j<12;j++){let a=(j+.5)*Math.PI/6;if(Math.cos(a)<-.93)continue;spr('crown'+skin,12.5*Math.sin(a),12.5*Math.cos(a),[4,7,5,6][skin]*(.64+.48*hp+.02*Math.cos(t+j))*(.14+.86*growth),0)}
+  shoal(t,hp,(i,x,y,z,r,w)=>spr('swimmer'+i%3,x,z,r,y-r*.5,1+.059*Math.sin(w)),s.index===0?growth:undefined)
+  for(const [x,z,r,k,g] of beds){
+   const size=s.index===0?sprout(growth,g*.79):hp<g?0:g?Math.min(1,.16+(hp-g)*16):1
+   if(size>.01&&!s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<1.14))spr('flower'+k,x+.041*Math.sin(t*1.7+z)*r,z,r*1.16,0,size)
+  }
+  for(let j=0;j<Math.round(95*growth);j++){
    let z=(j*.958+t*.35)%18-9,p=pos(bank(z)+Math.sin(j*44.271)*.245,.046,z)
    if(p.d<1.21||p.y>height||p.x<0||p.x>width)continue
    let rad=p.k*(.012+.008*Math.sin(j+t*2))
    aura(p.x,p.y,rad*5,s.index?tint:'#94fef5',.46);dot(p.x,p.y,rad,'#d7fff9')
   }
-  for(let [x,z,h,j] of critters)spr('friend'+j,x,z,h,.085,still?1:1+Math.sin(t*2.7+x)*.038+.125*cheer(s,x,z,t,still))
-  for(let i=0;i<Math.min(12,Math.floor(s.acids*.65));i++){
+  for(const [i,[x,z,h,j]] of critters.entries()){
+   const size=neighbourSize(growth,i)
+   if(size>.01)spr('friend'+j,x,z,h,.085*size,size*(still?1:1+Math.sin(t*2.7+x)*.038*(.24+.76*growth)+.125*cheer(s,x,z,t,still)))
+  }
+  for(let i=0;i<12;i++){
+   const size=s.index===0?sprout(growth,.08+i*.065):Number(i<Math.floor(s.acids*.65))
+   if(size<.01)continue
    let a=i*2.4,x=Math.cos(a)*9.25,z=Math.sin(a)*9.25
-   spr('friend'+(i%5),x+.15*Math.sin(t+i),z,.73,.02,1+.078*Math.sin(t*2+i))
-   spr('field'+(i%4),x+.71,z+.35,.67)
+   if(!s.index&&s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<defs[n.kind].r+1.14))continue
+   spr('friend'+(i%5),x+.15*Math.sin(t+i),z,.73,.02,size*(1+.078*Math.sin(t*2+i)))
+   spr('field'+(i%4),x+.71,z+.35,.67,0,size)
   }
   for(let i=0;i<27;i++){
    const q=orbit(s,i,t,P)
@@ -368,13 +388,14 @@ export async function software(canvas,cam,bg,initial=0,onReady=()=>{},progress=(
    })
   }
   tasks.sort((a,b)=>b.dep-a.dep);for(let a of tasks)a.fn()
-  if(!still)for(let [x,y,z,size] of sparks){
+  if(!still)for(let i=0;i<sparks.length*growth;i++){
+   const [x,y,z,size]=sparks[i]
    let p=pos(x+.26*Math.sin(t+x),(y+t*size*.11)%8,z)
    if(p.d<1||p.x<0||p.x>width||p.y<0||p.y>height)continue
    let r=Math.min(4,p.k*.013*size)
    aura(p.x,p.y,r*4,frontiers[s.index-4]?.hex??'#ffe07c',.52);dot(p.x,p.y,r,'#ffefbf')
   }
-  if(!still)for(let j=0;j<13;j++){
+  if(!still)for(let j=0;j<13*growth;j++){
    let a=pos(Math.sin(j*3.844)*8.6, .4+(j*1.617+t*.115)%5, Math.cos(j*3.844)*8.6)
    if(a.d<2.5)continue
    let r=a.k*(.043+.093*(j%5)/4)

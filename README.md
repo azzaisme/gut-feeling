@@ -23,6 +23,8 @@ See [the production review](PRODUCTION.md) for the current visual benchmark, pri
 
 ## First factory
 
+The title previews a recovered Cradle. In play, the Cradle stays sparse through 55% recovery. As Gary recovers, flowers spread along the stream, neighbours return and the tissue brightens. The Cradle reaches full growth at 90%. Declining health reverses those changes without removing your machines or collectible buds.
+
 **First shift** starts after worker selection in a new campaign. It takes about five minutes at a relaxed pace. Follow the progress bar to practise movement, turn the camera, trace the Digester’s outputs and grow a lipid tank. You can use **Link by list** to reach a partner outside the camera view. The tank buffers lipid on its way to a tissue socket. The game also recognises a direct route if you built one early.
 
 Choose **Skip tutorial** to keep your factory and return to chapter objectives. Pause with **P** and choose **Replay first shift** for a separate practice run. The campaign stays paused and practice never writes to a save slot. Choose **End practice** or finish the final inspection to return. Campaign lessons resume after reload, while practice runs are temporary.

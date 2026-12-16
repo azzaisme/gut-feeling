@@ -1,3 +1,4 @@
+import {sprout} from './recovery'
 import {T,orb,face,group,curve,glow,bake,glass,v,TAU} from './art'
 export function swimmer(k){
  const g=group(null),col=[0x3edad3,0xff9185,0xc58af3][k]
@@ -14,13 +15,16 @@ export function swimmer(k){
  }
  return bake(g)
 }
-export function shoal(t,life,callback){
- for(let i=0;i<4+Math.floor(life*10);i++){
+export function shoal(t,life,callback,growth?:number){
+ const count=growth===undefined?4+Math.floor(life*10):14
+ for(let i=0;i<count;i++){
+  const size=growth===undefined?1:sprout(growth,.06+i*.057)
+  if(size<.01)continue
   let a=i*2.4+.34*Math.sin(t*.31+i),r=5+2*Math.cos(i*5)
   let x=Math.cos(a)*r,z=Math.sin(a)*r,y=2.23+.63*Math.sin(i+t*.77)
   if(i===0){x=2.12+1.54*Math.sin(.34*t);z=.73+.73*Math.sin(.31*t);y=3.22+.31*Math.sin(t*1.54)}
   if(i===1){x=-4.64+.72*Math.sin(.78*t);z=-.71;y=3.13+.42*Math.cos(t*1.22)}
-  callback(i,x,y,z,i===0?.74:.4+.159*Math.cos(i),t*3.53+i)
+  callback(i,x,y,z,size*(i===0?.74:.4+.159*Math.cos(i)),t*3.53+i)
  }
 }
 export function school(scene){
@@ -35,7 +39,7 @@ export function school(scene){
   glow(root,0,.024,-.24,0xffe896,1.96,.42)
   swimmers.push({root,wings})
  }
- return (t,P,h)=>{
+ return (t,P,h,growth?:number)=>{
   for(let s of swimmers)s.root.visible=false
   shoal(t,h,(i,x,y,z,r,w)=>{
    let {root,wings}=swimmers[i],dist=Math.hypot(P.x-x,P.z-z,P.y-y)
@@ -43,6 +47,6 @@ export function school(scene){
    root.rotation.set(.15*Math.sin(.6*w),Math.atan2(P.x-x,P.z-z)+.29*Math.cos(w*.37),.16*Math.sin(.58*w),'YXZ')
    root.scale.setScalar(r*Math.min(1,dist-1));root.scale.y*=1+.073*Math.sin(w)
    wings[0].rotation.z=.83*Math.sin(w*1.8);wings[1].rotation.z=-wings[0].rotation.z
-  })
+  },growth)
  }
 }

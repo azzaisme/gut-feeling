@@ -1,3 +1,4 @@
+import {sprout} from './recovery'
 import {group,leaf,orb,curve,glow,bake,shade,TAU,range,rand} from './art'
 export const bank=z=>-.32-.195*z+.42*Math.sin(z*1.24)
 export const beds=[]
@@ -34,13 +35,14 @@ export function garden(scene){
   orb(stones,[0xcf6571,0xef9781,0xffbc87,0xb13458][i%4],bank(z)+(i%2?1:-1)*range(.32,.49),-.018,z,r,r*.77,r*1.41,.07,9)
  }
  bake(stones)
- return (s,t,h)=>{
+ return (s,t,h,growth=1)=>{
   for(let a of spots){
    let {q,x,z,r,gate}=a
-   q.visible=h>=gate&&!s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<1.14)
+   const size=s.index===0?sprout(growth,gate*.79):Number(h>=gate)
+   q.visible=size>.01&&!s.nodes.some(n=>Math.hypot(n.x-x,n.z-z)<1.14)
    if(!q.visible){a.age=0;continue}
    let age=Math.min(1,(t-(a.age||=t))*.92)
-   q.scale.setScalar(r*(gate===0?1:.01+age*age*(3-2*age)))
+   q.scale.setScalar(r*(s.index===0?size:gate===0?1:.01+age*age*(3-2*age)))
    q.rotation.z=.119*Math.sin(t*1.77+z)+.062*Math.sin(t+x)
   }
  }

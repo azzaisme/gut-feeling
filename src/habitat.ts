@@ -128,7 +128,7 @@ export function districtArt(scene){
  }
  let prev,previousTime,life=.35
  const b=new T.Object3D()
- return (t,z,still=false,zones)=>{
+ return (t,z,still=false,zones,growth=1)=>{
   const i=frontiers[z.index-4]?.skin??z.index
   const id=z.index
   if(prev!==id){if(cache[prev])cache[prev].root.visible=false;prev=id;life=z.recovery/100}
@@ -140,17 +140,19 @@ export function districtArt(scene){
   if(previousTime===undefined||t<=previousTime||still)life=z.recovery/100
   else life+=(z.recovery/100-life)*(1-Math.exp(-1.46*(t-previousTime)))
   previousTime=t
+  if(id===0)life=growth
   const sy=animate?.(t,z,still)
   lamps?.update(t,life,still)
   signals?.(zones,t,still)
   habitat.value.set(i,life,Math.min(1,(z.metrics?.m||0)*4),z.bloom/100)
   if(still)t=0
   for(let [j,g] of spires.entries()){
-   g.scale.y=.60+life*.48+.018*Math.sin(t*1.78+j)
+   g.scale.y=(.60+life*.48+.018*Math.sin(t*1.78+j))*(.14+.86*growth)
    g.rotation.z=.042*Math.sin(t*.83+j*3)+(.5-life*.5)*.32*Math.cos(j*3.3)
-   lights[j].material.opacity=.09+life*.25+.063*Math.cos(t*2+j)
+   lights[j].material.opacity=growth*(.09+life*.25+.063*Math.cos(t*2+j))
   }
-  for(let j=0;j<96;j++){
+  spheres.count=Math.round(96*growth)
+  for(let j=0;j<spheres.count;j++){
    let f=(t*(.089+.04*Math.cos(j*1.3))+j*.618)%1,a=j*2.4,r=9+2.9*Math.sin(j*13)
    if(i===2)r=11+1.8*Math.sin(j*1.4)
    b.position.set(r*Math.cos(a)+.3*Math.sin(t+j),f*8+(i===2?2:.1),r*Math.sin(a)+.5*Math.cos(t+j))

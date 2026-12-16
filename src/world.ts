@@ -1,9 +1,10 @@
+import {cradleGrowth,patchSize,neighbourSize,sprout} from './recovery'
 import {cheer} from './cheer'
 import {lightDistrict,channel} from './light'
 import {resident} from './resident'
 import {circulation} from './circulation'
 import {defs} from './sim'
-import {film,filmSize,cradleLight} from './optics'
+import {film,filmSize,cradleLight,cradleGrowthLight} from './optics'
 import {districtArt,habitat} from './habitat'
 import {garden} from './garden'
 import {T,group,curve,orb,ring,lathe,solid,bake,leaf,glow,glass,range,pick,rand,shade,mesh,texture,face,TAU,v,sky,clock,heal,rgb} from './art'
@@ -280,7 +281,7 @@ export function world(scene){
   glow(n,0,.4,0,0x71ff9a,2,.21);newPlants.push(n)
  }
  let previousTime
- return (t,player,state,still=false,heartbeat=undefined,zones=undefined)=>{
+ return (t,player,state,still=false,heartbeat=undefined,zones=undefined,growth=cradleGrowth(state))=>{
  flow(t,state,still,heartbeat)
  const dt=previousTime===undefined ? 0 : Math.max(0,Math.min(.1,t-previousTime))
  previousTime=t
@@ -288,43 +289,52 @@ export function world(scene){
  lightDistrict(state)
  cradleLight.value=state.index===0?1:0
  for(let i=10;i<=12;i++)banks[i].visible=state.index===0&&i!==11
- district(t,state,still,zones)
- grow(state,t,heal.value)
+ cradleGrowthLight.value=growth
+ for(const bank of banks)bank.scale.y=.14+.86*growth
+ points.setDrawRange(0,Math.round(900*(.045+.955*growth)))
+ district(t,state,still,zones,growth)
+ grow(state,t,heal.value,growth)
  for(let j=0;j<12;j++){
   let n=newPlants[j]
-  n.visible=(state.recovery-48)*.26>j&&!state.nodes.some(q=>Math.hypot(q.x-n.position.x,q.z-n.position.z)<defs[q.kind].r+1.14)
+  const size=state.index===0?sprout(growth,.08+j*.065):Number((state.recovery-48)*.26>j)
+  n.visible=size>.01&&!state.nodes.some(q=>Math.hypot(q.x-n.position.x,q.z-n.position.z)<defs[q.kind].r+1.14)
   if(n.visible){
    n.rotation.y=Math.atan2(player.x-n.position.x,player.z-n.position.z)
-   n.userData.size=Math.min(1,(n.userData.size||.01)+dt*1.62)
+   n.userData.size=state.index===0?size:Math.min(1,(n.userData.size||.01)+dt*1.62)
    n.scale.setScalar(n.userData.size*(1+.026*Math.sin(t*3+j)))
   }else n.userData.size=0
  }
- for(const {a,s} of beds){
+ for(const [i,{a,s}] of beds.entries()){
+  const size=patchSize(growth,i)
+  a.scale.x=a.scale.z=size
   // Flatten the moss under new foundations while preserving the surrounding bed.
   let scale=1
   for(const q of state.nodes)scale=Math.min(scale,(Math.hypot(q.x-a.position.x,q.z-a.position.z)-defs[q.kind].r)/s)
-  a.visible=scale>.1
+  a.visible=size>.01&&scale>.1
   if(a.visible){
    const near=Math.max(0,1-Math.hypot(player.x-a.position.x,player.z-a.position.z)/(1.2*s))
    const wave=still?0:.045*Math.sin(a.position.z*.65-t*1.6)
-   a.scale.y=scale*(1+wave-.54*near*near)
+   a.scale.y=size*scale*(1+wave-.54*near*near)
   }
  }
- for(const {a,r,h,animate} of friends){
+ for(const [i,{a,r,h,animate}] of friends.entries()){
+  const size=neighbourSize(growth,i)
   // Let the smaller neighbours retreat when their perch is built over.
-  a.visible=!state.nodes.some(q=>Math.hypot(q.x-a.position.x,q.z-a.position.z)<defs[q.kind].r+r*1.25)
+  a.visible=size>.01&&!state.nodes.some(q=>Math.hypot(q.x-a.position.x,q.z-a.position.z)<defs[q.kind].r+r*1.25)
   if(!a.visible)continue
   // Keep feet on the supporting bed as it retracts. Never lift a neighbour
   // above its authored perch, even with several overlapping beds.
   let height=0
   for(const {a:bed,s} of beds){
    if(!bed.visible)continue
-   const u=(a.position.x-bed.position.x)/(.92*s),w=(a.position.z-bed.position.z)/(.742*s)
+   const u=(a.position.x-bed.position.x)/(.92*s*bed.scale.x),w=(a.position.z-bed.position.z)/(.742*s*bed.scale.z)
    const depth=1-u*u-w*w
    if(depth>0)height=Math.max(height,.27*s*Math.sqrt(depth)*bed.scale.y)
   }
   a.position.y=Math.min(h,height)
-  animate(t,dt,player.x-a.position.x,player.z-a.position.z,still,cheer(state,a.position.x,a.position.z,t,still))
+  animate(t,dt,player.x-a.position.x,player.z-a.position.z,still,cheer(state,a.position.x,a.position.z,t,still),growth)
+  a.scale.x=a.scale.z=size
+  a.scale.y*=size
  }}
 }
 export {field,friend}
